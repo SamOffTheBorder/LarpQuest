@@ -65,6 +65,19 @@ vi.mock('@/lib/supabase/server', () => {
           },
         };
       },
+      order() {
+        return builder;
+      },
+      then(resolve: (result: { data: unknown[]; error: null }) => void) {
+        if (table === 'canon_exceptions') {
+          resolve({
+            data: state.canonExceptions.filter((row) => row.story_id === filters.story_id),
+            error: null,
+          });
+          return;
+        }
+        resolve({ data: [], error: null });
+      },
     };
 
     return builder;
@@ -73,9 +86,8 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServiceRoleClient: () => ({ from }) };
 });
 
-const { overrideValidationFlag, overrideProposal, EmptyExceptionNoteError } = await import(
-  '@/lib/engine/canon-exceptions'
-);
+const { overrideValidationFlag, overrideProposal, listCanonExceptions, EmptyExceptionNoteError } =
+  await import('@/lib/engine/canon-exceptions');
 
 const STORY = 'story-1';
 const GM = 'gm-1';
@@ -184,5 +196,26 @@ describe('override suppresses future flags/proposals (integration, spans rules/e
         { ruleId: exception.ruleId, entityId: exception.entityId, capabilityId: exception.capabilityId },
       ]),
     ).toBe(true);
+  });
+});
+
+describe('listCanonExceptions', () => {
+  it('returns the story rows in creation order for a member', async () => {
+    await overrideValidationFlag(
+      'chapter-1',
+      GM,
+      'standard.dead_entity_acts',
+      { entityId: 'entity-1' },
+      'First exception.',
+    );
+    await overrideProposal('proposal-1', GM, 'Second exception.');
+
+    const rows = await listCanonExceptions(STORY, PLAYER);
+    expect(rows.map((r) => r.exceptionNote)).toEqual(['First exception.', 'Second exception.']);
+    expect(rows[0]?.storyId).toBe(STORY);
+  });
+
+  it('rejects a non-member', async () => {
+    await expect(listCanonExceptions(STORY, 'stranger')).rejects.toThrow();
   });
 });

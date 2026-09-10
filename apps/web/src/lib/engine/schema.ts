@@ -116,10 +116,22 @@ export class UnknownEntityTypeError extends Error {
   }
 }
 
+/**
+ * `status` is any non-empty string, not `z.enum(CAPABILITY_STATUSES)` — that
+ * six-state vocabulary belongs to `ability_unlock` specifically, one of
+ * (now) two registered progression models with their own status lifecycles
+ * (`gated_capability_ladder` uses `theoretical | developing | mastered |
+ * lost`). The schema layer only owns the field *type* (`capability_list`,
+ * one of the engine's eleven primitives, per entity-schema spec); which
+ * status strings are valid and which transitions between them are allowed
+ * is `ProgressionModel.validateTransition`'s concern; hardcoding one
+ * model's vocabulary here would make every other model's capability items
+ * fail schema validation before their own transition logic ever runs.
+ */
 const capabilityItemSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
-  status: z.enum(CAPABILITY_STATUSES),
+  status: z.string().min(1),
 });
 
 /** A single field-primitive's value validator. Dispatches on `field.type` only. */

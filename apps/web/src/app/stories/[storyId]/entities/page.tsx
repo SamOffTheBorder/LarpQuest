@@ -11,8 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { AssignControl } from '@/app/stories/[storyId]/entities/assign-control';
-import { NewEntityForm } from '@/app/stories/[storyId]/entities/new-entity-form';
-import { NewSchemaEntityForm } from '@/app/stories/[storyId]/entities/entity-fields/new-schema-entity-form';
+import { EntityCreationPicker } from '@/app/stories/[storyId]/entities/entity-creation-picker';
 
 export default async function EntitiesPage({
   params,
@@ -57,7 +56,7 @@ export default async function EntitiesPage({
       : null;
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-4 sm:p-6">
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-xl font-semibold sm:text-2xl">Entities</h1>
         <Link href={`/stories/${storyId}`} className={buttonVariants({ variant: 'outline' })}>
@@ -65,25 +64,17 @@ export default async function EntitiesPage({
         </Link>
       </div>
 
-      {universeVersion !== null ? (
-        Object.keys(universeVersion.entitySchema.entity_types).map((entityType) => (
-          <NewSchemaEntityForm
-            key={entityType}
-            storyId={storyId}
-            entitySchema={universeVersion.entitySchema}
-            entityType={entityType}
-          />
-        ))
-      ) : (
-        <NewEntityForm storyId={storyId} />
-      )}
+      <EntityCreationPicker
+        storyId={storyId}
+        entitySchema={universeVersion?.entitySchema ?? null}
+      />
 
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-4 md:grid-cols-2">
         {entities.length === 0 ? (
           <p className="text-muted-foreground">No entities yet.</p>
         ) : (
           entities.map((entity) => (
-            <Link key={entity.id} href={`/stories/${storyId}/entities/${entity.id}`}>
+            <Link key={entity.id} href={`/stories/${storyId}/entities/${entity.id}`} className="h-full">
               <Card className="transition-colors hover:bg-muted/50">
                 <CardHeader className="flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>

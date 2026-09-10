@@ -8,6 +8,7 @@ import {
   type CreateStoryState,
 } from '@/app/stories/new/actions';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
+import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 import { MAX_CAST_SIZE, MIN_CAST_SIZE } from '@/lib/engine/premise-schema';
 import { Button } from '@/components/ui/button';
 import {
@@ -46,6 +47,11 @@ const RATING_LABELS: Record<(typeof CONTENT_RATINGS)[number], string> = {
   everyone: 'Everyone',
   teen: 'Teen',
   mature: 'Mature',
+};
+
+const CHAPTER_FORMAT_LABELS: Record<(typeof CHAPTER_FORMATS)[number], string> = {
+  standard: 'Standard — flexible prose',
+  campaign: 'Campaign — choices, checks, status, and options',
 };
 
 export function IntentForm() {
@@ -106,6 +112,44 @@ export function IntentForm() {
                 placeholder="Universe ID — leave blank for freeform"
               />
             </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="skipChapterFormat" className="text-sm font-medium">
+                Chapter format
+              </label>
+              <Select name="chapterFormat" defaultValue="standard">
+                <SelectTrigger id="skipChapterFormat" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CHAPTER_FORMATS.map((format) => (
+                    <SelectItem key={format} value={format}>
+                      {CHAPTER_FORMAT_LABELS[format]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <label htmlFor="useLocalModelPreset" className="flex items-start gap-2 text-sm">
+              <input
+                id="useLocalModelPreset"
+                name="useLocalModelPreset"
+                type="checkbox"
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Use local models (Ollama)</span>
+                <span className="block text-xs text-muted-foreground">
+                  By default, StoryForge uses a fast hybrid profile: OpenRouter for narration and
+                  local models for checking and bookkeeping. This checkbox makes all text roles
+                  local instead.
+                  {/*
+                  hosted defaults. Requires Ollama running on this machine — see the local
+                  deployment guide. */}
+                </span>
+              </span>
+            </label>
 
             {skipState.status === 'error' && (
               <p className="text-sm text-destructive">{skipState.message}</p>
@@ -169,6 +213,28 @@ export function IntentForm() {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="chapterFormat" className="text-sm font-medium">
+              Chapter format
+            </label>
+            <Select name="chapterFormat" defaultValue="standard">
+              <SelectTrigger id="chapterFormat" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CHAPTER_FORMATS.map((format) => (
+                  <SelectItem key={format} value={format}>
+                    {CHAPTER_FORMAT_LABELS[format]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Campaign format requires player choices, Reality Checks, per-character
+              scenes, a status table, and grounded next-step options in every chapter.
+            </p>
           </div>
 
           <button

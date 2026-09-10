@@ -58,8 +58,12 @@ export function evaluateRules(args: EvaluateRulesArgs): Flag[] {
         ruleId: rule.id,
         severity: rule.severity,
         description: violation.description,
-        ...(violation.entity_id !== undefined ? { entityId: violation.entity_id } : {}),
-        ...(violation.capability_id !== undefined ? { capabilityId: violation.capability_id } : {}),
+        // entity_id/capability_id are `.nullish()` on the model-facing schema
+        // (see validator-call.ts) — a model emitting explicit `null` for "not
+        // applicable" must be treated the same as omitting the key entirely,
+        // or it would leak an `entityId: null` field into `Flag` here.
+        ...(violation.entity_id != null ? { entityId: violation.entity_id } : {}),
+        ...(violation.capability_id != null ? { capabilityId: violation.capability_id } : {}),
       };
     })
     .filter((flag): flag is Flag => flag !== null);

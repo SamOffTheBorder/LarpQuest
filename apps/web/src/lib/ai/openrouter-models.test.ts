@@ -28,7 +28,10 @@ describe('listFreeModels', () => {
     );
 
     const models = await listFreeModels();
-    expect(models).toEqual([{ id: 'a/free', name: 'A Free' }]);
+    expect(models).toEqual([
+      { id: 'a/free', name: 'A Free' },
+      { id: 'openrouter/free', name: 'OpenRouter Free Models Router' },
+    ]);
   });
 
   it('returns the fallback list when the fetch throws', async () => {
@@ -64,7 +67,10 @@ describe('listFreeModels', () => {
     expect(first).toEqual(FALLBACK_FREE_MODELS);
 
     const second = await listFreeModels();
-    expect(second).toEqual([{ id: 'a/free', name: 'A Free' }]);
+    expect(second).toEqual([
+      { id: 'a/free', name: 'A Free' },
+      { id: 'openrouter/free', name: 'OpenRouter Free Models Router' },
+    ]);
     expect(spy).toHaveBeenCalledTimes(2);
   });
 });

@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     reasoning: string;
   },
   shouldThrowStructuredError: false,
+  shouldThrowTransportError: false,
   insertedProposals: [] as Record<string, unknown>[],
   callStructuredCalls: 0,
 }));
@@ -42,6 +43,10 @@ vi.mock('@/lib/ai/gateway', () => ({
       throw new FakeStructuredOutputError('malformed output after retry');
     }
 
+    if (state.shouldThrowTransportError) {
+      throw new Error('network down');
+    }
+
     return { data: state.verdictToReturn, resolvedModel: 'm', usedFallbackModel: false };
   },
 }));
@@ -63,7 +68,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
-const { evaluateProposal, GatekeeperOutputError } = await import('@/lib/engine/gatekeeper');
+const { evaluateProposal } = await import('@/lib/engine/gatekeeper');
 
 const nullUsage = { record: async () => {} };
 
@@ -86,6 +91,7 @@ const noneModelEntity = {
 beforeEach(() => {
   state.verdictToReturn = { verdict: 'allow', reasoning: 'Fits established capability.' };
   state.shouldThrowStructuredError = false;
+  state.shouldThrowTransportError = false;
   state.insertedProposals = [];
   state.callStructuredCalls = 0;
 });
@@ -117,8 +123,37 @@ describe('evaluateProposal', () => {
     });
   });
 
-  it('retries once on malformed output and raises a typed error on second failure', async () => {
+  it('degrades to a fallback allow_with_limits verdict when output is unparseable after retry', async () => {
     state.shouldThrowStructuredError = true;
+
+    const { verdict, suppressed } = await evaluateProposal({
+      storyId: 'story-1',
+      entityId: abilityUnlockEntity.id,
+      proposal: 'I want to unlock Domain Expansion.',
+      progressionModel: 'ability_unlock',
+      universeRulesText: '[]',
+      entity: abilityUnlockEntity,
+      canonExceptions: [],
+      modelConfig: null,
+      usage: nullUsage,
+      budget: allowAllBudget,
+    });
+
+    expect(suppressed).toBe(false);
+    expect(verdict.verdict).toBe('allow_with_limits');
+    expect(verdict.reasoning).toMatch(/^FALLBACK —/);
+
+    // The fallback verdict is still persisted so the degradation is visible.
+    expect(state.insertedProposals).toHaveLength(1);
+    expect(state.insertedProposals[0]).toMatchObject({
+      story_id: 'story-1',
+      entity_id: abilityUnlockEntity.id,
+      verdict: 'allow_with_limits',
+    });
+  });
+
+  it('still propagates a non-parse failure (transport/auth/budget) — the turn fails', async () => {
+    state.shouldThrowTransportError = true;
 
     await expect(
       evaluateProposal({
@@ -133,10 +168,8 @@ describe('evaluateProposal', () => {
         usage: nullUsage,
         budget: allowAllBudget,
       }),
-    ).rejects.toThrow(GatekeeperOutputError);
+    ).rejects.toThrow('network down');
 
-    // No proposals row written when the ruling itself failed — a proposal
-    // that could not be ruled on must not reach the Narrator un-adjudicated.
     expect(state.insertedProposals).toHaveLength(0);
   });
 

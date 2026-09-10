@@ -62,7 +62,14 @@ The most common failure in long AI stories is not a rules violation — it is **
 
 ## The Gatekeeper
 
-Runs when a player proposes something new.
+Runs on **every character action** — a submission that carries an entity. The
+action's own text is the proposal; there is no separate "request" field. It
+also runs on an explicit no-entity proposal (a GM asking for a world-level
+plot development). It does **not** run on a plain GM story action (world
+narration with no entity — that is the GM's authored world, not an attempt).
+So a turn with five controlled characters produces five Gatekeeper calls
+before the Narrator writes, each ruling on one character against that
+character's own sheet.
 
 **Input:** universe rules + progression model + entity's current state + the proposal
 
@@ -84,6 +91,42 @@ This is the feature that keeps long campaigns coherent, and the one that makes t
 A cost that makes the story better beats a flat no. `allow_with_limits` should be the most common verdict. But the Gatekeeper must not let players quietly power-creep past the universe's established ceiling — being told no is better than a story that stops making sense.
 :::
 
+### Take as fact — the owner/GM bypass
+
+A character-action form shows owner/GM a **"Take as fact — bypass rules"**
+checkbox. When set, that one action skips the Gatekeeper entirely: no model
+call, no `proposals` row. The Narrator's ruling input gets a line saying the
+action is an established fact to narrate as having happened, rather than a
+verdict. The flag is honored only for an owner/GM's entity-attached
+submission — a player's checkbox is dropped to `false` in the write path.
+
+Every honored bypass writes an append-only `canon_exceptions` row
+(`rule_id = 'take_as_fact'`, the action text as the note, the submitter as
+`created_by`, linked by `submission_id`), so a bypassed action is visible to
+every story member the same way a post-hoc override is. A turn retry re-runs
+the ruling pass; a unique index on `submission_id` makes the second audit
+insert a no-op.
+
+### When the Gatekeeper's output won't parse
+
+The verdict goes through a Zod schema, with one retry (the parse error
+appended to the prompt). If the retry still fails to parse, the turn does
+**not** fail: the verdict degrades to a synthetic `allow_with_limits` whose
+reasoning is prefixed `FALLBACK —` and tells the Narrator the ruling was
+unavailable and to use its own judgment, keeping the character within its
+established capabilities and the universe's ceiling. It is threaded into the
+Narrator prompt and written as a `proposals` row like any other, so the
+degradation is visible on the Consistency and [Rules](/architecture/schema-system#the-rules-tab)
+tabs. A parse failure is the model's fault, not the player's — a hard
+rejection would be the wrong default.
+
+This only ever fires in practice on a weak local model; a capable hosted or
+`gatekeeper`-preset model (the local preset points `gatekeeper` at
+Dolphin3-8B for exactly this reason — see
+[Local Deployment](/architecture/local-deployment)) effectively never
+exhausts the retry on this schema. A *non-parse* failure — transport, auth,
+budget — still raises a typed error and fails the turn.
+
 ## GM override writes to canon
 
 Every flag needs one-click approval that **writes an exception into canon**, so it never re-flags.
@@ -104,6 +147,12 @@ create table canon_exceptions (
 ```
 
 `entity_id`/`capability_id` are nullable — both null means the exception applies to the rule for the entire story; either set narrows it to that specific entity or capability. Suppression happens *after* the validator/Gatekeeper model call returns, not by asking the model to avoid flagging something: `evaluateRules`/`evaluateProposal` filter the model's raw output against `canon_exceptions` before anything is surfaced as a flag. This keeps the exception list out of the prompt (no growing "do not flag these" section competing for context budget as a story accumulates overrides) and keeps suppression exact rather than dependent on the model reliably honoring an instruction.
+
+Every ratified exception is also listed, read-only, on the story's [Rules tab](/architecture/schema-system#the-rules-tab) (rule id, scope, note, who, when) — so a member can see the story's departures from its rule set in one place. The override *action* stays here on the Consistency view; the Rules tab only displays the result.
+
+### `gm_canon_edit` — a direct GM canon edit
+
+A GM writing a world-ledger fact directly from the [World tab](/architecture/schema-system#the-world-tab) also writes a `canon_exceptions` row, with `rule_id = 'gm_canon_edit'`, the GM's edit note as `exception_note`, and null entity/capability scope. It responds to no flag or verdict — it is purely the audit record that the GM changed canon directly, written in the same transaction that updates `stories.world_ledger` (the `apply_gm_canon_edit` RPC). It shows on the Rules tab alongside the override rows; the World tab's request history shows the same event as an applied edit with its before/after ledger.
 
 ## Where this fits in the turn loop
 

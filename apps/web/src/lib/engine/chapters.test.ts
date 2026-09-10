@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   members: new Map<string, { role: string; joined_at: string; joined_via_invite: string | null }>(),
   chapters: new Map<string, Record<string, unknown>>(),
+  entityHistory: [] as { story_id: string; chapter_id: string | null; entity_id: string }[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -27,7 +28,8 @@ vi.mock('@/lib/supabase/server', () => {
         builder._isFilters[column] = value;
         return builder;
       },
-      in() {
+      in(column: string, values: unknown[]) {
+        builder._filters[column] = values;
         return builder;
       },
       update(payload: Record<string, unknown>) {
@@ -65,6 +67,14 @@ vi.mock('@/lib/supabase/server', () => {
           resolve({ data: rows, error: null });
           return;
         }
+        if (table === 'entity_history') {
+          const chapterIds = builder._filters.chapter_id as string[];
+          const rows = state.entityHistory.filter(
+            (row) => row.story_id === builder._filters.story_id && chapterIds.includes(row.chapter_id ?? ''),
+          );
+          resolve({ data: rows, error: null });
+          return;
+        }
         if (table === 'profiles') {
           resolve({ data: [], error: null });
           return;
@@ -75,6 +85,9 @@ vi.mock('@/lib/supabase/server', () => {
           );
           if ('hidden_at' in builder._isFilters) {
             rows = rows.filter((row) => row.hidden_at === builder._isFilters.hidden_at);
+          }
+          if ('archived_at' in builder._isFilters) {
+            rows = rows.filter((row) => row.archived_at === builder._isFilters.archived_at);
           }
           resolve({ data: rows, error: null });
           return;
@@ -92,7 +105,13 @@ vi.mock('@/lib/supabase/server', () => {
   };
 });
 
-const { listChapters, hideChapter, unhideChapter, ChapterNotFoundError } = await import('@/lib/engine/chapters');
+const {
+  listChapterRelevantEntityIds,
+  listChapters,
+  hideChapter,
+  unhideChapter,
+  ChapterNotFoundError,
+} = await import('@/lib/engine/chapters');
 const { InsufficientRoleError } = await import('@/lib/engine/membership');
 
 const STORY = 'story-1';
@@ -101,6 +120,7 @@ const CHAPTER = 'chapter-1';
 beforeEach(() => {
   state.members.clear();
   state.chapters.clear();
+  state.entityHistory.length = 0;
 
   state.members.set(`${STORY}:owner-1`, { role: 'owner', joined_at: '2026-08-01T00:00:00Z', joined_via_invite: null });
   state.members.set(`${STORY}:player-1`, { role: 'player', joined_at: '2026-08-01T00:00:00Z', joined_via_invite: null });
@@ -116,6 +136,8 @@ beforeEach(() => {
     rolled_back_at: null,
     hidden_at: null,
     hidden_by: null,
+    archived_at: null,
+    archived_by: null,
   });
 });
 
@@ -159,5 +181,34 @@ describe('listChapters visibility', () => {
   it('a non-hidden chapter is visible to everyone', async () => {
     const chapters = await listChapters(STORY, 'player-1');
     expect(chapters).toHaveLength(1);
+  });
+
+  it('an archived chapter is excluded for everyone, owner included', async () => {
+    const row = state.chapters.get(CHAPTER);
+    if (row !== undefined) {
+      row.archived_at = '2026-09-05T00:00:00Z';
+      row.archived_by = 'owner-1';
+    }
+    expect(await listChapters(STORY, 'player-1')).toHaveLength(0);
+    expect(await listChapters(STORY, 'owner-1')).toHaveLength(0);
+  });
+});
+
+describe('listChapterRelevantEntityIds', () => {
+  it('uses one member-gated batch and deduplicates chapter entity diffs', async () => {
+    state.entityHistory.push(
+      { story_id: STORY, chapter_id: CHAPTER, entity_id: 'npc-1' },
+      { story_id: STORY, chapter_id: CHAPTER, entity_id: 'npc-1' },
+      { story_id: STORY, chapter_id: CHAPTER, entity_id: 'npc-2' },
+    );
+
+    const relevant = await listChapterRelevantEntityIds(STORY, 'player-1', [CHAPTER]);
+    expect(relevant.get(CHAPTER)).toEqual(['npc-1', 'npc-2']);
+  });
+
+  it('does not reveal history to a non-member', async () => {
+    await expect(listChapterRelevantEntityIds(STORY, 'intruder', [CHAPTER])).rejects.toThrow(
+      /not found or not accessible/,
+    );
   });
 });

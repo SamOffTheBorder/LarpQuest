@@ -23,12 +23,23 @@ import { resolveStoryApiKey } from '@/lib/ai/api-key';
  * that behavior rather than re-implementing it.
  */
 
+/**
+ * `entity_id`/`capability_id` accept `null` as well as `undefined`: many
+ * models (confirmed with a local Ollama model during fully-local-deployment
+ * verification) emit an explicit JSON `null` for "not applicable" rather
+ * than omitting the key, which is idiomatic JSON but not what `.optional()`
+ * alone accepts. `.nullish()` normalizes both to `undefined` so every
+ * downstream consumer keeps treating "no id" as absence, not a `null` to
+ * special-case. `description` tolerates an empty string the same way, since
+ * "no description" and "" are the same information for a rule the model
+ * judged not violated.
+ */
 const violationSchema = z.object({
   rule_id: z.string().min(1),
   violated: z.boolean(),
-  description: z.string().min(1),
-  entity_id: z.string().optional(),
-  capability_id: z.string().optional(),
+  description: z.string(),
+  entity_id: z.string().nullish(),
+  capability_id: z.string().nullish(),
 });
 
 const validatorResponseSchema = z.object({

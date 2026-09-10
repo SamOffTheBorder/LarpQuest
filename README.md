@@ -26,6 +26,34 @@ cd apps/web && npm install && npm run dev    # http://localhost:3000
 
 Both default to port 3000 — run them on different ports if you need both at once.
 
+## Local StoryForge + Voice Lab session (Windows)
+
+Double-click [storyforge-voice-lab.bat](storyforge-voice-lab.bat) to start the
+existing local StoryForge launcher and the Voice Lab experiment together. It
+opens them in separate console windows and then hands control to their normal
+startup flows.
+
+- StoryForge: `http://localhost:3100`
+- Voice Lab: `http://localhost:5173` (local TTS sidecar: `http://localhost:8000`)
+
+The launcher expects the same prerequisites as the individual launchers:
+Docker, Ollama, and Node.js for StoryForge; Node.js plus Voice Lab's prepared
+Python virtual environment for Voice Lab. It does not install or configure the
+Voice Lab stack itself. This is a shared launch convenience only: the two
+applications remain independent and exchange no runtime data. Close their
+separate console windows to stop their web/TTS processes; StoryForge's local
+Supabase stack remains running until stopped with `npx supabase stop`.
+
+### Voice Lab chapter rendering
+
+GMs can select **Off**, **Manual**, or **Automatic** in a story's Voice Lab
+chapter-rendering card. The choice is saved only in that browser: Manual adds a
+render button to published chapters, while Automatic submits a background TTS
+render after that GM finishes generating a chapter. Voice Lab must be running
+on `http://localhost:8000`; if it is unavailable, StoryForge shows a
+recoverable message and still publishes the chapter normally. The integration
+renders speech only and never starts Voice Lab scene-image generation.
+
 ## The three ideas
 
 Every architectural decision traces back to one of these. If a design choice conflicts with one, the design choice is wrong.

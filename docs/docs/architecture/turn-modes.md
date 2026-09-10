@@ -41,6 +41,21 @@ const TURN_MODES: Record<string, TurnMode> = {
 
 Every mode's prompt shares one tail: content-rating and conflict-policy instructions (Phase 1/5), and, when the turn had any Gatekeeper-evaluated proposals, a section reflecting each verdict in the prose (Phase 6). Modes differ only in the lines that precede that shared tail — what the mode asks the model to treat a submission as, and what it asks the model to produce.
 
+## Chapter format is separate from turn mode
+
+`stories.turn_config.chapter_format` controls the shape of the narrator's output. It is `standard` by default; an owner or GM can select `campaign` at story creation or from the story page. The setting affects only later generations and never rewrites existing chapters.
+
+For `campaign`, the shared prompt tail requires the same structure for all six modes:
+
+- the submitted player choices at the top;
+- a Reality Check for each action, using any Gatekeeper verdict as the answer;
+- one titled section per participating PC;
+- a `## STATUS` table whose resource column comes from the first `resource` field on the universe's `character` schema, followed by **What moved** and **Open threads**;
+- a `## Options` block with 2–4 grounded, risk-bearing choices per participating PC; and
+- a complete 1,500–3,000-word chapter.
+
+This is one config-gated tail appended by `policyAndRulingLines`; it is not a seventh mode and contains no branch on genre, universe, or media type. An absent or malformed value reads as `standard`, whose system prompt remains unchanged.
+
 ## Investigation mode's gating is a prompt instruction, not an engine mechanism
 
 "Information gated by clue graph" (Part 9) is the one mode with behavior beyond prompt text. Rather than inventing a new schema concept for clue graphs, `investigation` mode's system prompt instructs the narrator to reveal only information the acting entity's own tracked knowledge-state field supports — phrased generically, with no reference to what that field is actually called in any given universe:

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 
 import { revokeInviteAction } from '@/app/stories/[storyId]/members/actions';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +11,10 @@ export function InviteList({ storyId, invites }: { storyId: string; invites: Inv
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [now, setNow] = useState<number | null>(null);
   const [, startTransition] = useTransition();
+
+  useEffect(() => setNow(Date.now()), []);
 
   function revoke(inviteId: string) {
     setError(null);
@@ -44,7 +47,7 @@ export function InviteList({ storyId, invites }: { storyId: string; invites: Inv
     <div className="flex flex-col gap-2">
       {/* Revoked invites are filtered out server-side, so every row here is live or expired. */}
       {invites.map((invite) => {
-        const expired = new Date(invite.expiresAt).getTime() < Date.now();
+        const expired = now !== null && new Date(invite.expiresAt).getTime() < now;
 
         return (
           <div key={invite.id} className="flex flex-col gap-2 rounded-md border p-2 text-sm">

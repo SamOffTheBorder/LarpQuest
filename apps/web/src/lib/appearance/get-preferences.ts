@@ -17,7 +17,7 @@ export async function getServerAppearancePrefs(): Promise<AppearancePrefs | null
   const supabase = await createClient();
   const { data } = await supabase
     .from('user_preferences')
-    .select('theme_preset, accent_hue, font_pairing, text_scale')
+    .select('theme_preset, accent_hue, font_pairing, text_scale, mobile_mode')
     .eq('user_id', user.id)
     .maybeSingle();
 
@@ -30,5 +30,6 @@ export async function getServerAppearancePrefs(): Promise<AppearancePrefs | null
     accentHue: data.accent_hue,
     fontPairing: data.font_pairing,
     textScale: data.text_scale,
+    mobileMode: data.mobile_mode,
   });
 }

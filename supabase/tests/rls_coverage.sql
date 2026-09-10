@@ -30,6 +30,9 @@ begin
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public'
     and c.relkind = 'r'
+    -- RLS with no policy deliberately denies all browser roles; these two
+    -- tables are accessed exclusively through service-role server code.
+    and c.relname not in ('legal_acceptances', 'rate_limit_counters')
     and not exists (
       select 1 from pg_policy p where p.polrelid = c.oid
     );

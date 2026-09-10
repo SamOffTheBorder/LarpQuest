@@ -3,7 +3,13 @@ import 'server-only';
 import { z } from 'zod';
 
 import type { ModelConfig, ModelRole } from '@/lib/ai/roles';
-import { isOllamaModel, resolveModel, stripOllamaPrefix } from '@/lib/ai/roles';
+import {
+  contextualizeSystemPrompt,
+  isOllamaModel,
+  RECOMMENDED_FREE_MODEL,
+  resolveModel,
+  stripOllamaPrefix,
+} from '@/lib/ai/roles';
 import { untrustedSections } from '@/lib/ai/untrusted';
 import { serverEnv } from '@/lib/env';
 
@@ -29,7 +35,6 @@ import { serverEnv } from '@/lib/env';
  */
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-
 export interface UsageRecorder {
   record(entry: {
     role: ModelRole;
@@ -66,6 +71,10 @@ export interface GatewayDeps {
    * thread this through just to support local models.
    */
   ollamaBaseUrl?: string;
+  /** Optional override for tests. Defaults to `serverEnv().OLLAMA_KEEP_ALIVE`. Unused for OpenRouter calls. */
+  ollamaKeepAlive?: string;
+  /** Optional override for tests or a deployment with a different latency budget. */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   usage: UsageRecorder;
   budget: BudgetGuard;
@@ -91,11 +100,13 @@ interface OpenRouterUsage {
 interface OpenRouterChoice {
   message?: { content?: string | null };
   delta?: { content?: string | null };
+  finish_reason?: string | null;
 }
 
 interface OpenRouterResponse {
   choices?: OpenRouterChoice[];
   usage?: OpenRouterUsage;
+  done?: boolean;
 }
 
 /**
@@ -132,6 +143,61 @@ export class StructuredOutputError extends Error {
   }
 }
 
+/**
+ * A configured OpenRouter free model can disappear or stop being free without
+ * the story configuration changing. Keep this distinct so the UI can offer a
+ * one-click, cataloged replacement instead of making the user copy an error.
+ */
+export class ModelUnavailableError extends Error {
+  constructor(
+    readonly role: ModelRole,
+    readonly model: string,
+    readonly recommendedModel: string = RECOMMENDED_FREE_MODEL,
+    providerMessage?: string,
+  ) {
+    super(
+      `The configured ${role} model "${model}" is unavailable for free. ` +
+        `Use the recommended fallback "${recommendedModel}" in Model settings, then retry generation.`,
+    );
+    this.name = 'ModelUnavailableError';
+    // Retain the provider detail for server-side inspection without putting
+    // it into the user-facing message or SSE payload.
+    if (providerMessage !== undefined) this.cause = providerMessage;
+  }
+}
+
+function providerErrorMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } };
+    const message = parsed.error?.message;
+    return typeof message === 'string' ? message : body;
+  } catch {
+    return body;
+  }
+}
+
+function errorForProviderResponse(
+  response: Response,
+  model: string,
+  role: ModelRole,
+  body: string,
+  streaming: boolean,
+): Error {
+  const message = providerErrorMessage(body);
+  if (
+    response.status === 404 &&
+    model !== RECOMMENDED_FREE_MODEL &&
+    /(?:unavailable|not available)\s+for\s+free/i.test(message)
+  ) {
+    return new ModelUnavailableError(role, model, RECOMMENDED_FREE_MODEL, message);
+  }
+
+  const providerLabel = isOllamaModel(model) ? 'Ollama' : 'OpenRouter';
+  return new Error(
+    `${providerLabel}${streaming ? ' streaming' : ''} request failed (${response.status}): ${body}`,
+  );
+}
+
 interface CallStructuredArgs<T> {
   role: ModelRole;
   modelConfig: ModelConfig | null | undefined;
@@ -146,20 +212,37 @@ interface CallStructuredArgs<T> {
  * OpenRouter never sees the `ollama/` prefix — Ollama doesn't know it either,
  * it's purely this app's routing convention (see `roles.ts`).
  */
-function resolveEndpoint(deps: GatewayDeps, model: string): { baseUrl: string; apiKey: string; wireModel: string } {
+function resolveEndpoint(
+  deps: GatewayDeps,
+  model: string,
+): { baseUrl: string; apiKey: string; wireModel: string; keepAlive?: string } {
   if (isOllamaModel(model)) {
     const baseUrl = deps.ollamaBaseUrl ?? serverEnv().OLLAMA_BASE_URL;
     // Ollama's OpenAI-compat endpoint does not check the bearer token, but
     // every call still sends one (a placeholder) so the request shape is
     // identical to an OpenRouter call and no header logic branches on
     // provider.
-    return { baseUrl: `${baseUrl}/v1`, apiKey: 'ollama-local', wireModel: stripOllamaPrefix(model) };
+    return {
+      baseUrl: `${baseUrl}/v1`,
+      apiKey: 'ollama-local',
+      wireModel: stripOllamaPrefix(model),
+      // OpenRouter has no equivalent of this and would just ignore an unknown
+      // field, but there's no reason to send it there — only set it for the
+      // Ollama branch. See OLLAMA_KEEP_ALIVE in env.ts for why this matters.
+      keepAlive: deps.ollamaKeepAlive ?? serverEnv().OLLAMA_KEEP_ALIVE,
+    };
   }
 
   return { baseUrl: OPENROUTER_BASE_URL, apiKey: deps.apiKey, wireModel: model };
 }
 
-async function postChatCompletion(
+interface ChatCompletionResult {
+  response: Response;
+  model: string;
+  usedProviderFallback: boolean;
+}
+
+async function postChatCompletionOnce(
   deps: GatewayDeps,
   args: {
     model: string;
@@ -172,28 +255,109 @@ async function postChatCompletion(
      * measurably cuts JSON-validation retries on smaller local models.
      */
     jsonMode?: boolean;
+    temperature?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
   },
 ): Promise<Response> {
   const doFetch = deps.fetchImpl ?? fetch;
   const endpoint = resolveEndpoint(deps, args.model);
+  const timeoutMs = deps.timeoutMs ?? serverEnv().AI_REQUEST_TIMEOUT_MS;
 
-  return doFetch(`${endpoint.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${endpoint.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: endpoint.wireModel,
-      messages: args.messages,
-      stream: args.stream ?? false,
-      usage: { include: true },
-      ...(args.jsonMode === true ? { response_format: { type: 'json_object' } } : {}),
-    }),
-  });
+  try {
+    return await doFetch(`${endpoint.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${endpoint.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        model: endpoint.wireModel,
+        messages: args.messages,
+        stream: args.stream ?? false,
+        usage: { include: true },
+        ...(args.jsonMode === true ? { response_format: { type: 'json_object' } } : {}),
+        ...(args.temperature === undefined ? {} : { temperature: args.temperature }),
+        ...(args.frequencyPenalty === undefined ? {} : { frequency_penalty: args.frequencyPenalty }),
+        ...(args.presencePenalty === undefined ? {} : { presence_penalty: args.presencePenalty }),
+        ...(endpoint.keepAlive === undefined ? {} : { keep_alive: endpoint.keepAlive }),
+      }),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error(`AI provider request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
 }
 
-function extractJson(raw: string): unknown {
+/** Prefer local structured work, but keep stories runnable when Ollama is unavailable. */
+async function postChatCompletion(
+  deps: GatewayDeps,
+  args: {
+    model: string;
+    messages: { role: 'system' | 'user'; content: string }[];
+    stream?: boolean;
+    jsonMode?: boolean;
+    temperature?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
+  },
+): Promise<ChatCompletionResult> {
+  const local = isOllamaModel(args.model);
+
+  try {
+    const response = await postChatCompletionOnce(deps, args);
+    if (local && !response.ok) {
+      const fallback = await postChatCompletionOnce(deps, { ...args, model: RECOMMENDED_FREE_MODEL });
+      return { response: fallback, model: RECOMMENDED_FREE_MODEL, usedProviderFallback: true };
+    }
+    return { response, model: args.model, usedProviderFallback: false };
+  } catch (error) {
+    // A timeout means the local model is busy; retrying another full request
+    // would make the turn slower. Immediate connection errors can safely use
+    // the hosted free fallback instead.
+    if (!local || (error instanceof Error && error.message.includes('timed out'))) {
+      throw error;
+    }
+
+    const fallback = await postChatCompletionOnce(deps, { ...args, model: RECOMMENDED_FREE_MODEL });
+    return { response: fallback, model: RECOMMENDED_FREE_MODEL, usedProviderFallback: true };
+  }
+}
+
+/**
+ * Strips a leading `<think>...</think>` reasoning block some models (e.g.
+ * Qwen3's reasoning mode via Ollama) emit before their real answer, even
+ * when not asked to. Confirmed live during fully-local-deployment
+ * verification: an unstripped block leaked raw model reasoning (in Chinese)
+ * into a published chapter's prose. Only a single leading block is
+ * stripped — a `</think>` with no matching `<think>` (also observed) is
+ * treated as the boundary and everything before/including it is dropped,
+ * since that pattern only ever precedes the model's real answer in
+ * practice. This is deliberately generic (string-based, not tied to any
+ * specific model name) so it costs nothing for a model that never emits the
+ * tag and helps any reasoning model that does.
+ */
+function stripThinkingBlock(raw: string): string {
+  const closeIndex = raw.indexOf('</think>');
+  if (closeIndex === -1) {
+    return raw;
+  }
+
+  return raw.slice(closeIndex + '</think>'.length).replace(/^\s+/, '');
+}
+
+function extractJson(rawInput: string): unknown {
+  // Strip a leading reasoning block first — see stripThinkingBlock. Confirmed
+  // during fully-local-deployment verification that an unstripped block can
+  // leave nothing but `{}` for the brace-matching fallback below to find,
+  // which parses successfully but is not the model's real answer.
+  const raw = stripThinkingBlock(rawInput);
+
   // Models occasionally wrap JSON in prose or a fenced code block despite
   // instructions. Try a direct parse first, then the largest {...} or [...]
   // span, before giving up — this is a convenience, not a validation bypass;
@@ -247,34 +411,42 @@ export async function callStructured<T>(
   await deps.budget.assertWithinBudget();
 
   const resolved = resolveModel(args.role, args.modelConfig);
+  const systemPrompt = contextualizeSystemPrompt(args.role, resolved.model, args.systemPrompt);
 
   let userPrompt = args.userPrompt;
+  let activeModel = resolved.model;
+  let providerFallbackUsed = false;
   let lastRaw = '';
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= MAX_STRUCTURED_ATTEMPTS; attempt += 1) {
-    const response = await postChatCompletion(deps, {
-      model: resolved.model,
+    const request = await postChatCompletion(deps, {
+      model: activeModel,
       messages: [
-        { role: 'system', content: args.systemPrompt },
+        { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
       jsonMode: true,
+      // Structured roles should be deterministic; creativity belongs in the
+      // streamed narrator call, not in validator/gatekeeper JSON.
+      temperature: 0.1,
     });
+    activeModel = request.model;
+    providerFallbackUsed ||= request.usedProviderFallback;
+    const { response } = request;
 
     if (!response.ok) {
       const body = await response.text();
       await deps.usage.record({
         role: args.role,
-        model: resolved.model,
+        model: activeModel,
         promptTokens: 0,
         completionTokens: 0,
         costUsd: 0,
         succeeded: false,
-        usedFallbackModel: resolved.usedFallback,
+        usedFallbackModel: resolved.usedFallback || providerFallbackUsed,
       });
-      const providerLabel = isOllamaModel(resolved.model) ? 'Ollama' : 'OpenRouter';
-      throw new Error(`${providerLabel} request failed (${response.status}): ${body}`);
+      throw errorForProviderResponse(response, activeModel, args.role, body, false);
     }
 
     const payload = (await response.json()) as OpenRouterResponse;
@@ -294,12 +466,12 @@ export async function callStructured<T>(
       // was usable — log it even though we are about to retry or fail.
       await deps.usage.record({
         role: args.role,
-        model: resolved.model,
+        model: activeModel,
         promptTokens,
         completionTokens,
         costUsd,
         succeeded: false,
-        usedFallbackModel: resolved.usedFallback,
+        usedFallbackModel: resolved.usedFallback || providerFallbackUsed,
       });
 
       if (attempt < MAX_STRUCTURED_ATTEMPTS) {
@@ -315,6 +487,16 @@ export async function callStructured<T>(
           untrustedSections([{ heading: 'Previous response', untrusted: content }]),
           'Respond again with valid JSON matching the required shape.',
         ].join('\n\n');
+
+        // A local model can be reachable yet repeatedly fail the JSON
+        // contract. Retry once through the hosted fallback instead of asking
+        // the same malformed-output model to correct itself again. This keeps
+        // local-first deployments fast while preserving the structured-output
+        // guarantee for validators, gatekeepers, and extractors.
+        if (isOllamaModel(activeModel)) {
+          activeModel = RECOMMENDED_FREE_MODEL;
+          providerFallbackUsed = true;
+        }
         continue;
       }
 
@@ -323,15 +505,19 @@ export async function callStructured<T>(
 
     await deps.usage.record({
       role: args.role,
-      model: resolved.model,
+      model: activeModel,
       promptTokens,
       completionTokens,
       costUsd,
       succeeded: true,
-      usedFallbackModel: resolved.usedFallback,
+      usedFallbackModel: resolved.usedFallback || providerFallbackUsed,
     });
 
-    return { data: parsed, resolvedModel: resolved.model, usedFallbackModel: resolved.usedFallback };
+    return {
+      data: parsed,
+      resolvedModel: activeModel,
+      usedFallbackModel: resolved.usedFallback || providerFallbackUsed,
+    };
   }
 
   // Unreachable: the loop always returns or throws. Satisfies the type
@@ -446,6 +632,10 @@ export interface StreamNarrationResult {
   usedFallbackModel: boolean;
   /** False when the stream ended without a clean finish (e.g. aborted). */
   completed: boolean;
+  /** Provider finish reason, when one was supplied (for example `length`). */
+  finishReason: string | null;
+  /** Transport-level reason when the stream was interrupted locally. */
+  failureReason: string | null;
 }
 
 function parseSseLine(line: string): { done: true } | { done: false; payload: OpenRouterResponse } | null {
@@ -467,6 +657,54 @@ function parseSseLine(line: string): { done: true } | { done: false; payload: Op
 }
 
 /**
+ * Detect the characteristic degeneration where a model repeats the same
+ * sentence or paragraph indefinitely. This is intentionally conservative:
+ * the same eight-or-more-word block must occur three times in the recent
+ * output, so ordinary repeated dialogue or a short dramatic refrain is not
+ * treated as a failure.
+ */
+function hasNarrationRepetition(text: string): boolean {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (words.length < 24) {
+    return false;
+  }
+
+  const maxBlockWords = Math.min(80, Math.floor(words.length / 3));
+  const recentEnd = words.length;
+  const recentStart = Math.max(0, recentEnd - 320);
+
+  for (let blockWords = 8; blockWords <= maxBlockWords; blockWords += 1) {
+    // The model may be partway through the next repetition when the stream
+    // is cut, so inspect completed blocks anywhere in the recent tail rather
+    // than requiring the repetition to end at the current buffer boundary.
+    const earliestEnd = Math.max(recentStart + blockWords * 3, blockWords * 3);
+    const latestEnd = recentEnd;
+    for (let end = latestEnd; end >= earliestEnd; end -= 1) {
+      const start = end - blockWords;
+      const block = words.slice(start, end).join(' ');
+      if (block.length < 40) {
+        continue;
+      }
+
+      let repeats = 1;
+      while (start - repeats * blockWords >= 0) {
+        const previous = words.slice(start - repeats * blockWords, start - (repeats - 1) * blockWords).join(' ');
+        if (previous !== block) {
+          break;
+        }
+        repeats += 1;
+      }
+
+      if (repeats >= 3) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * Stream a narration call, flushing accumulated prose to `onChunk` as it
  * arrives. A timeout or abort after partial output still returns what was
  * generated with `completed: false`, so the caller can persist it rather than
@@ -479,38 +717,94 @@ export async function streamNarration(
   await deps.budget.assertWithinBudget();
 
   const resolved = resolveModel('narrator', args.modelConfig);
+  const systemPrompt = contextualizeSystemPrompt('narrator', resolved.model, args.systemPrompt);
 
-  const response = await postChatCompletion(deps, {
+  const request = await postChatCompletion(deps, {
     model: resolved.model,
     messages: [
-      { role: 'system', content: args.systemPrompt },
+      { role: 'system', content: systemPrompt },
       { role: 'user', content: args.userPrompt },
     ],
     stream: true,
+    // Creative sampling plus a modest repetition penalty prevents common
+    // free/local models from locking onto one sentence and echoing it.
+    temperature: 0.8,
+    frequencyPenalty: 0.35,
+    presencePenalty: 0.1,
   });
+  const { response, model: activeModel, usedProviderFallback } = request;
 
   if (!response.ok || response.body === null) {
     const body = response.body === null ? '' : await response.text();
     await deps.usage.record({
       role: 'narrator',
-      model: resolved.model,
+      model: activeModel,
       promptTokens: 0,
       completionTokens: 0,
       costUsd: 0,
       succeeded: false,
-      usedFallbackModel: resolved.usedFallback,
+      usedFallbackModel: resolved.usedFallback || usedProviderFallback,
     });
-    const providerLabel = isOllamaModel(resolved.model) ? 'Ollama' : 'OpenRouter';
-    throw new Error(`${providerLabel} streaming request failed (${response.status}): ${body}`);
+    throw errorForProviderResponse(response, activeModel, 'narrator', body, true);
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const timeoutMs = deps.timeoutMs ?? serverEnv().AI_REQUEST_TIMEOUT_MS;
+  const streamStartedAt = Date.now();
 
   let accumulated = '';
   let buffer = '';
   let usage: OpenRouterUsage | undefined;
   let completed = false;
+  let finishReason: string | null = null;
+  let failureReason: string | null = null;
+  let lastRepetitionCheckAt = 0;
+  let repetitionDetected = false;
+
+  const processLine = async (line: string): Promise<boolean> => {
+    const parsed = parseSseLine(line);
+    if (parsed === null) {
+      return false;
+    }
+    if (parsed.done) {
+      completed = true;
+      return false;
+    }
+
+    const choice = parsed.payload.choices?.[0];
+    if (choice?.finish_reason !== undefined && choice.finish_reason !== null) {
+      finishReason = choice.finish_reason;
+    }
+    const delta = choice?.delta?.content ?? '';
+    if (delta.length > 0) {
+      accumulated += delta;
+      await args.onChunk(accumulated);
+    }
+
+    if (parsed.payload.usage !== undefined) {
+      usage = parsed.payload.usage;
+    }
+
+    if (!repetitionDetected && accumulated.length - lastRepetitionCheckAt >= 256) {
+      lastRepetitionCheckAt = accumulated.length;
+      if (hasNarrationRepetition(accumulated)) {
+        repetitionDetected = true;
+        completed = false;
+        finishReason = 'repetition';
+        failureReason = 'The narrator entered a repetitive output loop before completing the chapter.';
+        return true;
+      }
+    }
+
+    // Several OpenAI-compatible providers close the response immediately
+    // after the terminal JSON chunk and omit the separate [DONE] marker.
+    // Treat an explicit stop (or Ollama's done flag) as a clean completion.
+    if (parsed.payload.done === true || choice?.finish_reason === 'stop') {
+      completed = true;
+    }
+    return false;
+  };
 
   try {
     for (;;) {
@@ -523,27 +817,40 @@ export async function streamNarration(
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
 
+      let stopReading = false;
       for (const line of lines) {
-        const parsed = parseSseLine(line);
-        if (parsed === null) {
-          continue;
-        }
-        if (parsed.done) {
-          completed = true;
-          continue;
-        }
-
-        const delta = parsed.payload.choices?.[0]?.delta?.content ?? '';
-        if (delta.length > 0) {
-          accumulated += delta;
-          await args.onChunk(accumulated);
-        }
-
-        if (parsed.payload.usage !== undefined) {
-          usage = parsed.payload.usage;
+        stopReading = await processLine(line);
+        if (stopReading) {
+          break;
         }
       }
+      if (stopReading) {
+        await reader.cancel('narration repetition detected');
+        break;
+      }
     }
+
+    // A provider may close the body without a trailing newline. Do not lose
+    // the final SSE event in the buffer.
+    if (buffer.length > 0) {
+      const stopReading = await processLine(buffer);
+      if (stopReading) {
+        await reader.cancel('narration repetition detected');
+      }
+    }
+  } catch (error) {
+    // A timeout after partial output is treated like any other interrupted
+    // stream: keep the partial text, log the attempt, and let the turn loop
+    // mark the turn failed with a useful retryable state.
+    if (!(error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError'))) {
+      throw error;
+    }
+    const timedOut =
+      error.name === 'TimeoutError' ||
+      (error.name === 'AbortError' && Date.now() - streamStartedAt >= timeoutMs - 1_000);
+    failureReason = timedOut
+      ? `The narrator request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`
+      : 'The narrator request was interrupted before completion.';
   } finally {
     reader.releaseLock();
   }
@@ -552,18 +859,20 @@ export async function streamNarration(
 
   await deps.usage.record({
     role: 'narrator',
-    model: resolved.model,
+    model: activeModel,
     promptTokens: normalizedUsage.promptTokens,
     completionTokens: normalizedUsage.completionTokens,
     costUsd: normalizedUsage.costUsd,
     succeeded: completed,
-    usedFallbackModel: resolved.usedFallback,
+    usedFallbackModel: resolved.usedFallback || usedProviderFallback,
   });
 
   return {
-    prose: accumulated,
-    resolvedModel: resolved.model,
-    usedFallbackModel: resolved.usedFallback,
+    prose: stripThinkingBlock(accumulated),
+    resolvedModel: activeModel,
+    usedFallbackModel: resolved.usedFallback || usedProviderFallback,
     completed,
+    finishReason,
+    failureReason,
   };
 }

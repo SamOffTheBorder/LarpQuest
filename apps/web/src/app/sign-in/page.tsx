@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
 
 import { getUser } from '@/lib/auth';
 import { SignInForm } from '@/app/sign-in/sign-in-form';
+
+export const metadata: Metadata = { title: 'Sign in' };
 
 export default async function SignInPage() {
   const user = await getUser();

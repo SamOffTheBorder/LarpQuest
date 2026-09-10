@@ -9,6 +9,7 @@ import type { CanonException, RuleEntity } from '@/lib/engine/rules/types';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
+import { compactEntityData } from '@/lib/engine/context';
 
 /**
  * The Gatekeeper (gatekeeper capability).
@@ -73,7 +74,10 @@ function buildGatekeeperPrompt(args: {
       { heading: 'Proposal', untrusted: args.proposal },
       { heading: 'Progression model', trusted: args.progressionModel },
       { heading: 'Universe rules', untrusted: args.universeRulesText },
-      { heading: 'Proposing entity', untrusted: JSON.stringify(args.entity) },
+      {
+        heading: 'Proposing entity',
+        untrusted: JSON.stringify({ ...args.entity, data: compactEntityData(args.entity) }),
+      },
     ]),
   ].join('\n\n');
 }
@@ -99,6 +103,25 @@ export interface ProposalRuling {
 const SUPPRESSED_VERDICT: GatekeeperVerdict = {
   verdict: 'allow',
   reasoning: 'Previously excepted by the GM — not re-evaluated.',
+};
+
+/**
+ * Used when the Gatekeeper model's response could not be parsed even after
+ * the one retry (gatekeeper capability, "Retry exhaustion degrades to a
+ * fallback verdict"). A parse failure is the model/tooling's fault, not the
+ * player's, so this is `allow_with_limits` — the call is handed to the
+ * Narrator with an explicit "stay bounded" instruction — never a plain
+ * `allow` and never a turn failure. The `FALLBACK —` prefix marks the
+ * `proposals` row so the degradation is visible on the Consistency and Rules
+ * tabs. A non-parse failure (transport, auth, budget) still throws.
+ */
+const FALLBACK_VERDICT: GatekeeperVerdict = {
+  verdict: 'allow_with_limits',
+  reasoning:
+    'FALLBACK — the Gatekeeper could not adjudicate this action (its ruling could ' +
+    'not be parsed after a retry). Narrator: use your own judgment. Keep the acting ' +
+    "character within its established capabilities and the universe's ceiling; do " +
+    'not let this action be a free power jump.',
 };
 
 /**
@@ -151,8 +174,11 @@ async function runGatekeeperCall(args: EvaluateProposalArgs): Promise<Gatekeeper
 
     return data;
   } catch (error) {
+    // An unparseable response after the retry degrades rather than failing
+    // the turn (gatekeeper capability). Any other failure — transport, auth,
+    // budget — still propagates and still fails the turn.
     if (error instanceof StructuredOutputError) {
-      throw new GatekeeperOutputError(error);
+      return FALLBACK_VERDICT;
     }
 
     throw error;

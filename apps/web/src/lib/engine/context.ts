@@ -16,8 +16,9 @@
  */
 
 import { untrustedSections, type NonceSource } from '@/lib/ai/untrusted';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
 
-/** Entity `data` is opaque. The engine never inspects field names. */
+/** Entity `data` is opaque to the story engine's gameplay rules. */
 export type EntityData = Record<string, unknown>;
 
 export interface ContextEntity {
@@ -69,6 +70,15 @@ export interface ContextRetrievedSummary {
   similarity: number;
 }
 
+export interface ArcDirection {
+  name: string;
+  summary: string;
+  characters: readonly string[];
+  kind: 'downtime' | 'plot';
+  chaptersAway: number;
+  track: string;
+}
+
 export interface AssembleContextInput {
   story: ContextStory;
   turn: ContextTurn;
@@ -80,6 +90,14 @@ export interface AssembleContextInput {
    * rendering, so the same chapter never appears twice. */
   retrievedSummaries?: readonly ContextRetrievedSummary[];
   submissions: readonly ContextSubmission[];
+  /**
+   * The GM-authored arcs the story is currently building toward (world-authoring
+   * capability) — the live arc per track. Empty or omitted when the story has no
+   * arc plan. Rendered as a context-only "Story Direction" section; more than
+   * one entry means the arcs run concurrently. Never an instruction to force an
+   * arc to begin this turn.
+   */
+  arcDirections?: readonly ArcDirection[];
   policy?: ContextPolicy;
   /**
    * Nonce for the untrusted-content fences around every user-authored section
@@ -147,10 +165,36 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+export function compactEntityData(entity: Pick<ContextEntity, 'type' | 'data'>): EntityData {
+  // Imported character sheets retain their complete Markdown document for the
+  // entity page, while also storing the same information in structured fields.
+  // Sending both copies makes a large cast consume the entire context window.
+  // Keep the complete document for the UI, but use the structured state for
+  // generation. Older or non-character entities remain unchanged.
+  const data = { ...entity.data };
+  const hasStructuredCharacterFields =
+    entity.type === 'character' &&
+    ['identity', 'chakra_profile', 'chakra_budget', 'gear', 'relationships', 'jutsu'].some(
+      (key) => data[key] !== undefined,
+    );
+
+  if (hasStructuredCharacterFields && typeof data.description === 'string') {
+    delete data.description;
+    // These imported sheet sections are reference-page content or exact
+    // duplicates of the scalar current-state fields. The generation context
+    // keeps the actionable mechanics and relationships below.
+    delete data.quick_reference;
+    delete data.identity;
+    delete data.current_state_notes;
+  }
+
+  return data;
+}
+
 function renderEntity(entity: ContextEntity): string {
   // `data` is serialized as-is. No branching on field names, ever — that is
   // what lets one engine run every genre.
-  const data = JSON.stringify(entity.data, null, 2);
+  const data = JSON.stringify(compactEntityData(entity), null, 2);
   return `### ${entity.name} (${entity.type})\nStatus: ${entity.status}\n${data}`;
 }
 
@@ -159,8 +203,15 @@ function renderSubmission(submission: ContextSubmission, index: number): string 
   return `${index + 1}. [${who}] ${submission.content}`;
 }
 
+function renderPlayerChoice(submission: ContextSubmission): string {
+  const who = submission.entityName ?? 'Unassigned';
+  return `- **${who}:** "${submission.content}"`;
+}
+
 function renderChapter(chapter: ContextChapter): string {
-  return `### Chapter ${chapter.turnNumber}\n${chapter.prose}`;
+  // A `**GM note …:**` block is the GM's out-of-fiction structural reasoning,
+  // not story — it must never enter the Narrator's context (gm-notes capability).
+  return `### Chapter ${chapter.turnNumber}\n${stripGmNotes(chapter.prose)}`;
 }
 
 function renderRetrievedSummary(entry: ContextRetrievedSummary): string {
@@ -213,18 +264,62 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
     { heading: 'World Ledger', untrusted: JSON.stringify(story.worldLedger, null, 2) },
   ], fence);
 
+  const arcDirections = input.arcDirections ?? [];
+  const directionSection =
+    arcDirections.length > 0
+      ? untrustedSections(
+          [
+            {
+              heading: 'Story Direction (GM-authored)',
+              untrusted: [
+                arcDirections.length > 1
+                  ? "These arcs run in parallel — advance whichever the players' actions touch; do not force any to begin this turn.\n"
+                  : null,
+                ...arcDirections.map((arc) =>
+                  [
+                    `Arc: ${arc.name}  (${arc.kind}, track "${arc.track}", ~${arc.chaptersAway} chapters away)`,
+                    arc.summary,
+                    `Main characters: ${
+                      arc.characters.length > 0 ? arc.characters.join(', ') : '(none noted)'
+                    }`,
+                  ].join('\n'),
+                ),
+                '',
+                'This is where the GM intends the story to head. It is context, not an',
+                'instruction — do not force an arc to begin this turn; follow the players\'',
+                'actions and the rulings above.',
+              ]
+                .filter((line): line is string => line !== null)
+                .join('\n\n'),
+            },
+          ],
+          fence,
+        )
+      : null;
+
   const turnSection = [
     '## This Turn',
     `Mode: ${turn.mode}`,
     turn.sceneSetup !== null && turn.sceneSetup.length > 0
       ? untrustedSections([{ heading: 'Scene', untrusted: turn.sceneSetup }], fence)
       : null,
+    directionSection,
     '',
     submissions.length > 0
       ? untrustedSections([
           { heading: 'Player actions', untrusted: submissions.map(renderSubmission).join('\n') },
         ], fence)
       : 'Player actions:\n(none submitted)',
+    '',
+    untrustedSections([
+      {
+        heading: 'Player Choices This Turn',
+        untrusted:
+          submissions.length > 0
+            ? submissions.map(renderPlayerChoice).join('\n')
+            : '(none)',
+      },
+    ], fence),
   ]
     .filter((part): part is string => part !== null)
     .join('\n');

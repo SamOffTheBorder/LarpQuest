@@ -13,6 +13,10 @@
  */
 
 import { UNTRUSTED_CONTENT_PREAMBLE } from '@/lib/ai/untrusted';
+import {
+  DEFAULT_CHAPTER_FORMAT,
+  type ChapterFormat,
+} from '@/lib/engine/chapter-formats';
 
 /**
  * Turning-point marker (fight-chapter-split capability). Narration stays a
@@ -102,6 +106,15 @@ export interface TurnModeStoryContext {
    * beats. Fixed lookup keyed by value, same as contentRating/conflictPolicy;
    * never a branch on genre or universe. */
   pacing?: string;
+  /** Story-level dialogue density multiplier; 1 is balanced. */
+  talkativeness?: number;
+  /** Story-level output shape. Absent means `standard` so existing callers
+   * and stories retain byte-identical system prompts. */
+  chapterFormat?: ChapterFormat;
+  /** Characters with submissions on this turn, in submission order. */
+  participants?: readonly { name: string }[];
+  /** Label of the first resource field on the universe's character schema. */
+  resourceLabel?: string | null;
   /** Gatekeeper rulings for this turn's proposals, pre-formatted as prose
    * lines. Empty when no submission this turn carried a proposal — see the
    * gatekeeper capability. Never a branch on genre or universe; this is
@@ -166,6 +179,73 @@ const PACING_INSTRUCTIONS: Record<string, string> = {
 
 const DEFAULT_PACING_INSTRUCTION = PACING_INSTRUCTIONS.normal;
 
+function campaignFormatLines(story: TurnModeStoryContext): string[] {
+  if ((story.chapterFormat ?? DEFAULT_CHAPTER_FORMAT) !== 'campaign') {
+    return [];
+  }
+
+  const participantNames = story.participants?.map((participant) => participant.name) ?? [];
+  const participants = participantNames.length > 0 ? participantNames.join(', ') : '(none)';
+  const resourceLabel = story.resourceLabel?.trim();
+  const statusHeader = resourceLabel
+    ? `| PC | ${resourceLabel} | Condition | Location | This chapter |`
+    : '| PC | Condition | Location | This chapter |';
+  const statusDivider = resourceLabel
+    ? '|---|---|---|---|---|'
+    : '|---|---|---|---|';
+
+  return [
+    '',
+    '## Required chapter structure (campaign format)',
+    '',
+    `Participating player characters this turn: ${participants}.`,
+    '',
+    'Open the chapter with:',
+    '',
+    '**Player choices, this round:**',
+    '- **<character name>:** "<their submitted action>"',
+    '(one line per participating character, copied from Player Choices This Turn)',
+    '',
+    'Then write a Reality Check. For every participating character action,',
+    'answer **Can they do this?** as **Yes**, **Yes, with limits**,',
+    '**Partially**, or **No**, followed by in-fiction reasoning. When a',
+    'Gatekeeper ruling for that action appears above, that ruling is the',
+    'Reality Check answer; render it in this shape and preserve every limit.',
+    '',
+    'Then write one section per participating character, headed exactly like:',
+    '## <ordinal>. <a short scene title> — <character name>',
+    '',
+    'End the chapter with this status block:',
+    '',
+    '## STATUS',
+    '',
+    statusHeader,
+    statusDivider,
+    '(one row per participating character)',
+    '',
+    '**What moved:** <one or two sentences on what changed>',
+    '**Open threads:** <the unresolved situations going forward>',
+    '',
+    'If a "Story Direction (GM-authored)" section is present in the context (it',
+    'may describe one or more concurrent arcs), let it inform the open threads',
+    'and the options — nudge toward those arcs where they fit, but do not force',
+    'any to begin this turn.',
+    '',
+    'Then end with:',
+    '',
+    '## Options',
+    '',
+    'For each participating character, give 2–4 numbered options for what',
+    'they could do next. Each option must be a concrete action plus one clause',
+    'stating what it risks or costs, grounded in that character\'s current',
+    'state and the open threads above. Keep the options meaningfully distinct.',
+    'Never end with an open-ended "what do you do?" prompt.',
+    '',
+    'Write a full chapter of roughly 1500–3000 words. Do not stop short,',
+    'truncate the response, or omit any required section above.',
+  ];
+}
+
 /** Shared by every mode's systemPrompt: content-rating/conflict-policy
  * instructions plus, when present, the Gatekeeper rulings section. Mode
  * prompts differ only in the lines that precede this common tail. */
@@ -175,21 +255,53 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
   const pacingInstruction =
     story.pacing !== undefined ? (PACING_INSTRUCTIONS[story.pacing] ?? DEFAULT_PACING_INSTRUCTION) : DEFAULT_PACING_INSTRUCTION;
 
-  const lines = [`- ${contentInstruction}`, `- ${conflictInstruction}`, `- ${pacingInstruction}`];
+  const talkativeness = story.talkativeness ?? 1;
+  const talkInstruction = talkativeness >= 3.5
+    ? 'Make dialogue the dominant mode of the chapter. Use sustained, natural back-and-forth exchanges and let characters react verbally to important beats, while still preserving action and scene clarity. Do not pad scenes with repetitive or needless lines.'
+    : talkativeness >= 2
+      ? 'Use frequent, substantial character dialogue and back-and-forth exchanges. Dramatize important beats through what characters say and ask; do not replace interaction with narrator summary.'
+    : talkativeness >= 1.15
+      ? 'Favor character dialogue and conversational exchanges when characters are present. Use narration to connect beats, not summarize interactions that could be spoken.'
+      : talkativeness <= 0.85
+        ? 'Keep dialogue selective and purposeful; narration may carry more of the scene while important character voices remain distinct.'
+        : 'Balance narration with direct character dialogue. Let characters speak for themselves during important interactions instead of summarizing every exchange.';
+  const lines = [
+    `- ${contentInstruction}`,
+    `- ${conflictInstruction}`,
+    `- ${pacingInstruction}`,
+    `- ${talkInstruction}`,
+    '- Keep the narrative moving forward. Never repeat the same sentence,',
+    '  paragraph, or phrase over and over; if a character repeats words for',
+    '  emphasis, do it briefly and then continue the scene.',
+  ];
 
   if (story.gatekeeperRulings !== undefined && story.gatekeeperRulings.length > 0) {
-    lines.push(
-      '',
-      'One or more players proposed something new this turn (a capability, an',
-      'alliance, a plot development). The Gatekeeper has already ruled on each —',
-      'reflect its ruling in the prose. A "reject" means the attempt fails or is',
-      'refused in-fiction; "allow_with_limits" means it manifests only within',
-      'the stated limits; do not let a rejected or limited proposal simply',
-      'succeed as originally asked.',
-      '',
-      ...story.gatekeeperRulings,
-    );
+    if ((story.chapterFormat ?? DEFAULT_CHAPTER_FORMAT) === 'campaign') {
+      lines.push(
+        '',
+        'These are the Gatekeeper\'s rulings for this turn. They are the',
+        'corresponding Reality Check answers in the campaign-format chapter:',
+        'an allow is **Yes**, allow_with_limits is **Yes, with limits**, and',
+        'reject is **No**. Preserve every stated limit or rejection in-fiction.',
+        '',
+        ...story.gatekeeperRulings,
+      );
+    } else {
+      lines.push(
+        '',
+        'One or more players proposed something new this turn (a capability, an',
+        'alliance, a plot development). The Gatekeeper has already ruled on each —',
+        'reflect its ruling in the prose. A "reject" means the attempt fails or is',
+        'refused in-fiction; "allow_with_limits" means it manifests only within',
+        'the stated limits; do not let a rejected or limited proposal simply',
+        'succeed as originally asked.',
+        '',
+        ...story.gatekeeperRulings,
+      );
+    }
   }
+
+  lines.push(...campaignFormatLines(story));
 
   // Appended here rather than in each mode's own prompt: every mode's user
   // prompt carries fenced player content, and six per-mode copies would be six
@@ -437,6 +549,17 @@ export function readActiveMode(turnConfig: unknown): string {
 }
 
 export const DEFAULT_PACING = 'normal';
+
+export const DEFAULT_TALKATIVENESS = 1;
+export const MAX_TALKATIVENESS = 5;
+
+export function readTalkativeness(turnConfig: unknown): number {
+  if (turnConfig === null || typeof turnConfig !== 'object') return DEFAULT_TALKATIVENESS;
+  const value = (turnConfig as Record<string, unknown>).talkativeness;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(MAX_TALKATIVENESS, Math.max(0.5, value))
+    : DEFAULT_TALKATIVENESS;
+}
 
 export function registeredPacingValues(): readonly string[] {
   return Object.keys(PACING_INSTRUCTIONS);

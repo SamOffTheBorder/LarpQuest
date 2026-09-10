@@ -247,7 +247,13 @@ export async function updateEntityField(
         const toStatus = nextItem.status;
 
         if (fromStatus !== undefined && fromStatus !== toStatus) {
-          const allowed = model.validateTransition(fieldDef, fromStatus, toStatus);
+          const allowed = model.validateTransition(
+            fieldDef,
+            fromStatus,
+            toStatus,
+            nextItem as unknown as Record<string, unknown>,
+            universeVersion.progressionConfig,
+          );
 
           if (!allowed) {
             throw new InvalidCapabilityTransitionError(field, fromStatus, toStatus);

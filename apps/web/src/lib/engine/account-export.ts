@@ -26,6 +26,7 @@ export interface AccountExport {
     accentHue: number;
     fontPairing: string;
     textScale: number;
+    mobileMode: boolean;
   } | null;
   storyMemberships: {
     storyId: string;
@@ -75,7 +76,7 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
       supabase.from('profiles').select('username').eq('id', userId).maybeSingle(),
       supabase
         .from('user_preferences')
-        .select('theme_preset, accent_hue, font_pairing, text_scale')
+        .select('theme_preset, accent_hue, font_pairing, text_scale, mobile_mode')
         .eq('user_id', userId)
         .maybeSingle(),
       supabase
@@ -125,6 +126,7 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
             accentHue: preferencesResult.data.accent_hue,
             fontPairing: preferencesResult.data.font_pairing,
             textScale: preferencesResult.data.text_scale,
+            mobileMode: preferencesResult.data.mobile_mode,
           }
         : null,
     storyMemberships: (membershipResult.data ?? []).map((row) => ({

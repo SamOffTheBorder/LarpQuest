@@ -16,6 +16,7 @@ export function SubmissionForm({
   entityId = null,
   label,
   placeholder,
+  canTakeAsFact = false,
 }: {
   storyId: string;
   turnId: string;
@@ -24,6 +25,8 @@ export function SubmissionForm({
   entityId?: string | null;
   label?: string;
   placeholder?: string;
+  /** Owner/GM on a character section: show the "take as fact" bypass. */
+  canTakeAsFact?: boolean;
 }) {
   const boundAction = submitAction.bind(null, storyId, turnId);
   const [state, action, pending] = useActionState(boundAction, initialState);
@@ -44,9 +47,23 @@ export function SubmissionForm({
         name="content"
         defaultValue={existing?.content ?? ''}
         placeholder={placeholder ?? "Describe your character's action this turn…"}
-        required
+        required={entityId !== null}
         rows={3}
       />
+      {canTakeAsFact && entityId !== null && (
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            name="takeAsFact"
+            defaultChecked={existing?.takeAsFact ?? false}
+            className="mt-0.5"
+          />
+          <span>
+            Take as fact — bypass rules. The narrator treats this action as having happened;
+            the plausibility check is skipped and the override is recorded.
+          </span>
+        </label>
+      )}
       {state.status === 'error' && <p className="text-sm text-destructive">{state.message}</p>}
       <Button type="submit" variant="secondary" disabled={pending} className="self-start">
         {pending ? 'Saving…' : existing !== null ? 'Update submission' : 'Submit'}

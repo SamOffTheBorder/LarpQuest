@@ -23,8 +23,12 @@ import {
   isTurningPointEligible,
   readActiveMode,
   readPacing,
+  readTalkativeness,
   resolveTurnMode,
 } from '@/lib/engine/turn-modes';
+import { readChapterFormat, type ChapterFormat } from '@/lib/engine/chapter-formats';
+import { liveArcs, readArcPlan } from '@/lib/engine/world-authoring';
+import { entitySchemaSchema, type EntitySchema } from '@/lib/engine/schema';
 import { acceptsSubmissions, assertTransition, type TurnStatus } from '@/lib/engine/turn-state';
 import {
   buildBlockRetryAddendum,
@@ -36,6 +40,7 @@ import type { ContextPolicy as StoredContextPolicy } from '@/lib/memory/schemas'
 import { retrieveRelevantSummaries } from '@/lib/memory/retrieval';
 import { moderateTurnSubmissions } from '@/lib/moderation/moderate';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { serverEnv } from '@/lib/env';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
@@ -290,6 +295,61 @@ export async function getLiveTurn(storyId: string, userId: string): Promise<Turn
   return data === null ? null : toTurn(data);
 }
 
+/**
+ * Recover a generation whose worker/session disappeared. The timestamp guard
+ * makes this safe to expose in the UI: an owner/GM cannot cancel a healthy
+ * request before the provider timeout has elapsed.
+ */
+export async function recoverStaleGeneration(turnId: string, userId: string): Promise<Turn> {
+  const turn = await loadTurn(turnId);
+  await requireRole(turn.storyId, userId, ['owner', 'gm']);
+
+  if (turn.status !== 'generating' && turn.status !== 'validating') {
+    throw new TurnStateError(turnId, turn.status, 'the turn is not currently generating.');
+  }
+
+  const supabase = createServiceRoleClient();
+  const { data: timestampRow, error: timestampError } = await supabase
+    .from('turns')
+    .select('updated_at')
+    .eq('id', turnId)
+    .single();
+
+  if (timestampError !== null || timestampRow === null) {
+    throw new Error(`Failed to read generation timestamp: ${timestampError?.message ?? 'no row returned'}`);
+  }
+
+  const updatedAtMs = Date.parse(timestampRow.updated_at);
+  const staleAfterMs = serverEnv().AI_REQUEST_TIMEOUT_MS + 30_000;
+  if (!Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs < staleAfterMs) {
+    throw new TurnStateError(
+      turnId,
+      turn.status,
+      `generation is still within the ${Math.ceil(staleAfterMs / 60_000)}-minute timeout window.`,
+    );
+  }
+
+  const { data, error } = await supabase
+    .from('turns')
+    .update({
+      status: 'failed',
+      failure_reason: `Generation was recovered after exceeding the ${Math.ceil(staleAfterMs / 60_000)}-minute timeout.`,
+    })
+    .eq('id', turnId)
+    .eq('status', turn.status)
+    .select(TURN_COLUMNS)
+    .maybeSingle();
+
+  if (error !== null) {
+    throw new Error(`Failed to recover stale generation: ${error.message}`);
+  }
+  if (data === null) {
+    throw new TurnStateError(turnId, turn.status, 'the generation changed state concurrently.');
+  }
+
+  return toTurn(data as unknown as TurnRow);
+}
+
 export async function getTurn(turnId: string, userId: string): Promise<Turn> {
   const turn = await loadTurn(turnId);
   await assertMember(turn.storyId, userId);
@@ -301,13 +361,24 @@ export async function getTurn(turnId: string, userId: string): Promise<Turn> {
  * ------------------------------------------------------------------ */
 
 export const submissionInputSchema = z.object({
-  content: z.string().trim().min(1, 'A submission cannot be empty.'),
+  // A blank no-entity submission is a valid explicit GM "no story action".
+  // Character actions still require content (enforced by the refinement).
+  content: z.string().trim(),
   entityId: z.string().uuid().nullable().default(null),
-  /** A request for something new — a capability, an alliance, a plot
-   * development — the submitting entity does not yet have (build plan 5.4).
-   * Optional: most submissions are plain action/dialogue with no proposal.
-   * Evaluated by the Gatekeeper capability before the Narrator runs. */
+  /** For a character action (entity attached) the Gatekeeper rules on the
+   * action `content` itself — the caller sets this to the content. It may
+   * also carry an explicit "request for something new" for a no-entity
+   * submission. Absent for a plain GM story action. */
   proposal: z.string().trim().min(1).nullable().optional(),
+  /** Owner/GM only: mark this character action as an established fact — the
+   * Gatekeeper is skipped for it and the Narrator treats it as having
+   * happened. Ignored (forced false) for anyone else; enforced in the write
+   * path, not here. */
+  takeAsFact: z.boolean().optional(),
+}).superRefine((value, context) => {
+  if (value.entityId !== null && value.content.length === 0) {
+    context.addIssue({ code: 'custom', path: ['content'], message: 'A character action cannot be empty.' });
+  }
 });
 
 export type SubmissionInput = z.infer<typeof submissionInputSchema>;
@@ -324,6 +395,7 @@ export interface Submission {
   entityId: string | null;
   content: string;
   proposal: string | null;
+  takeAsFact: boolean;
 }
 
 interface SubmissionRow {
@@ -333,6 +405,7 @@ interface SubmissionRow {
   entity_id: string | null;
   content: string;
   proposals: unknown;
+  take_as_fact?: boolean | null;
 }
 
 /** proposals is opaque jsonb, written only as {text: string} by this module. */
@@ -347,6 +420,7 @@ function toSubmission(row: SubmissionRow): Submission {
     entityId: row.entity_id,
     content: row.content,
     proposal,
+    takeAsFact: row.take_as_fact === true,
   };
 }
 
@@ -360,11 +434,13 @@ export async function createSubmission(
   const turn = await loadTurn(turnId);
   await assertMember(turn.storyId, userId);
 
-  if (!acceptsSubmissions(turn.status)) {
+  if (!acceptsSubmissions(turn.status) && turn.status !== 'failed') {
     throw new TurnStateError(turnId, turn.status, 'submissions are only accepted while open.');
   }
 
   await assertCanSubmitForEntity(turn.storyId, userId, parsed.entityId);
+
+  const takeAsFact = await resolveTakeAsFact(turn.storyId, userId, parsed);
 
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
@@ -376,8 +452,9 @@ export async function createSubmission(
       entity_id: parsed.entityId,
       content: parsed.content,
       proposals: parsed.proposal === null || parsed.proposal === undefined ? null : toJson({ text: parsed.proposal }),
+      take_as_fact: takeAsFact,
     })
-    .select('id, turn_id, user_id, entity_id, content, proposals')
+    .select('id, turn_id, user_id, entity_id, content, proposals, take_as_fact')
     .single();
 
   if (error !== null) {
@@ -385,6 +462,22 @@ export async function createSubmission(
   }
 
   return toSubmission(data);
+}
+
+/**
+ * `take_as_fact` is honored only for an entity-attached submission from a
+ * user holding role `owner` or `gm`. Anyone else — or a story action with no
+ * entity — gets `false`, regardless of what the request asked for.
+ */
+async function resolveTakeAsFact(
+  storyId: string,
+  userId: string,
+  parsed: SubmissionInput,
+): Promise<boolean> {
+  if (parsed.takeAsFact !== true || parsed.entityId === null) {
+    return false;
+  }
+  return hasRoleInStory(storyId, userId, ['owner', 'gm']);
 }
 
 /** Edit a submission. Only its author, and only while the turn is open. */
@@ -406,19 +499,25 @@ export async function updateSubmission(
     throw new Error(`Failed to read submission: ${readError.message}`);
   }
 
-  if (existing === null || existing.user_id !== userId) {
+  if (existing === null) {
+    throw new Error(`Submission ${submissionId} not found.`);
+  }
+
+  const turn = await loadTurn(existing.turn_id);
+  const canEditAny = await hasRoleInStory(turn.storyId, userId, ['owner', 'gm']);
+  if (existing.user_id !== userId && !canEditAny) {
     // Same error either way: a caller who is not the author should not learn
     // whether the submission exists.
     throw new Error(`Submission ${submissionId} not found.`);
   }
 
-  const turn = await loadTurn(existing.turn_id);
-
-  if (!acceptsSubmissions(turn.status)) {
+  if (!acceptsSubmissions(turn.status) && turn.status !== 'failed') {
     throw new TurnStateError(turn.id, turn.status, 'submissions are frozen once locked.');
   }
 
   await assertCanSubmitForEntity(turn.storyId, userId, parsed.entityId);
+
+  const takeAsFact = await resolveTakeAsFact(turn.storyId, userId, parsed);
 
   const { data, error } = await supabase
     .from('submissions')
@@ -426,9 +525,10 @@ export async function updateSubmission(
       content: parsed.content,
       entity_id: parsed.entityId,
       proposals: parsed.proposal === null || parsed.proposal === undefined ? null : toJson({ text: parsed.proposal }),
+      take_as_fact: takeAsFact,
     })
     .eq('id', submissionId)
-    .select('id, turn_id, user_id, entity_id, content, proposals')
+    .select('id, turn_id, user_id, entity_id, content, proposals, take_as_fact')
     .single();
 
   if (error !== null) {
@@ -449,7 +549,7 @@ export async function listSubmissionsForTurn(
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from('submissions')
-    .select('id, turn_id, user_id, entity_id, content, proposals')
+    .select('id, turn_id, user_id, entity_id, content, proposals, take_as_fact')
     .eq('turn_id', turnId)
     .order('submitted_at');
 
@@ -581,6 +681,7 @@ export interface GenerateResult {
   chapterId: string;
   prose: string;
   turnNumber: number;
+  generationDurationMs: number;
 }
 
 interface StoryContextRow {
@@ -640,6 +741,7 @@ export async function generateTurn(
   let streamed = '';
   let attemptCount = toTurn(claimed).attemptCount;
   let promptAddendum: string | null = null;
+  const generationStartedAt = Date.now();
 
   try {
     const context = await buildTurnContext(turn);
@@ -676,6 +778,10 @@ export async function generateTurn(
             contentRating: context.contentRating,
             conflictPolicy: context.conflictPolicy,
             pacing: context.pacing,
+            talkativeness: context.talkativeness,
+            chapterFormat: context.chapterFormat,
+            participants: context.participants,
+            resourceLabel: context.resourceLabel,
             gatekeeperRulings,
             turningPointEligible,
           }),
@@ -692,8 +798,11 @@ export async function generateTurn(
       if (!result.completed || result.prose.trim().length === 0) {
         throw new Error(
           result.prose.trim().length === 0
-            ? 'The narrator returned no prose.'
-            : 'The narration stream ended before completing.',
+            ? result.failureReason ?? 'The narrator returned no prose.'
+            : result.failureReason ??
+                (result.finishReason === 'length'
+                  ? 'The narrator reached its output limit before completing the chapter.'
+                  : 'The narration stream ended before completing.'),
         );
       }
 
@@ -740,6 +849,22 @@ export async function generateTurn(
         }
 
         const chapter = published as unknown as { id: string; turn_number: number };
+        const generationDurationMs = Math.max(0, Date.now() - generationStartedAt);
+
+        // Observability must never change publication semantics: the chapter
+        // has already been committed and its downstream work queued.
+        const { error: durationError } = await supabase
+          .from('chapters')
+          .update({ generation_duration_ms: generationDurationMs })
+          .eq('id', chapter.id);
+
+        if (durationError !== null) {
+          console.error('Failed to record chapter generation duration', {
+            chapterId: chapter.id,
+            storyId: turn.storyId,
+            message: durationError.message,
+          });
+        }
 
         // fight-chapter-split: chapter 1 is already committed and published
         // above by this point — a continuation failure must never alter,
@@ -762,6 +887,7 @@ export async function generateTurn(
           chapterId: chapter.id,
           prose: result.prose,
           turnNumber: chapter.turn_number,
+          generationDurationMs,
         };
       }
 
@@ -894,9 +1020,74 @@ export async function retryTurn(
   return generateTurn(turnId, userId, onChunk);
 }
 
+/** Permanently remove a failed generation and its submissions. Owner/GM only. */
+export async function deleteFailedTurn(turnId: string, userId: string): Promise<void> {
+  const turn = await loadTurn(turnId);
+  await requireRole(turn.storyId, userId, ['owner', 'gm']);
+  if (turn.status !== 'failed') {
+    throw new TurnStateError(turnId, turn.status, 'only a failed turn can be deleted.');
+  }
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase.rpc('delete_failed_turn', { p_turn_id: turnId, p_user_id: userId });
+  if (error !== null) throw new Error(`Failed to delete failed turn: ${error.message}`);
+}
+
 /* ------------------------------------------------------------------ *
  * Context assembly inputs
  * ------------------------------------------------------------------ */
+
+export interface ProposalSubmission {
+  submissionId: string;
+  entityId: string | null;
+  proposal: string;
+  /** Owner/GM marked this character action authoritative — skip the
+   * Gatekeeper, audit it, tell the Narrator it is a given. */
+  takeAsFact: boolean;
+  /** Submitting user, for the audit row; null if the account is gone. */
+  createdBy: string | null;
+}
+
+interface ProposalSubmissionRow {
+  id: string;
+  entity_id: string | null;
+  user_id: string | null;
+  proposals: unknown;
+  take_as_fact?: boolean | null;
+}
+
+/**
+ * Map raw submission rows to the proposals the Gatekeeper pass will consider.
+ * A row contributes one only if it carries a `{text}` proposal (every
+ * entity-attached submission does — its action content is written as the
+ * proposal). `take_as_fact` is honored only for an entity-attached row whose
+ * submitter is in `managerSubmitterIds` (owner/gm) — the write path already
+ * enforced this; carrying it through here is defence in depth. Pure.
+ */
+export function buildProposalSubmissions(
+  rows: readonly ProposalSubmissionRow[],
+  managerSubmitterIds: ReadonlySet<string>,
+): ProposalSubmission[] {
+  const result: ProposalSubmission[] = [];
+  for (const row of rows) {
+    const proposals = row.proposals as { text?: unknown } | null;
+    if (typeof proposals?.text !== 'string') {
+      continue;
+    }
+    const takeAsFact =
+      row.take_as_fact === true &&
+      row.entity_id !== null &&
+      row.user_id !== null &&
+      managerSubmitterIds.has(row.user_id);
+    result.push({
+      submissionId: row.id,
+      entityId: row.entity_id,
+      proposal: proposals.text,
+      takeAsFact,
+      createdBy: row.user_id,
+    });
+  }
+  return result;
+}
 
 interface TurnContext {
   prompt: string;
@@ -906,9 +1097,13 @@ interface TurnContext {
   contentRating: string;
   conflictPolicy: string;
   pacing: string;
+  talkativeness: number;
+  chapterFormat: ChapterFormat;
+  participants: { name: string }[];
+  resourceLabel: string | null;
   progressionModel: string;
   validationRules: Rule[];
-  proposalSubmissions: { entityId: string | null; proposal: string }[];
+  proposalSubmissions: ProposalSubmission[];
   /** entity_id of every submission on this turn, for the fight-chapter-split
    * eligibility check (at most one distinct submitting entity — the fight's
    * opponent need not have submitted anything). */
@@ -936,35 +1131,78 @@ async function evaluateTurnProposals(
   const universeRulesText = JSON.stringify(context.validationRules);
   const entityById = new Map(context.entities.map((entity) => [entity.id, entity]));
 
-  const rulings: string[] = [];
+  // Each submission's ruling is independent — the Gatekeeper call reads only
+  // this submission's proposal against shared (read-only) context, and
+  // writes only its own usage_log/canon_exceptions rows. Running them
+  // concurrently instead of one `await` per submission is the difference
+  // between N sequential model round-trips and one round-trip's worth of
+  // wall clock. Budget is checked against spend already recorded rather than
+  // reserved up front (see budget.ts), so a story can overshoot its cap by at
+  // most this batch's worth of calls — the same tolerance the sequential
+  // loop already had for the single call that crosses the cap, just spread
+  // across a few concurrent ones instead of one.
+  const rulings = await Promise.all(
+    context.proposalSubmissions.map(async (submission) => {
+      const entity = submission.entityId === null ? null : (entityById.get(submission.entityId) ?? null);
+      const entityLabel = entity?.name ?? '(unclaimed entity)';
 
-  for (const submission of context.proposalSubmissions) {
-    const entity = submission.entityId === null ? null : (entityById.get(submission.entityId) ?? null);
+      // Owner/GM marked this action authoritative: skip the Gatekeeper, record
+      // an append-only audit row (canon-exceptions capability), and tell the
+      // Narrator it is a given rather than an attempt.
+      if (submission.takeAsFact) {
+        await recordTakeAsFactException(storyId, submission);
+        return `- ${entityLabel}: "${submission.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
+      }
 
-    const { verdict } = await evaluateProposal({
-      storyId,
-      entityId: submission.entityId,
-      proposal: submission.proposal,
-      progressionModel: context.progressionModel,
-      universeRulesText,
-      entity,
-      canonExceptions,
-      modelConfig: context.modelConfig,
-      usage: createUsageRecorder(storyId, userId),
-      budget: createBudgetGuard(storyId, userId),
-    });
+      const { verdict } = await evaluateProposal({
+        storyId,
+        entityId: submission.entityId,
+        proposal: submission.proposal,
+        progressionModel: context.progressionModel,
+        universeRulesText,
+        entity,
+        canonExceptions,
+        modelConfig: context.modelConfig,
+        usage: createUsageRecorder(storyId, userId),
+        budget: createBudgetGuard(storyId, userId),
+      });
 
-    const entityLabel = entity?.name ?? '(unclaimed entity)';
-    const limits = verdict.imposed_limits !== undefined && verdict.imposed_limits.length > 0
-      ? ` Limits: ${verdict.imposed_limits.join('; ')}.`
-      : '';
+      const limits = verdict.imposed_limits !== undefined && verdict.imposed_limits.length > 0
+        ? ` Limits: ${verdict.imposed_limits.join('; ')}.`
+        : '';
 
-    rulings.push(
-      `- ${entityLabel} proposed: "${submission.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`,
-    );
-  }
+      return `- ${entityLabel} proposed: "${submission.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
+    }),
+  );
 
   return rulings;
+}
+
+/**
+ * Write the append-only audit row for a `take_as_fact` bypass — one per
+ * submission, idempotent across turn retries via the unique index on
+ * `canon_exceptions.submission_id`. No `proposals` row is written for a
+ * bypassed action; this is its only ruling record.
+ */
+async function recordTakeAsFactException(
+  storyId: string,
+  submission: ProposalSubmission,
+): Promise<void> {
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase.from('canon_exceptions').insert({
+    story_id: storyId,
+    rule_id: 'take_as_fact',
+    entity_id: submission.entityId,
+    exception_note: submission.proposal,
+    created_by: submission.createdBy,
+    submission_id: submission.submissionId,
+  });
+
+  // A retry re-runs this pass; the unique index makes the second insert a
+  // no-op we deliberately swallow. Any other error is real.
+  if (error !== null && error.code !== '23505') {
+    throw new Error(`Failed to record take-as-fact exception: ${error.message}`);
+  }
 }
 
 /**
@@ -994,7 +1232,7 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
       .limit(5),
     supabase
       .from('submissions')
-      .select('content, entity_id, proposals')
+      .select('id, content, entity_id, user_id, proposals, take_as_fact')
       .eq('turn_id', turn.id)
       .order('submitted_at'),
   ]);
@@ -1037,19 +1275,48 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     content: row.content,
   }));
 
-  const proposalSubmissions: { entityId: string | null; proposal: string }[] = submissionResult.data
-    .map((row) => {
-      const proposals = row.proposals as { text?: unknown } | null;
-      return typeof proposals?.text === 'string'
-        ? { entityId: row.entity_id, proposal: proposals.text }
-        : null;
-    })
-    .filter((value): value is { entityId: string | null; proposal: string } => value !== null);
+  const participants = resolveTurnParticipants(
+    submissionResult.data.map((row) => row.entity_id),
+    entities,
+  );
+
+  // Resolve, once, which distinct submitters hold owner/gm — used to decide
+  // whether a `take_as_fact` flag on their submission is honored.
+  const submitterIds = [
+    ...new Set(
+      submissionResult.data
+        .map((row) => row.user_id)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const managerSubmitters = new Set(
+    (
+      await Promise.all(
+        submitterIds.map(async (id) => ({
+          id,
+          isManager: await hasRoleInStory(turn.storyId, id, ['owner', 'gm']),
+        })),
+      )
+    )
+      .filter((r) => r.isManager)
+      .map((r) => r.id),
+  );
+
+  const proposalSubmissions = buildProposalSubmissions(submissionResult.data, managerSubmitters);
 
   const toneDirectives = readToneDirectives(story.turn_config);
   const modelConfig = (story.model_config ?? null) as ModelConfig | null;
 
-  const { contextPolicy, canonBibleText, progressionModel, validationRules } = await resolveUniverseContext(
+  const arcDirections = liveArcs(readArcPlan(story.turn_config)).map((arc) => ({
+    name: arc.name,
+    summary: arc.summary,
+    characters: arc.characters,
+    kind: arc.kind,
+    chaptersAway: arc.chaptersAway,
+    track: arc.track ?? 'main',
+  }));
+
+  const { contextPolicy, canonBibleText, entitySchema, progressionModel, validationRules } = await resolveUniverseContext(
     story.universe_id,
     story.universe_version,
   );
@@ -1083,6 +1350,7 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     recentChapters,
     retrievedSummaries,
     submissions,
+    arcDirections,
     policy: contextPolicy,
     // Fresh per assembly, so the fences around this turn's player content
     // cannot be predicted by whoever wrote that content.
@@ -1097,6 +1365,10 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     contentRating: story.content_rating,
     conflictPolicy: story.conflict_policy,
     pacing: readPacing(story.turn_config),
+    talkativeness: readTalkativeness(story.turn_config),
+    chapterFormat: readChapterFormat(story.turn_config),
+    participants,
+    resourceLabel: resolveResourceLabel(entitySchema),
     progressionModel,
     validationRules,
     proposalSubmissions,
@@ -1118,6 +1390,7 @@ function readToneDirectives(turnConfig: unknown): string | null {
 interface UniverseContext {
   contextPolicy: ContextPolicy;
   canonBibleText: string | null;
+  entitySchema: EntitySchema | null;
   progressionModel: string;
   validationRules: Rule[];
 }
@@ -1139,6 +1412,7 @@ async function resolveUniverseContext(
     return {
       contextPolicy: ENGINE_DEFAULT_CONTEXT_POLICY,
       canonBibleText: null,
+      entitySchema: null,
       progressionModel: DEFAULT_PROGRESSION_MODEL,
       validationRules: [],
     };
@@ -1147,7 +1421,7 @@ async function resolveUniverseContext(
   const supabase = createServiceRoleClient();
   const { data } = await supabase
     .from('universe_versions')
-    .select('context_policy, canon_bible_summary, canon_bible_rules_only, progression_model, validation_rules')
+    .select('context_policy, canon_bible_summary, canon_bible_rules_only, entity_schema, progression_model, validation_rules')
     .eq('universe_id', universeId)
     .eq('version', universeVersion)
     .maybeSingle();
@@ -1156,6 +1430,7 @@ async function resolveUniverseContext(
     return {
       contextPolicy: ENGINE_DEFAULT_CONTEXT_POLICY,
       canonBibleText: null,
+      entitySchema: null,
       progressionModel: DEFAULT_PROGRESSION_MODEL,
       validationRules: [],
     };
@@ -1177,8 +1452,41 @@ async function resolveUniverseContext(
   );
 
   const validationRules = parseValidationRules(data.validation_rules);
+  const parsedEntitySchema = entitySchemaSchema.safeParse(data.entity_schema);
+  const entitySchema = parsedEntitySchema.success ? parsedEntitySchema.data : null;
 
-  return { contextPolicy, canonBibleText, progressionModel: data.progression_model, validationRules };
+  return { contextPolicy, canonBibleText, entitySchema, progressionModel: data.progression_model, validationRules };
+}
+
+/** Preserve first-submission order, omit unassigned/unknown ids, and include
+ * each participating character only once. Pure and independent of genre. */
+export function resolveTurnParticipants(
+  submissionEntityIds: readonly (string | null)[],
+  entities: readonly ContextEntity[],
+): { name: string }[] {
+  const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
+  const seen = new Set<string>();
+  const participants: { name: string }[] = [];
+
+  for (const entityId of submissionEntityIds) {
+    if (entityId === null || seen.has(entityId)) continue;
+    const entity = entitiesById.get(entityId);
+    if (entity === undefined || entity.type !== 'character') continue;
+    seen.add(entityId);
+    participants.push({ name: entity.name });
+  }
+
+  return participants;
+}
+
+/** The STATUS resource column is driven by schema data: the first resource
+ * field on the generic `character` entity type. A malformed/missing schema
+ * degrades to no resource column. */
+export function resolveResourceLabel(entitySchema: EntitySchema | null): string | null {
+  const resource = entitySchema?.entity_types.character?.fields.find(
+    (field) => field.type === 'resource',
+  );
+  return resource?.label ?? resource?.key ?? null;
 }
 
 /** universe_versions.validation_rules is opaque jsonb, written only through

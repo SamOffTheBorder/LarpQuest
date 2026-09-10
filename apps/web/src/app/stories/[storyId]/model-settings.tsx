@@ -1,9 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 import {
   updateModelOverridesAction,
+  applyPerformanceProfileAction,
+  resetModelDefaultsAction,
   type SettingsActionState,
 } from '@/app/stories/[storyId]/settings-actions';
 import { RoleModelPicker } from '@/app/stories/[storyId]/role-model-picker';
@@ -12,12 +15,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
 import type { ModelConfig } from '@/lib/ai/roles';
-import { CONFIGURABLE_TEXT_ROLES } from '@/lib/ai/roles';
+import { CONFIGURABLE_TEXT_ROLES, resolveModel } from '@/lib/ai/roles';
 
 const initialState: SettingsActionState = { status: 'idle' };
 
 const ROLE_LABELS: Record<(typeof CONFIGURABLE_TEXT_ROLES)[number], string> = {
   researcher: 'Researcher',
+  arc_planner: 'Arc planner',
   narrator: 'Narrator',
   validator: 'Validator',
   extractor: 'Extractor',
@@ -44,8 +48,21 @@ export function ModelSettings({
   localModels: LocalModel[];
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
   const boundAction = updateModelOverridesAction.bind(null, storyId);
   const [state, action, pending] = useActionState(boundAction, initialState);
+  const boundProfileAction = applyPerformanceProfileAction.bind(null, storyId);
+  const [profileState, profileAction, profilePending] = useActionState(boundProfileAction, initialState);
+  const boundResetAction = resetModelDefaultsAction.bind(null, storyId);
+  const [resetState, resetAction, resetPending] = useActionState(boundResetAction, initialState);
+
+  useEffect(() => {
+    if (profileState.status === 'success') router.refresh();
+  }, [profileState.status, router]);
+
+  useEffect(() => {
+    if (resetState.status === 'success') router.refresh();
+  }, [resetState.status, router]);
 
   if (!open) {
     return (
@@ -65,14 +82,46 @@ export function ModelSettings({
         <CardTitle className="text-base">Model overrides</CardTitle>
       </CardHeader>
       <CardContent>
+        <div className="mb-5 flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3">
+          <div>
+            <h3 className="text-sm font-semibold">Quick performance profile</h3>
+            <p className="text-xs text-muted-foreground">
+              Uses a free OpenRouter model for streamed narration and prefers local Ollama models
+              for validation, extraction, summaries, and other bookkeeping. If Ollama is not
+              running, those checks use the free hosted model instead.
+            </p>
+          </div>
+          <form action={profileAction} className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="profile" value="fast-free" />
+            <Button type="submit" variant="outline" disabled={profilePending}>
+              {profilePending ? 'Applying…' : 'Use fast / free pipeline'}
+            </Button>
+            {profileState.message && (
+              <span className={profileState.status === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+                {profileState.message}
+              </span>
+            )}
+          </form>
+          <form action={resetAction} className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="ghost" disabled={resetPending}>
+              {resetPending ? 'Resetting…' : 'Reset to StoryForge defaults'}
+            </Button>
+            {resetState.message && (
+              <span className={resetState.status === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+                {resetState.message}
+              </span>
+            )}
+          </form>
+        </div>
         <form action={action} className="flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             {CONFIGURABLE_TEXT_ROLES.map((role) => (
               <RoleModelPicker
-                key={role}
+                key={`${role}:${modelConfig[role] ?? ''}`}
                 role={role}
                 label={ROLE_LABELS[role]}
                 current={modelConfig[role]}
+                effectiveModel={resolveModel(role, modelConfig).model}
                 freeModels={freeModels}
                 localModels={localModels}
               />

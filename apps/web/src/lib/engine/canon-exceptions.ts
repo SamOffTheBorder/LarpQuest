@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { requireRole } from '@/lib/engine/membership';
+import { assertMember, requireRole } from '@/lib/engine/membership';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -51,6 +51,32 @@ function toCanonException(row: CanonExceptionRow): CanonExceptionRecord {
 
 const CANON_EXCEPTION_COLUMNS =
   'id, story_id, rule_id, entity_id, capability_id, exception_note, created_by, created_at';
+
+/**
+ * Every ratified canon exception for a story, oldest first. Read-only,
+ * member-gated — the Rules tab's canon-exceptions section (progression-view
+ * capability). `canon_exceptions` RLS already restricts select to story
+ * members; `assertMember` mirrors every other engine read.
+ */
+export async function listCanonExceptions(
+  storyId: string,
+  userId: string,
+): Promise<CanonExceptionRecord[]> {
+  await assertMember(storyId, userId);
+
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('canon_exceptions')
+    .select(CANON_EXCEPTION_COLUMNS)
+    .eq('story_id', storyId)
+    .order('created_at', { ascending: true });
+
+  if (error !== null) {
+    throw new Error(`Failed to list canon exceptions: ${error.message}`);
+  }
+
+  return data.map(toCanonException);
+}
 
 export class ChapterNotFoundError extends Error {
   constructor(readonly chapterId: string) {

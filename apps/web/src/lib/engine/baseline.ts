@@ -7,6 +7,7 @@ import { nullUsageRecorder } from '@/lib/ai/usage';
 import { assertMember } from '@/lib/engine/membership';
 import { resolveTurnMode } from '@/lib/engine/turn-modes';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -103,7 +104,7 @@ export async function generateBaseline(
         ? {
             heading: 'Previous chapters',
             untrusted: priorChapters
-              .map((c) => `Chapter ${c.turn_number}:\n${c.prose}`)
+              .map((c) => `Chapter ${c.turn_number}:\n${stripGmNotes(c.prose)}`)
               .join('\n\n'),
           }
         : { heading: 'Previous chapters', trusted: '(this is the first chapter)' },

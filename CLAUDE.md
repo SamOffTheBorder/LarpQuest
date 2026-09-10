@@ -73,12 +73,21 @@ Vite's native loader does not warn about ESM-in-CJS.
 - **Zod 4: `z.record(enum, v)` yields a fully-required `Record`**, and `ZodRecord`
   has no `.partial()`. For a partial map keyed by a fixed set, build a
   `z.object({...}).strict()` with optional values — see `src/lib/ai/roles.ts`.
-- **No Docker or psql in this environment**, so `supabase start` (local stack)
-  and `supabase db reset` cannot run here. Migrations are applied directly to
-  the hosted project instead: `supabase link --project-ref <ref>`, then
-  `supabase db push`. Run `supabase db advisors --linked` and
-  `supabase db query --linked --file supabase/tests/rls_coverage.sql` after
-  every migration to catch RLS/search_path gaps before trusting them.
+- **Docker is installed and the local Supabase stack is the default
+  workflow** (`npx supabase start`, `npx supabase db reset`) — see
+  `docs/docs/architecture/local-deployment.md`. This box's Windows
+  networking reserves a wide dynamic port range that overlapped the
+  Supabase CLI's default ports (54321-54324); `supabase/config.toml` moved
+  the whole local stack to 553xx as a result — check
+  `netsh interface ipv4 show excludedportrange protocol=tcp` if this ever
+  needs revisiting on a different machine. Run
+  `supabase db query --local --file supabase/tests/rls_coverage.sql`
+  (piped through `docker exec -i supabase_db_storyforge psql -U postgres -d
+  postgres` if the CLI's own `db query` rejects a multi-statement file) and
+  `supabase db advisors --linked` after every migration to catch RLS/
+  search_path gaps before trusting them. The hosted workflow
+  (`supabase link --project-ref <ref>`, `supabase db push`) remains
+  available and unchanged for work against the hosted project.
 
 ## Deferred deliberately
 

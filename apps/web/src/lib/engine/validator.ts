@@ -9,6 +9,7 @@ import type { CanonException, Flag, Rule, RuleEntity } from '@/lib/engine/rules/
 import type { Json } from '@/lib/supabase/database.types';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
+import { compactEntityData } from '@/lib/engine/context';
 
 /**
  * The validator loop (validator-loop capability).
@@ -60,7 +61,12 @@ export async function runValidation(args: RunValidationArgs): Promise<Validation
   const violations = await runValidatorCall({
     chapterDraft: args.chapterDraft,
     rules,
-    entitiesText: JSON.stringify(args.entities),
+    entitiesText: JSON.stringify(
+      args.entities.map((entity) => ({
+        ...entity,
+        data: compactEntityData(entity),
+      })),
+    ),
     modelConfig: args.modelConfig,
     storyId: args.storyId,
     usage: createUsageRecorder(args.storyId, args.userId),

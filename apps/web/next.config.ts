@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Keep metadata in the initial HTML. This avoids the streamed metadata
+  // boundary rendering a different hidden attribute during hydration.
+  htmlLimitedBots: /.*/,
 };
 
 export default withSentryConfig(nextConfig, {

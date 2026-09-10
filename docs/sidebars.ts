@@ -19,6 +19,7 @@ const sidebars: SidebarsConfig = {
         'architecture/context-assembly',
         'architecture/memory-and-context',
         'architecture/validation-gatekeeping',
+        'architecture/world-advisor',
         'architecture/multiplayer',
         'architecture/turn-modes',
         'architecture/media-generation',

@@ -4,6 +4,7 @@ import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { shouldCompactArc, generateArcSummary } from '@/lib/memory/arc-compaction';
 import { generateChapterMemory, persistChapterMemory } from '@/lib/memory/generate';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { DEFAULT_CONTEXT_POLICY, type RetrievalBias } from '@/lib/memory/schemas';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
@@ -110,7 +111,8 @@ async function generateAndCompact(chapterId: string, storyId: string): Promise<G
     chapterId,
     storyId,
     turnNumber: chapterResult.data.turn_number,
-    prose: chapterResult.data.prose,
+    // A GM note must not shape the chapter summary (gm-notes capability).
+    prose: stripGmNotes(chapterResult.data.prose),
     entities: entityResult.data,
     modelConfig: storyResult.data.model_config as never,
     retrievalBias,

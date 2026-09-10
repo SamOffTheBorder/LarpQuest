@@ -39,6 +39,12 @@ assembleContext(story, turn):
 
 The four groups are ordered by how reliably they must be present. `ALWAYS` content is the world's current truth and is never dropped. `RECENT` is continuity. `RETRIEVED` is relevant history. `CURRENT` is what the chapter must actually address.
 
+The current-turn section renders submissions twice for two distinct consumers: the existing numbered **Player actions** block gives the narrator the raw turn input, while **Player Choices This Turn** pairs each character name with its action in the exact source shape a `campaign` chapter needs to echo. Both remain fenced as untrusted user content. With no submissions, the choices section explicitly says `(none)`.
+
+### Story Direction (GM-authored)
+
+When a story has a GM-authored [arc plan](/architecture/schema-system#the-world-tab), the current-turn section also carries a **Story Direction (GM-authored)** block, listing every arc the GM has marked **Active now**. Story arcs and per-character arcs run in parallel — there is no per-track selection. `liveArcs(plan)` is simply `plan.filter(a => a.active)`; `track` is an organisational label and `startsAfter` a planning hint, neither affects what is live. `buildTurnContext` maps the active arcs to `arcDirections`; `assembleContext` renders one block per arc (name, kind, `track`, one-paragraph summary, main-character list), with no branch on chapter format. When more than one arc is active the block opens with a line saying the arcs run in parallel. It always ends with an explicit *context, not an instruction* line — the narrator is told not to force any arc to begin this turn. In the `campaign` structural tail, the open-threads guidance points at this section (one or more concurrent arcs) when it is present. A story with no arc plan, or with no arc marked active, gets no such section.
+
 ## Context policy
 
 Retrieval is tuned per universe, because different genres need different history:
@@ -101,6 +107,18 @@ Retrieval, canon compression, and arc compaction are implemented, exactly on the
 One difference from the design sketch above: `RETRIEVED` biases the *summaries being ranked*, not the ranking function itself. `retrieval_bias` shapes the prompt used to generate a chapter or arc summary (see [Memory & Context](/architecture/memory-and-context#retrieval-bias-is-a-prompt-instruction-not-a-ranking-strategy)) — the similarity search itself is one code path, unconditional on genre, universe, or bias, per CLAUDE.md's non-negotiable #1.
 
 Gatekeeper rulings in `CURRENT` remain a Phase 6 addition — not present in the assembled prompt yet.
+
+## GM notes are not story, and never enter context
+
+A chapter's prose can carry `**GM note on this chapter's shape:** …` paragraphs — a GM's out-of-fiction structural reasoning, at the chapter top or between sections. Imported campaigns (`campaign-importer.ts`) bring these in verbatim as part of `chapters.prose`.
+
+They are a *rendering* and *prompt* concern only, handled by `stripGmNotes` (`lib/markdown/gm-notes.ts`):
+
+- **`renderChapter`** (the recent-chapters section here) strips them before a chapter's prose goes into the Narrator's context. Also stripped anywhere else a chapter's prose reaches a model: the [baseline](/architecture/turn-loop) regeneration, an in-place [chapter revision](/architecture/chapter-lifecycle), extraction, and summarization. A GM note never influences generated content.
+- **The reader UI** removes them from the flowing prose for everyone. For owner/GM only, each note re-appears as a collapsed "GM note" aside at the spot it occupied; players, spectators, the public share view, and exports see the cleaned prose with no trace of the note.
+- **`chapters.prose` on disk is unchanged** — the note text stays in the row as the durable record; every user- and model-facing surface filters at read time.
+
+Note: an in-place AI revision of a chapter drops that chapter's GM note (it is not prose to rewrite); the owner can re-add one via manual edit.
 
 ## Phase 1 form (superseded)
 

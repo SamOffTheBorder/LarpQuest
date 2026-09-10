@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   role: 'owner' as string | null,
   modelConfig: {} as Record<string, string>,
   saved: null as Record<string, string> | null,
+  savedFormat: null as string | null,
 }));
 
 vi.mock('@/lib/auth', () => ({ requireUser: async () => ({ id: 'user-1' }) }));
@@ -40,7 +41,24 @@ vi.mock('@/lib/engine/stories', () => ({
   },
 }));
 
-const { updateModelOverridesAction } = await import('@/app/stories/[storyId]/settings-actions');
+vi.mock('@/lib/engine/mode-switching', () => ({
+  setChapterFormat: async (_id: string, _uid: string, format: string) => {
+    if (state.role !== 'owner' && state.role !== 'gm') {
+      throw new Error('Story not found.');
+    }
+    if (format !== 'standard' && format !== 'campaign') {
+      throw new Error('Unknown chapter format.');
+    }
+    state.savedFormat = format;
+  },
+}));
+
+const {
+  applyRecommendedModelFallbackAction,
+  updateModelOverridesAction,
+  updateChapterFormatAction,
+  resetModelDefaultsAction,
+} = await import('@/app/stories/[storyId]/settings-actions');
 
 function form(entries: Record<string, string>): FormData {
   const fd = new FormData();
@@ -52,6 +70,31 @@ beforeEach(() => {
   state.role = 'owner';
   state.modelConfig = {};
   state.saved = null;
+  state.savedFormat = null;
+});
+
+describe('updateChapterFormatAction', () => {
+  it.each(['owner', 'gm'])('allows a %s to save campaign format', async (role) => {
+    state.role = role;
+    const result = await updateChapterFormatAction(
+      'story-1',
+      { status: 'idle' },
+      form({ chapterFormat: 'campaign' }),
+    );
+    expect(result.status).toBe('idle');
+    expect(state.savedFormat).toBe('campaign');
+  });
+
+  it.each(['player', 'spectator'])('rejects a %s', async (role) => {
+    state.role = role;
+    const result = await updateChapterFormatAction(
+      'story-1',
+      { status: 'idle' },
+      form({ chapterFormat: 'campaign' }),
+    );
+    expect(result.status).toBe('error');
+    expect(state.savedFormat).toBeNull();
+  });
 });
 
 describe('updateModelOverridesAction', () => {
@@ -92,6 +135,51 @@ describe('updateModelOverridesAction', () => {
       form({ narrator: 'a/model' }),
     );
     expect(result.status).toBe('error');
+    expect(state.saved).toBeNull();
+  });
+});
+
+describe('resetModelDefaultsAction', () => {
+  it('restores the fast hybrid StoryForge defaults', async () => {
+    state.modelConfig = { narrator: 'custom/slow', extractor: 'custom/slow' };
+
+    const result = await resetModelDefaultsAction('story-1', { status: 'idle' }, form({}));
+
+    expect(result.status).toBe('success');
+    expect(state.saved?.narrator).toBe('openrouter/free');
+    expect(state.saved?.extractor).toContain('ollama/huihui_ai/qwen3-abliterated');
+    expect(state.saved?.validator).toContain('ollama/huihui_ai/dolphin3-abliterated');
+  });
+
+  it('rejects a non-owner/GM', async () => {
+    state.role = 'player';
+    const result = await resetModelDefaultsAction('story-1', { status: 'idle' }, form({}));
+    expect(result.status).toBe('error');
+    expect(state.saved).toBeNull();
+  });
+});
+
+describe('applyRecommendedModelFallbackAction', () => {
+  it('changes only the affected configurable role', async () => {
+    state.modelConfig = {
+      narrator: 'retired/model:free',
+      validator: 'ollama/dolphin3:latest',
+    };
+
+    const result = await applyRecommendedModelFallbackAction('story-1', 'narrator');
+
+    expect(result.status).toBe('success');
+    expect(state.saved).toEqual({
+      narrator: 'openrouter/free',
+      validator: 'ollama/dolphin3:latest',
+    });
+  });
+
+  it('rejects non-configurable roles and non-owner/GM users', async () => {
+    expect((await applyRecommendedModelFallbackAction('story-1', 'embedder')).status).toBe('error');
+
+    state.role = 'player';
+    expect((await applyRecommendedModelFallbackAction('story-1', 'narrator')).status).toBe('error');
     expect(state.saved).toBeNull();
   });
 });

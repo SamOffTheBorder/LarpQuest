@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 
 import { CloneButton } from '@/app/universes/marketplace/clone-button';
 import { requireUser } from '@/lib/auth';
@@ -6,6 +7,8 @@ import { listPublicUniverses } from '@/lib/engine/marketplace';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+export const metadata: Metadata = { title: 'Universe marketplace' };
 
 export default async function MarketplacePage() {
   await requireUser();

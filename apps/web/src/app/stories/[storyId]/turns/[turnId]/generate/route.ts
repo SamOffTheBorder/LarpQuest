@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { requireUserForApi } from '@/lib/auth';
+import { ModelUnavailableError } from '@/lib/ai/gateway';
 import { generateTurn, lockTurn, retryTurn, TurnStateError } from '@/lib/engine/turns';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 
@@ -49,8 +50,18 @@ export async function POST(
 
   const stream = new ReadableStream({
     async start(controller) {
+      let controllerClosed = false;
+
       function send(event: Record<string, unknown>) {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        if (controllerClosed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          // The browser may navigate away or cancel the fetch while the
+          // provider is still generating. Progress delivery is best-effort;
+          // it must not turn a valid generation into a failed turn.
+          controllerClosed = true;
+        }
       }
 
       try {
@@ -60,20 +71,45 @@ export async function POST(
         }
 
         const run = mode === 'retry' ? retryTurn : generateTurn;
+        send({ type: 'started' });
 
         const result = await run(turnId, user.id, (accumulated) => {
           send({ type: 'chunk', prose: accumulated });
         });
 
-        send({ type: 'done', chapterId: result.chapterId, turnNumber: result.turnNumber });
+        send({
+          type: 'done',
+          chapterId: result.chapterId,
+          prose: result.prose,
+          turnNumber: result.turnNumber,
+          generationDurationMs: result.generationDurationMs,
+        });
       } catch (error) {
         const message =
           error instanceof TurnStateError || error instanceof Error
             ? error.message
             : 'Generation failed.';
-        send({ type: 'error', message });
+        if (error instanceof ModelUnavailableError) {
+          send({
+            type: 'error',
+            message: error.message,
+            modelUnavailable: {
+              role: error.role,
+              model: error.model,
+              recommendedModel: error.recommendedModel,
+            },
+          });
+        } else {
+          send({ type: 'error', message });
+        }
       } finally {
-        controller.close();
+        if (!controllerClosed) {
+          try {
+            controller.close();
+          } catch {
+            // The client already closed the progress stream.
+          }
+        }
       }
     },
   });

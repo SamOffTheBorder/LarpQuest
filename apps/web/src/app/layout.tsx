@@ -66,8 +66,25 @@ const crimsonPro = Crimson_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "StoryForge",
-  description: "Collaborative, AI-narrated storytelling across any universe.",
+  title: {
+    default: "StoryForge — Collaborative storytelling",
+    template: "%s — StoryForge",
+  },
+  description:
+    "Collaborative, AI-narrated storytelling for long-running campaigns in any universe.",
+  applicationName: "StoryForge",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icon.svg",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "StoryForge",
+    title: "StoryForge — Collaborative storytelling",
+    description:
+      "Collaborative, AI-narrated storytelling for long-running campaigns in any universe.",
+  },
 };
 
 // Typed explicitly rather than with Next's generated `LayoutProps<"/">`
@@ -84,14 +101,17 @@ export default async function RootLayout({
 
   return (
     <html
+      suppressHydrationWarning
       lang="en"
       data-theme={prefs.themePreset}
       data-font={prefs.fontPairing}
       data-text-scale={String(prefs.textScale)}
+      data-mobile-mode={String(prefs.mobileMode)}
       style={{ "--accent-hue": prefs.accentHue } as React.CSSProperties}
       className={`${geistSans.variable} ${geistMono.variable} ${cinzel.variable} ${spectral.variable} ${cormorant.variable} ${ebGaramond.variable} ${marcellus.variable} ${crimsonPro.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      {/* Browser extensions may add attributes to body before React hydrates. */}
+      <body suppressHydrationWarning className="min-h-full flex flex-col">
         <AppearanceProvider initialPrefs={prefs}>
           <AppHeader />
           {children}

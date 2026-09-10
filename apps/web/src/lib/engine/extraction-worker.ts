@@ -7,6 +7,7 @@ import { applyDiffs, extractionResultSchema } from '@/lib/engine/diff';
 import { buildExtractorPrompt, EXTRACTOR_SYSTEM_PROMPT } from '@/lib/engine/extractor';
 import { resolveTurnMode } from '@/lib/engine/turn-modes';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
@@ -120,7 +121,8 @@ async function extractAndApply(chapterId: string, storyId: string): Promise<Extr
   }));
 
   const prompt = buildExtractorPrompt({
-    chapterProse: chapterResult.data.prose,
+    // A GM note must not drive entity diffs (gm-notes capability).
+    chapterProse: stripGmNotes(chapterResult.data.prose),
     entities,
     extractionTargets: mode.extractionTargets,
   });

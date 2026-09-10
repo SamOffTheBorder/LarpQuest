@@ -12,6 +12,11 @@ import {
   registeredTurnModes,
   resolveTurnMode,
 } from '@/lib/engine/turn-modes';
+import {
+  DEFAULT_CHAPTER_FORMAT,
+  readChapterFormat,
+  registeredChapterFormats,
+} from '@/lib/engine/chapter-formats';
 
 /**
  * The dispatch table is the structure that keeps genre out of the engine.
@@ -147,6 +152,73 @@ describe('gatekeeper ruling prompt wiring', () => {
 
     expect(prompt).toMatch(/Gatekeeper/i);
     expect(prompt).toContain('Yuji proposed: "Domain Expansion"');
+  });
+});
+
+describe('campaign chapter-format prompt wiring', () => {
+  const campaignContext = {
+    ...DEFAULT_STORY_CONTEXT,
+    chapterFormat: 'campaign' as const,
+    participants: [{ name: 'Aya' }, { name: 'Rell' }],
+    resourceLabel: 'Focus',
+  };
+
+  it('adds every required structural instruction and schema-driven resource label', () => {
+    const prompt = resolveTurnMode('freeform').systemPrompt(campaignContext);
+
+    expect(prompt).toContain('**Player choices, this round:**');
+    expect(prompt).toMatch(/Reality Check/i);
+    expect(prompt).toContain('Aya, Rell');
+    expect(prompt).toContain('## <ordinal>. <a short scene title> — <character name>');
+    expect(prompt).toContain('## STATUS');
+    expect(prompt).toContain('| PC | Focus | Condition | Location | This chapter |');
+    expect(prompt).toContain('**What moved:**');
+    expect(prompt).toContain('**Open threads:**');
+    expect(prompt).toContain('## Options');
+    expect(prompt).toContain('2–4 numbered options');
+    expect(prompt).toContain('1500–3000 words');
+  });
+
+  it('uses the same campaign tail for every registered mode', () => {
+    const tails = registeredTurnModes().map((name) => {
+      const prompt = resolveTurnMode(name).systemPrompt(campaignContext);
+      return prompt.slice(prompt.indexOf('## Required chapter structure'));
+    });
+
+    expect(new Set(tails).size).toBe(1);
+  });
+
+  it('leaves a standard prompt byte-identical when the format is omitted or explicit', () => {
+    const mode = resolveTurnMode('scene');
+    expect(mode.systemPrompt(DEFAULT_STORY_CONTEXT)).toBe(
+      mode.systemPrompt({ ...DEFAULT_STORY_CONTEXT, chapterFormat: 'standard' }),
+    );
+  });
+
+  it('falls back to a status table without a resource column', () => {
+    const prompt = resolveTurnMode('scene').systemPrompt({
+      ...campaignContext,
+      resourceLabel: null,
+    });
+    expect(prompt).toContain('| PC | Condition | Location | This chapter |');
+  });
+
+  it('frames Gatekeeper rulings as Reality Check answers', () => {
+    const prompt = resolveTurnMode('action').systemPrompt({
+      ...campaignContext,
+      gatekeeperRulings: ['- Aya — verdict: allow_with_limits. Limit: one attempt.'],
+    });
+    expect(prompt).toMatch(/Gatekeeper's rulings/i);
+    expect(prompt).toMatch(/allow_with_limits is \*\*Yes, with limits\*\*/i);
+    expect(prompt).toContain('Limit: one attempt.');
+  });
+
+  it('registers and safely reads the two chapter formats', () => {
+    expect(registeredChapterFormats()).toEqual(['standard', 'campaign']);
+    expect(readChapterFormat(null)).toBe(DEFAULT_CHAPTER_FORMAT);
+    expect(readChapterFormat({})).toBe(DEFAULT_CHAPTER_FORMAT);
+    expect(readChapterFormat({ chapter_format: 'campaign', another_key: true })).toBe('campaign');
+    expect(readChapterFormat({ chapter_format: 'invalid' })).toBe('standard');
   });
 });
 

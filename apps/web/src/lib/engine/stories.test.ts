@@ -51,6 +51,19 @@ vi.mock('@/lib/supabase/server', () => {
         builder._limit = n;
         return builder;
       },
+      update(values: Record<string, unknown>) {
+        return {
+          async eq(_column: string, value: unknown) {
+            if (table === 'stories') {
+              const existing = state.stories.get(value as string);
+              if (existing !== undefined) {
+                state.stories.set(value as string, { ...existing, ...values });
+              }
+            }
+            return { error: null };
+          },
+        };
+      },
       async maybeSingle() {
         if (table === 'stories') {
           return { data: state.stories.get(builder._filters.id as string) ?? null, error: null };
@@ -101,6 +114,7 @@ vi.mock('@/lib/supabase/server', () => {
             model_config: args.p_model_config,
             universe_id: args.p_universe_id ?? null,
             universe_version: args.p_universe_version ?? null,
+            turn_config: {},
           };
           state.stories.set(id, row);
           state.members.set(`${id}:${args.p_owner_id}`, { role: 'owner' });
@@ -153,10 +167,26 @@ describe('createStory without a universe', () => {
       title: 'A Freeform Story',
       contentRating: 'teen',
       universeId: null,
+      useLocalModelPreset: false,
     });
 
     expect(story.universeId).toBeNull();
     expect(story.universeVersion).toBeNull();
+    expect(story.chapterFormat).toBe('standard');
+  });
+
+  it('stores an explicitly selected campaign format in turn_config', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const story = await createStory(OWNER, {
+      title: 'A Campaign Story',
+      contentRating: 'teen',
+      universeId: null,
+      chapterFormat: 'campaign',
+      useLocalModelPreset: false,
+    });
+
+    expect(story.chapterFormat).toBe('campaign');
+    expect(state.stories.get(story.id)?.turn_config).toEqual({ chapter_format: 'campaign' });
   });
 });
 
@@ -168,6 +198,7 @@ describe('createStory with a universe', () => {
       title: 'A Pinned Story',
       contentRating: 'teen',
       universeId: UNIVERSE,
+      useLocalModelPreset: false,
     });
 
     expect(story.universeId).toBe(UNIVERSE);
@@ -181,6 +212,7 @@ describe('createStory with a universe', () => {
       title: 'A Pinned Story',
       contentRating: 'teen',
       universeId: UNIVERSE,
+      useLocalModelPreset: false,
     });
 
     // Universe publishes v2 after the story was created.
@@ -205,6 +237,7 @@ describe('upgradeStoryUniverseVersion', () => {
       title: 'A Pinned Story',
       contentRating: 'teen',
       universeId: UNIVERSE,
+      useLocalModelPreset: false,
     });
 
     state.universeVersions.set(`${UNIVERSE}-v2`, {

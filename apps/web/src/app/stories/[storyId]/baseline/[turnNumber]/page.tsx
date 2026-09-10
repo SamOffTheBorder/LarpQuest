@@ -6,6 +6,7 @@ import { generateBaseline } from '@/lib/engine/baseline';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ChapterProse } from '@/components/chapter-prose';
 
 /**
  * Phase Exit Verification tool (task 10.4): regenerates the given turn using
@@ -75,8 +76,8 @@ export default async function BaselineComparisonPage({
           <CardHeader>
             <CardTitle className="text-base">Real chapter (state-assembled)</CardTitle>
           </CardHeader>
-          <CardContent className="whitespace-pre-wrap font-serif text-sm leading-relaxed">
-            {comparison.realProse}
+          <CardContent>
+            <ChapterProse className="max-w-none">{comparison.realProse}</ChapterProse>
           </CardContent>
         </Card>
 
@@ -84,8 +85,8 @@ export default async function BaselineComparisonPage({
           <CardHeader>
             <CardTitle className="text-base">Baseline (prose-only, no state)</CardTitle>
           </CardHeader>
-          <CardContent className="whitespace-pre-wrap font-serif text-sm leading-relaxed">
-            {comparison.baselineProse}
+          <CardContent>
+            <ChapterProse className="max-w-none">{comparison.baselineProse}</ChapterProse>
           </CardContent>
         </Card>
       </div>

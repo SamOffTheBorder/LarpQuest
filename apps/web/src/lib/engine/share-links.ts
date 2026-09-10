@@ -173,6 +173,7 @@ export async function getSharedStoryView(token: string): Promise<SharedStoryView
       .eq('story_id', storyId)
       .is('rolled_back_at', null)
       .is('hidden_at', null)
+      .is('archived_at', null)
       .order('turn_number', { ascending: true }),
   ]);
 

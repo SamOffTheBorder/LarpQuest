@@ -2,10 +2,16 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { defaultModelConfig, modelConfigSchema, type ModelConfig } from '@/lib/ai/roles';
+import { fastDefaultModelConfig, localModelConfig, modelConfigSchema, type ModelConfig } from '@/lib/ai/roles';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { isMember, isOwner, requireRole, InsufficientRoleError } from '@/lib/engine/membership';
 import { getLatestUniverseVersion } from '@/lib/engine/universes';
+import {
+  CHAPTER_FORMATS,
+  readChapterFormat,
+  type ChapterFormat,
+} from '@/lib/engine/chapter-formats';
+import { readTalkativeness } from '@/lib/engine/turn-modes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
@@ -28,9 +34,16 @@ export const createStoryInputSchema = z.object({
   title: z.string().trim().min(1, 'Title is required.').max(200, 'Title is too long.'),
   contentRating: z.enum(CONTENT_RATINGS),
   universeId: z.string().uuid().nullable().default(null),
+  chapterFormat: z.enum(CHAPTER_FORMATS).default('standard'),
+  /**
+   * Seeds `model_config` with the local Ollama preset instead of the default
+   * fast hybrid profile. Defaults false so new stories use OpenRouter for
+   * narration and local models for structured checks when available.
+   */
+  useLocalModelPreset: z.boolean().default(false),
 });
 
-export type CreateStoryInput = z.infer<typeof createStoryInputSchema>;
+export type CreateStoryInput = z.input<typeof createStoryInputSchema>;
 
 export interface StorySummary {
   id: string;
@@ -46,6 +59,8 @@ export interface Story extends StorySummary {
   modelConfig: ModelConfig;
   universeId: string | null;
   universeVersion: number | null;
+  chapterFormat: ChapterFormat;
+  talkativeness: number;
 }
 
 interface StoryRow {
@@ -59,6 +74,7 @@ interface StoryRow {
   model_config: unknown;
   universe_id: string | null;
   universe_version: number | null;
+  turn_config?: unknown;
 }
 
 function toStorySummary(row: {
@@ -88,11 +104,13 @@ function toStory(row: StoryRow): Story {
     modelConfig: (row.model_config ?? {}) as ModelConfig,
     universeId: row.universe_id,
     universeVersion: row.universe_version,
+    chapterFormat: readChapterFormat(row.turn_config),
+    talkativeness: readTalkativeness(row.turn_config),
   };
 }
 
 const STORY_COLUMNS =
-  'id, title, status, current_turn, updated_at, content_rating, world_ledger, model_config, universe_id, universe_version';
+  'id, title, status, current_turn, updated_at, content_rating, world_ledger, model_config, universe_id, universe_version, turn_config';
 
 /** List stories the user belongs to, most recently active first. */
 export async function listStories(userId: string): Promise<StorySummary[]> {
@@ -229,7 +247,9 @@ export async function createStory(userId: string, input: CreateStoryInput): Prom
     p_owner_id: userId,
     p_title: parsed.title,
     p_content_rating: parsed.contentRating,
-    p_model_config: toJson(defaultModelConfig()),
+    p_model_config: toJson(
+      parsed.useLocalModelPreset ? localModelConfig() : fastDefaultModelConfig(),
+    ),
     ...(pin !== null ? { p_universe_id: pin.universeId, p_universe_version: pin.version } : {}),
   });
 
@@ -237,7 +257,27 @@ export async function createStory(userId: string, input: CreateStoryInput): Prom
     throw new Error(`Failed to create story: ${error?.message ?? 'no row returned'}`);
   }
 
-  return toStory(data as unknown as StoryRow);
+  const created = toStory(data as unknown as StoryRow);
+  if (parsed.chapterFormat === 'standard') {
+    return created;
+  }
+
+  const currentTurnConfig =
+    data !== null && typeof data === 'object' && 'turn_config' in data &&
+    data.turn_config !== null && typeof data.turn_config === 'object'
+      ? (data.turn_config as Record<string, unknown>)
+      : {};
+  const nextTurnConfig = { ...currentTurnConfig, chapter_format: parsed.chapterFormat };
+  const { error: chapterFormatError } = await supabase
+    .from('stories')
+    .update({ turn_config: toJson(nextTurnConfig) })
+    .eq('id', created.id);
+
+  if (chapterFormatError !== null) {
+    throw new Error(`Failed to set chapter format: ${chapterFormatError.message}`);
+  }
+
+  return { ...created, chapterFormat: parsed.chapterFormat };
 }
 
 /**

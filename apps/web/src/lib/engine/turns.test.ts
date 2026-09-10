@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   storyOwnerId: 'user-1',
   nextChapterNumber: 1,
   continueFightBehavior: 'succeed' as 'succeed' | 'notFound',
+  durationWriteFails: false,
 }));
 
 vi.mock('server-only', () => ({}));
@@ -181,7 +182,20 @@ vi.mock('@/lib/supabase/server', () => {
             state.turns.set(id, next);
             return { data: next, error: null };
           },
-          then(resolve: (v: { error: null }) => void) {
+          then(resolve: (v: { error: { message: string } | null }) => void) {
+            if (table === 'chapters') {
+              if (state.durationWriteFails) {
+                resolve({ error: { message: 'diagnostic write failed' } });
+                return;
+              }
+              const chapter = state.chapters.get(updateBuilder._eq.id as string);
+              if (chapter !== undefined) {
+                state.chapters.set(updateBuilder._eq.id as string, { ...chapter, ...values });
+              }
+              resolve({ error: null });
+              return;
+            }
+
             const id = updateBuilder._eq.id as string;
             const existing = turnRow(id);
 
@@ -343,6 +357,48 @@ vi.mock('@/lib/supabase/server', () => {
   };
 });
 
+describe('campaign prompt context helpers', () => {
+  it('resolves unique character participants in first-submission order', async () => {
+    const { resolveTurnParticipants } = await import('@/lib/engine/turns');
+    const entities = [
+      { id: 'b', type: 'character', name: 'Rell', status: 'active', data: {} },
+      { id: 'a', type: 'character', name: 'Aya', status: 'active', data: {} },
+      { id: 'place', type: 'location', name: 'Archive', status: 'active', data: {} },
+    ];
+
+    expect(resolveTurnParticipants(['a', 'b', 'a', null, 'place', 'missing'], entities)).toEqual([
+      { name: 'Aya' },
+      { name: 'Rell' },
+    ]);
+  });
+
+  it('uses the first character resource label and falls back to its key', async () => {
+    const { resolveResourceLabel } = await import('@/lib/engine/turns');
+    expect(resolveResourceLabel({
+      entity_types: {
+        character: {
+          label: 'Character',
+          fields: [
+            { key: 'name', label: 'Name', type: 'string' },
+            { key: 'focus', label: 'Focus', type: 'resource', max: 10 },
+            { key: 'stamina', label: 'Stamina', type: 'resource', max: 20 },
+          ],
+        },
+      },
+    })).toBe('Focus');
+
+    expect(resolveResourceLabel({
+      entity_types: {
+        character: {
+          label: 'Character',
+          fields: [{ key: 'resolve', type: 'resource', max: 5 }],
+        },
+      },
+    })).toBe('resolve');
+    expect(resolveResourceLabel(null)).toBeNull();
+  });
+});
+
 const STORY = 'story-1';
 const USER = 'user-1';
 const TURN = 'turn-1';
@@ -362,6 +418,7 @@ beforeEach(() => {
   state.storyOwnerId = USER;
   state.nextChapterNumber = 1;
   state.continueFightBehavior = 'succeed';
+  state.durationWriteFails = false;
 
   state.turns.set(TURN, {
     id: TURN,
@@ -400,12 +457,18 @@ describe('submissions', () => {
     ).rejects.toThrow(/locked/);
   });
 
-  it('rejects an empty submission before any database work', async () => {
+  it('allows a blank GM story action', async () => {
     const { createSubmission } = await import('@/lib/engine/turns');
 
-    await expect(
-      createSubmission(TURN, USER, { content: '   ', entityId: null }),
-    ).rejects.toThrow();
+    const submission = await createSubmission(TURN, USER, { content: '   ', entityId: null });
+    expect(submission.content).toBe('');
+    expect(state.writes).toHaveLength(1);
+  });
+
+  it('rejects an empty character action before any database work', async () => {
+    const { createSubmission } = await import('@/lib/engine/turns');
+
+    await expect(createSubmission(TURN, USER, { content: '   ', entityId: '11111111-1111-4111-8111-111111111111' })).rejects.toThrow();
 
     expect(state.writes).toHaveLength(0);
   });
@@ -650,6 +713,35 @@ describe('generation failure', () => {
     expect(state.submissions).toHaveLength(1);
     expect(state.submissions[0]?.content).toBe('I hold the line.');
     expect(turnRow(TURN)?.attempt_count).toBe(3);
+  });
+});
+
+describe('generation duration diagnostics', () => {
+  it('records a non-negative duration after publication', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+
+    const result = await generateTurn(TURN, USER);
+    expect(result.generationDurationMs).toBeGreaterThanOrEqual(0);
+    expect(state.chapters.get(result.chapterId)?.generation_duration_ms).toBe(result.generationDurationMs);
+  });
+
+  it('keeps the published chapter when the diagnostic duration write fails', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.durationWriteFails = true;
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+
+    const result = await generateTurn(TURN, USER);
+    expect(turnRow(TURN)?.status).toBe('published');
+    expect(state.chapters.get(result.chapterId)?.generation_duration_ms).toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Failed to record chapter generation duration',
+      expect.objectContaining({ chapterId: result.chapterId }),
+    );
+    errorSpy.mockRestore();
   });
 });
 

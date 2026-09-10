@@ -8,7 +8,7 @@ export default async function AccountSettingsPage() {
   const profile = await getProfile(user.id);
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-4 sm:p-6">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-8">
       <div>
         <h1 className="font-heading text-xl font-semibold sm:text-2xl">Account</h1>
         <p className="text-sm text-muted-foreground">Signed in as {user.email}.</p>

@@ -123,8 +123,10 @@ vi.mock('@/lib/supabase/server', () => {
 
 const STORY_NO_UNIVERSE = 'story-freeform';
 const STORY_WITH_UNIVERSE = 'story-ashfall';
+const STORY_GATED_LADDER = 'story-gated-ladder';
 const USER = 'user-1';
 const UNIVERSE_ID = 'universe-1';
+const GATED_LADDER_UNIVERSE_ID = 'universe-gated-ladder';
 
 const ASHFALL_SCHEMA = {
   entity_types: {
@@ -134,6 +136,20 @@ const ASHFALL_SCHEMA = {
         { key: 'powerLevel', type: 'number' as const },
         { key: 'abilities', type: 'capability_list' as const },
       ],
+    },
+  },
+};
+
+// A minimal stand-in for the Naruto universe import-markdown-campaign
+// builds: one capability_list field under gated_capability_ladder rather
+// than ability_unlock, proving the new model enforces its own lifecycle and
+// cause-tag requirement through the real updateEntityField write path — not
+// just the isolated progression-models.test.ts unit tests.
+const GATED_LADDER_SCHEMA = {
+  entity_types: {
+    character: {
+      label: 'Character',
+      fields: [{ key: 'jutsu', type: 'capability_list' as const }],
     },
   },
 };
@@ -168,6 +184,22 @@ beforeEach(() => {
     progression_model: 'ability_unlock',
     progression_config: {},
     published_at: '2026-08-17T00:00:00Z',
+  });
+
+  state.members.add(`${STORY_GATED_LADDER}:${USER}`);
+  state.stories.set(STORY_GATED_LADDER, {
+    id: STORY_GATED_LADDER,
+    universe_id: GATED_LADDER_UNIVERSE_ID,
+    universe_version: 1,
+  });
+  state.universeVersions.set(`${GATED_LADDER_UNIVERSE_ID}-v1`, {
+    id: `${GATED_LADDER_UNIVERSE_ID}-v1`,
+    universe_id: GATED_LADDER_UNIVERSE_ID,
+    version: 1,
+    entity_schema: GATED_LADDER_SCHEMA,
+    progression_model: 'gated_capability_ladder',
+    progression_config: { causeTags: ['training', 'forced-by-fight'] },
+    published_at: '2026-09-05T00:00:00Z',
   });
 });
 
@@ -253,6 +285,97 @@ describe('updateEntityField capability transitions', () => {
     await expect(
       updateEntityField(entity.id, USER, 'abilities', [
         { id: 'a1', name: 'Kinetic Echo', status: 'mastered' },
+      ]),
+    ).rejects.toThrow(InvalidCapabilityTransitionError);
+  });
+});
+
+/**
+ * import-markdown-campaign task 1.3: proves gated_capability_ladder runs
+ * through the real entity write path (not just the isolated
+ * progression-models.test.ts unit tests) with no engine code naming it —
+ * the same structural-dispatch discipline the ability_unlock tests above
+ * already demonstrate for the write path they exercise.
+ */
+describe('updateEntityField gated_capability_ladder transitions', () => {
+  it('accepts a valid transition with a declared cause tag', async () => {
+    const { createEntity, updateEntityField } = await import('@/lib/engine/entities');
+
+    const entity = await createEntity(STORY_GATED_LADDER, USER, {
+      type: 'character',
+      name: 'Sammy',
+      data: {
+        jutsu: [{ id: 'j1', name: 'Shadow Clone', status: 'theoretical' }],
+      },
+      controlledBy: null,
+    });
+
+    const updated = await updateEntityField(entity.id, USER, 'jutsu', [
+      { id: 'j1', name: 'Shadow Clone', status: 'developing', cause: 'training' },
+    ]);
+
+    expect((updated.data.jutsu as { status: string }[])[0]?.status).toBe('developing');
+  });
+
+  it('rejects a transition with no cause tag', async () => {
+    const { createEntity, updateEntityField, InvalidCapabilityTransitionError } = await import(
+      '@/lib/engine/entities'
+    );
+
+    const entity = await createEntity(STORY_GATED_LADDER, USER, {
+      type: 'character',
+      name: 'Sammy',
+      data: {
+        jutsu: [{ id: 'j1', name: 'Shadow Clone', status: 'theoretical' }],
+      },
+      controlledBy: null,
+    });
+
+    await expect(
+      updateEntityField(entity.id, USER, 'jutsu', [
+        { id: 'j1', name: 'Shadow Clone', status: 'developing' },
+      ]),
+    ).rejects.toThrow(InvalidCapabilityTransitionError);
+  });
+
+  it('rejects a cause tag not in the universe version\'s declared set', async () => {
+    const { createEntity, updateEntityField, InvalidCapabilityTransitionError } = await import(
+      '@/lib/engine/entities'
+    );
+
+    const entity = await createEntity(STORY_GATED_LADDER, USER, {
+      type: 'character',
+      name: 'Sammy',
+      data: {
+        jutsu: [{ id: 'j1', name: 'Shadow Clone', status: 'theoretical' }],
+      },
+      controlledBy: null,
+    });
+
+    await expect(
+      updateEntityField(entity.id, USER, 'jutsu', [
+        { id: 'j1', name: 'Shadow Clone', status: 'developing', cause: 'because-i-said-so' },
+      ]),
+    ).rejects.toThrow(InvalidCapabilityTransitionError);
+  });
+
+  it('rejects skipping the intermediate rung', async () => {
+    const { createEntity, updateEntityField, InvalidCapabilityTransitionError } = await import(
+      '@/lib/engine/entities'
+    );
+
+    const entity = await createEntity(STORY_GATED_LADDER, USER, {
+      type: 'character',
+      name: 'Sammy',
+      data: {
+        jutsu: [{ id: 'j1', name: 'Shadow Clone', status: 'theoretical' }],
+      },
+      controlledBy: null,
+    });
+
+    await expect(
+      updateEntityField(entity.id, USER, 'jutsu', [
+        { id: 'j1', name: 'Shadow Clone', status: 'mastered', cause: 'training' },
       ]),
     ).rejects.toThrow(InvalidCapabilityTransitionError);
   });

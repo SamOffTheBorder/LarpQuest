@@ -59,6 +59,19 @@ const serverSchema = z.object({
    * install.
    */
   OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
+  /**
+   * How long Ollama keeps a model loaded in memory after a call, in Ollama's
+   * own duration syntax (e.g. `30m`, `1h`) — forwarded as `keep_alive` on
+   * every Ollama request (see `lib/ai/gateway.ts`). Without this, Ollama's
+   * own default (5m) unloads the model between turns on a typical story
+   * cadence, so the next turn pays a full model load — often several
+   * seconds to tens of seconds depending on model size — before the first
+   * token. `-1` keeps it loaded indefinitely; only worth it on a box
+   * dedicated to running StoryForge's local model.
+   */
+  OLLAMA_KEEP_ALIVE: z.string().min(1).default('30m'),
+  /** Maximum time a provider request may remain open before the turn fails cleanly. */
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().max(900_000).default(900_000),
   ENCRYPTION_MASTER_KEY: base64Key,
   /** Bearer token required to trigger the scheduled worker routes. */
   WORKER_SECRET: z.string().min(16, 'must be at least 16 characters'),

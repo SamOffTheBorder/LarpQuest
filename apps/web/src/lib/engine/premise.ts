@@ -3,7 +3,7 @@ import 'server-only';
 import { resolveUserApiKey } from '@/lib/ai/api-key';
 import { callStructured, StructuredOutputError } from '@/lib/ai/gateway';
 import { buildPremisePrompt, buildRegeneratePrompt, premiseSystemPrompt } from '@/lib/ai/premise-prompt';
-import { defaultModelConfig } from '@/lib/ai/roles';
+import { fastDefaultModelConfig } from '@/lib/ai/roles';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { createEntity } from '@/lib/engine/entities';
@@ -99,7 +99,7 @@ async function callPremiseModel(
         // No story exists, so there are no per-story overrides to consult;
         // the role still resolves through the role table, as constraint #6
         // requires, and records the fallback.
-        modelConfig: defaultModelConfig(),
+        modelConfig: fastDefaultModelConfig(),
         systemPrompt: premiseSystemPrompt(input.contentRating),
         userPrompt,
         schema: generatedPremiseSchema,
@@ -333,6 +333,8 @@ export async function approvePremise(draftId: string, userId: string): Promise<A
     title: document.title,
     contentRating: draft.input.contentRating,
     universeId: draft.input.universeId,
+    chapterFormat: draft.input.chapterFormat,
+    useLocalModelPreset: false,
   });
 
   const supabase = createServiceRoleClient();

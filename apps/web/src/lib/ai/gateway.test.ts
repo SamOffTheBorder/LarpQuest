@@ -15,7 +15,13 @@ process.env.NEXT_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
 process.env.WORKER_SECRET ??= 'test-worker-secret-value';
 
-const { callStructured, embedText, streamNarration, StructuredOutputError } = await import('./gateway');
+const {
+  callStructured,
+  embedText,
+  streamNarration,
+  ModelUnavailableError,
+  StructuredOutputError,
+} = await import('./gateway');
 type UsageRecorder = import('./gateway').UsageRecorder;
 
 function recorder(): UsageRecorder & { calls: Parameters<UsageRecorder['record']>[0][] } {
@@ -167,6 +173,34 @@ describe('callStructured', () => {
     expect(usage.calls.every((c) => !c.succeeded)).toBe(true);
   });
 
+  it('falls back to the hosted model when a local structured model returns malformed JSON', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'not valid json' } }] }))
+      .mockResolvedValueOnce(
+        jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
+      );
+    const usage = recorder();
+
+    const result = await callStructured(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      {
+        role: 'validator',
+        modelConfig: { validator: 'ollama/dolphin3:latest' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    expect(result.data).toEqual({ field: 'status', to: 'injured' });
+    expect(result.usedFallbackModel).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body as string);
+    expect(secondBody.model).toBe('openrouter/free');
+  });
+
   it('treats prose where JSON was required as a validation failure, same retry path', async () => {
     const fetchImpl = vi
       .fn()
@@ -214,6 +248,26 @@ describe('callStructured', () => {
     expect(result.data).toEqual({ field: 'status', to: 'injured' });
   });
 
+  it('strips a leading <think>...</think> reasoning block before parsing JSON', async () => {
+    const withThinking = '起来，我需要生成 JSON。\n</think>\n\n{"field":"status","to":"injured"}';
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: withThinking } }] }));
+    const usage = recorder();
+
+    const result = await callStructured(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      {
+        role: 'validator',
+        modelConfig: {},
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    expect(result.data).toEqual({ field: 'status', to: 'injured' });
+  });
+
   it('logs usage and throws on an HTTP-level failure without retrying', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ error: 'rate limited' }, { ok: false, status: 429 }));
     const usage = recorder();
@@ -235,6 +289,42 @@ describe('callStructured', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(usage.calls).toHaveLength(1);
     expect(usage.calls[0]?.succeeded).toBe(false);
+  });
+
+  it('identifies an OpenRouter model that is no longer available for free', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            message:
+              'This model is unavailable for free. The paid version is available now - use this slug instead: provider/model',
+          },
+        },
+        { ok: false, status: 404 },
+      ),
+    );
+    const usage = recorder();
+
+    await expect(
+      callStructured(
+        { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+        {
+          role: 'validator',
+          modelConfig: { validator: 'provider/model:free' },
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: diffSchema,
+          storyId: null,
+        },
+      ),
+    ).rejects.toMatchObject({
+      name: 'ModelUnavailableError',
+      role: 'validator',
+      model: 'provider/model:free',
+      recommendedModel: 'openrouter/free',
+    });
+
+    expect(usage.calls[0]).toMatchObject({ role: 'validator', succeeded: false });
   });
 
   it('resolves independently-configured roles to their own models', async () => {
@@ -289,6 +379,76 @@ describe('callStructured', () => {
     expect(usage.calls[0]).toMatchObject({ promptTokens: 42, completionTokens: 8, costUsd: 0 });
   });
 
+  it('sends keep_alive on an Ollama call but not on an OpenRouter call', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
+    );
+
+    await callStructured(
+      { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage: recorder(), budget: allowAllBudget },
+      {
+        role: 'narrator',
+        modelConfig: { narrator: 'ollama/qwen3.6:35b-a3b' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    const ollamaBody = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+    // Keeps the model resident between turns instead of paying a full reload
+    // once Ollama's own (much shorter) default keep-alive lapses.
+    expect(ollamaBody.keep_alive).toBe('30m');
+
+    fetchImpl.mockClear();
+
+    await callStructured(
+      { apiKey: 'k', fetchImpl, usage: recorder(), budget: allowAllBudget },
+      {
+        role: 'narrator',
+        modelConfig: { narrator: 'model/a' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    const openRouterBody = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+    // OpenRouter has no concept of keep_alive; sending it would be a stray
+    // field with no effect, so it's omitted rather than sent unconditionally.
+    expect(openRouterBody.keep_alive).toBeUndefined();
+  });
+
+  it('respects an injected ollamaKeepAlive over the serverEnv default', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
+    );
+
+    await callStructured(
+      {
+        apiKey: 'k',
+        ollamaBaseUrl: 'http://localhost:11434',
+        ollamaKeepAlive: '-1',
+        fetchImpl,
+        usage: recorder(),
+        budget: allowAllBudget,
+      },
+      {
+        role: 'narrator',
+        modelConfig: { narrator: 'ollama/qwen3.6:35b-a3b' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    const body = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(body.keep_alive).toBe('-1');
+  });
+
   it('falls back to serverEnv OLLAMA_BASE_URL when none is injected', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
@@ -309,6 +469,32 @@ describe('callStructured', () => {
     const [requestUrl] = fetchImpl.mock.calls[0] as [string, RequestInit];
     // No OLLAMA_BASE_URL was set above, so env.ts's schema default applies.
     expect(requestUrl).toBe('http://localhost:11434/v1/chat/completions');
+  });
+
+  it('falls back to a free hosted model when a local model is unavailable', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('connect ECONNREFUSED'))
+      .mockResolvedValueOnce(
+        jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
+      );
+    const usage = recorder();
+
+    const result = await callStructured(
+      { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage, budget: allowAllBudget },
+      {
+        role: 'extractor',
+        modelConfig: { extractor: 'ollama/qwen3:8b' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    );
+
+    expect(result.resolvedModel).toBe('openrouter/free');
+    expect(result.usedFallbackModel).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -355,6 +541,34 @@ describe('streamNarration', () => {
     expect(usage.calls[0]).toMatchObject({ succeeded: true, promptTokens: 20, completionTokens: 8 });
   });
 
+  it('strips a leading <think>...</think> reasoning block from the final prose', async () => {
+    // A reasoning model's <think> open/close can arrive split across SSE
+    // deltas — confirmed live with a local Ollama model during
+    // fully-local-deployment verification, where the block leaked into a
+    // published chapter. Stripping runs on the fully accumulated string, not
+    // per-chunk, so a split tag is still caught.
+    const stream = sseStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: '起来，我需要思考。\n</th' } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'ink>\n\nThe hall was empty.' } }] })}\n\n`,
+      'data: [DONE]\n\n',
+    ]);
+
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream } as unknown as Response);
+    const usage = recorder();
+
+    const result = await streamNarration(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      {
+        modelConfig: {},
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        onChunk: () => {},
+      },
+    );
+
+    expect(result.prose).toBe('The hall was empty.');
+  });
+
   it('returns partial prose with completed: false when the stream ends without [DONE]', async () => {
     // Simulates a timeout/abort mid-stream: the reader finishes without ever
     // seeing the terminal marker. Already-generated tokens must not be lost.
@@ -373,6 +587,63 @@ describe('streamNarration', () => {
     expect(result.prose).toBe('Partial output');
     expect(result.completed).toBe(false);
     expect(usage.calls[0]?.succeeded).toBe(false); // billed tokens, still logged
+  });
+
+  it('accepts a terminal finish_reason when the provider omits [DONE] and the final newline', async () => {
+    const stream = sseStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'The complete chapter.' } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }] })}`,
+    ]);
+
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream } as unknown as Response);
+    const usage = recorder();
+
+    const result = await streamNarration(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      { modelConfig: {}, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} },
+    );
+
+    expect(result.prose).toBe('The complete chapter.');
+    expect(result.completed).toBe(true);
+    expect(usage.calls[0]?.succeeded).toBe(true);
+  });
+
+  it('accepts Ollama-style done true terminal JSON', async () => {
+    const stream = sseStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'Done.' } }] })}\n\n`,
+      `data: ${JSON.stringify({ done: true })}\n\n`,
+    ]);
+
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream } as unknown as Response);
+    const usage = recorder();
+
+    const result = await streamNarration(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      { modelConfig: {}, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} },
+    );
+
+    expect(result.prose).toBe('Done.');
+    expect(result.completed).toBe(true);
+  });
+
+  it('stops and fails a narration stream that enters a repeated-text loop', async () => {
+    const repeated = 'I will keep fighting, I will keep surviving, I will keep moving forward.';
+    const stream = sseStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: `${repeated} ${repeated} ${repeated} ${repeated} The scene continues` } }] })}\n\n`,
+    ]);
+
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream } as unknown as Response);
+    const usage = recorder();
+
+    const result = await streamNarration(
+      { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+      { modelConfig: {}, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} },
+    );
+
+    expect(result.completed).toBe(false);
+    expect(result.finishReason).toBe('repetition');
+    expect(result.failureReason).toMatch(/repetitive output loop/);
+    expect(usage.calls[0]?.succeeded).toBe(false);
   });
 
   it('always resolves the narrator role regardless of other role config', async () => {
@@ -409,6 +680,32 @@ describe('streamNarration', () => {
     ).rejects.toThrow(/500/);
 
     expect(usage.calls[0]?.succeeded).toBe(false);
+  });
+
+  it('identifies an unavailable free narrator model for the generation UI', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            message: 'This model is unavailable for free.',
+          },
+        },
+        { ok: false, status: 404 },
+      ),
+    );
+    const usage = recorder();
+
+    await expect(
+      streamNarration(
+        { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget },
+        {
+          modelConfig: { narrator: 'provider/model:free' },
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          onChunk: () => {},
+        },
+      ),
+    ).rejects.toBeInstanceOf(ModelUnavailableError);
   });
 });
 

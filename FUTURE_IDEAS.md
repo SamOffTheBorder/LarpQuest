@@ -56,3 +56,14 @@ Needs its own attribution/mapping problem solved first: chapter prose today
 is undifferentiated narrator text (see `chapters.prose`) — splitting it into
 per-speaker segments for playback is a real parsing/extraction problem, not
 just a TTS wiring problem.
+
+**Prototype in progress:** `experiments/voice-lab/` is a standalone, local-only,
+fully-offline experiment app (Vite + React front-end, Python FastAPI + CUDA TTS
+sidecar) exercising sources #1 and #2 plus the "adjustable knobs" idea as a
+3-variant audition. It runs through its own OpenSpec workflow
+(`experiments/voice-lab/openspec/`, change `voice-lab-prototype`), separate from
+this build plan. Engines: F5-TTS for high-fidelity cloning, OpenVoice v2 for
+preset voices and tone-color + style control. It deliberately skips dialogue
+attribution (takes hand-authored `{speaker, line}[]` scripts) and the real
+biometric-consent flow (local checkbox only). Its archived specs and
+`FINDINGS.md` are meant to feed a real Phase 8+ change here.

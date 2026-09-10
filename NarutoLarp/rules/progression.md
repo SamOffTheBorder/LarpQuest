@@ -35,4 +35,19 @@ Gated behind **real, earned trigger moments only** — never training-montage al
 
 ## Power Ceiling — This Campaign's Open Gate
 
-**Not yet set.** Once the timeline anchor and starting village are pinned (`rules/universe.md`), name this campaign's intended near-term ceiling here (e.g. "Chunin Exam performance," "first S-rank mission," "a specific clan technique") the same way BlackCloverLarp names Mana Zone as its open gate. Until then, treat any request that would push a PC toward Kage-tier, jinchuuriki-tier, or a canon-clan bloodline as a clear "no, with an explanation of what's actually available instead."
+**Chūnin Exam performance.** The anchor is Pre-Chūnin Exams (`universe.md`), the party is five age-12 genin across Konoha, Kiri, and Kumo, and the Exams are the convergence arc and the near-term gate — the equivalent of BlackCloverLarp's Mana Zone.
+
+Requests that would push a PC toward Kage-tier or jinchūriki-*power* remain a clear "no, with an explanation of what's actually available instead." **Separately: a PC can become a jinchūriki by *hosting* — `../canon-exceptions.md` #12 (the Vessel Path) — without ever fighting a beast. That is a story outcome with a permanent cost, not a power request, and it does not by itself grant beast-cloak, tailed-beast mode, or any bijū-scale technique; those stay gated exactly as every other awakening is.**
+
+### Bloodlines are already ruled on — do not re-litigate
+
+Four PCs carry ratified kekkei genkai (`../canon-exceptions.md` #3–#6). **A ratified bloodline is not a power grant and does not raise a PC above genin tier.**
+
+| PC | Bloodline | Standing ruling |
+|---|---|---|
+| Sammy | Sharingan | **Dormant / Theoretical.** Awakening-gated, GM-private condition. Never on request or from training. |
+| Noah | Ketsuryūgan | **Dormant / Theoretical.** Gated on The Hemorrhage Trigger — genuine near-lethal blood loss in combat. Cannot be self-inflicted or trained into. The injury persists whether or not the eye opens. |
+| Tamarii | Sharingan (half) | **Dormant / Theoretical.** Awakening-gated. If it fires: one tomoe, unstable, brief, no reliable control. |
+| David | Ice Release | **Active but capped by cost.** Dual-nature drain empties a genin pool fast; open use is an existential exposure risk. Higher Yuki techniques are disclosure-gated, not training-gated. |
+
+A player asking to activate a dormant dōjutsu, or asking for a higher tier of an active one, gets "not yet" — the trigger fires when the story produces it, per "Awakenings" above.

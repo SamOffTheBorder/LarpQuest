@@ -21,6 +21,7 @@ export async function persistAppearanceAction(prefs: AppearancePrefs): Promise<v
       accent_hue: prefs.accentHue,
       font_pairing: prefs.fontPairing,
       text_scale: prefs.textScale,
+      mobile_mode: prefs.mobileMode,
     },
     { onConflict: 'user_id' },
   );

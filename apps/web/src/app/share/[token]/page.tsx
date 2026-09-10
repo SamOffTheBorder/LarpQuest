@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { getSharedStoryView } from '@/lib/engine/share-links';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ChapterProse } from '@/components/chapter-prose';
 
 /**
  * Public read-only share view. No `requireUser()` — this route is reached
@@ -41,7 +42,7 @@ export default async function SharedStoryPage({ params }: { params: Promise<{ to
               {chapter.videoUrls.map((url) => (
                 <video key={url} src={url} controls className="w-full rounded-md" />
               ))}
-              <p className="whitespace-pre-wrap font-serif text-sm">{chapter.prose}</p>
+              <ChapterProse>{chapter.prose}</ChapterProse>
             </CardContent>
           </Card>
         ))

@@ -1,5 +1,5 @@
-export type ThemePreset = 'dark-arcane' | 'parchment' | 'midnight';
-export type FontPairing = 'cinzel-spectral' | 'cormorant-garamond' | 'marcellus-crimson-pro';
+export type ThemePreset = 'dark-arcane' | 'parchment' | 'midnight' | 'ember' | 'forest' | 'ocean';
+export type FontPairing = 'cinzel-spectral' | 'cormorant-garamond' | 'marcellus-crimson-pro' | 'cinzel-cormorant' | 'marcellus-spectral' | 'cormorant-crimson-pro';
 export type AccentHue = 300 | 155 | 25 | 85 | 235;
 export type TextScaleStep = 0 | 1 | 2 | 3 | 4;
 
@@ -8,6 +8,7 @@ export interface AppearancePrefs {
   accentHue: AccentHue;
   fontPairing: FontPairing;
   textScale: TextScaleStep;
+  mobileMode: boolean;
 }
 
 export const DEFAULT_APPEARANCE: AppearancePrefs = {
@@ -15,13 +16,17 @@ export const DEFAULT_APPEARANCE: AppearancePrefs = {
   accentHue: 300,
   fontPairing: 'cinzel-spectral',
   textScale: 2,
+  mobileMode: false,
 };
 
-export const THEME_PRESETS: readonly ThemePreset[] = ['dark-arcane', 'parchment', 'midnight'];
+export const THEME_PRESETS: readonly ThemePreset[] = ['dark-arcane', 'parchment', 'midnight', 'ember', 'forest', 'ocean'];
 export const FONT_PAIRINGS: readonly FontPairing[] = [
   'cinzel-spectral',
   'cormorant-garamond',
   'marcellus-crimson-pro',
+  'cinzel-cormorant',
+  'marcellus-spectral',
+  'cormorant-crimson-pro',
 ];
 export const ACCENT_HUES: readonly AccentHue[] = [300, 155, 25, 85, 235];
 export const TEXT_SCALE_STEPS: readonly TextScaleStep[] = [0, 1, 2, 3, 4];
@@ -64,5 +69,7 @@ export function parseAppearancePrefs(value: unknown): AppearancePrefs | null {
     accentHue: candidate.accentHue,
     fontPairing: candidate.fontPairing,
     textScale: candidate.textScale,
+    // Older cookies and preference rows predate the preview switch.
+    mobileMode: candidate.mobileMode === true,
   };
 }

@@ -151,6 +151,16 @@
   --radius: 0.625rem;
 }
 
+[data-theme="ember"] {
+  --background: oklch(0.16 0.025 35); --bg-glow: oklch(0.24 0.06 35); --foreground: oklch(0.94 0.02 50); --foreground-muted: oklch(0.68 0.03 40); --card: oklch(0.2 0.03 35); --card-foreground: var(--foreground); --popover: var(--card); --popover-foreground: var(--foreground); --secondary: oklch(0.25 0.035 35); --secondary-foreground: var(--foreground); --muted: var(--secondary); --muted-foreground: var(--foreground-muted); --accent: var(--secondary); --accent-foreground: var(--foreground); --destructive: oklch(0.62 0.19 25); --success: oklch(0.65 0.15 145); --warning: oklch(0.78 0.15 75); --border: oklch(1 0 0 / 11%); --input: oklch(1 0 0 / 13%); --sidebar: oklch(0.18 0.03 35); --sidebar-foreground: var(--foreground); --sidebar-primary-foreground: var(--foreground); --sidebar-accent: var(--secondary); --sidebar-accent-foreground: var(--foreground); --sidebar-border: var(--border); color-scheme: dark;
+}
+[data-theme="forest"] {
+  --background: oklch(0.17 0.025 145); --bg-glow: oklch(0.23 0.05 145); --foreground: oklch(0.93 0.02 135); --foreground-muted: oklch(0.67 0.025 140); --card: oklch(0.21 0.03 145); --card-foreground: var(--foreground); --popover: var(--card); --popover-foreground: var(--foreground); --secondary: oklch(0.25 0.035 145); --secondary-foreground: var(--foreground); --muted: var(--secondary); --muted-foreground: var(--foreground-muted); --accent: var(--secondary); --accent-foreground: var(--foreground); --destructive: oklch(0.62 0.19 25); --success: oklch(0.68 0.15 145); --warning: oklch(0.75 0.14 85); --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 12%); --sidebar: oklch(0.19 0.03 145); --sidebar-foreground: var(--foreground); --sidebar-primary-foreground: var(--foreground); --sidebar-accent: var(--secondary); --sidebar-accent-foreground: var(--foreground); --sidebar-border: var(--border); color-scheme: dark;
+}
+[data-theme="ocean"] {
+  --background: oklch(0.16 0.03 220); --bg-glow: oklch(0.23 0.06 220); --foreground: oklch(0.93 0.02 210); --foreground-muted: oklch(0.67 0.025 215); --card: oklch(0.2 0.035 220); --card-foreground: var(--foreground); --popover: var(--card); --popover-foreground: var(--foreground); --secondary: oklch(0.24 0.04 220); --secondary-foreground: var(--foreground); --muted: var(--secondary); --muted-foreground: var(--foreground-muted); --accent: var(--secondary); --accent-foreground: var(--foreground); --destructive: oklch(0.62 0.19 25); --success: oklch(0.65 0.15 155); --warning: oklch(0.75 0.14 85); --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 12%); --sidebar: oklch(0.18 0.035 220); --sidebar-foreground: var(--foreground); --sidebar-primary-foreground: var(--foreground); --sidebar-accent: var(--secondary); --sidebar-accent-foreground: var(--foreground); --sidebar-border: var(--border); color-scheme: dark;
+}
+
 [data-theme] {
   --primary: oklch(0.6 0.14 var(--accent-hue));
   --primary-foreground: oklch(0.98 0.005 var(--accent-hue));
@@ -182,6 +192,9 @@ html[data-font="marcellus-crimson-pro"] {
   --font-display: var(--font-marcellus);
   --font-body-serif: var(--font-crimson-pro);
 }
+html[data-font="cinzel-cormorant"] { --font-display: var(--font-cinzel); --font-body-serif: var(--font-cormorant); }
+html[data-font="marcellus-spectral"] { --font-display: var(--font-marcellus); --font-body-serif: var(--font-spectral); }
+html[data-font="cormorant-crimson-pro"] { --font-display: var(--font-cormorant); --font-body-serif: var(--font-crimson-pro); }
 
 @layer base {
   * {
@@ -189,10 +202,60 @@ html[data-font="marcellus-crimson-pro"] {
   }
   body {
     @apply bg-background text-foreground;
+    overflow-x: hidden;
     background-image: radial-gradient(ellipse 80% 60% at 50% -10%, var(--bg-glow), transparent);
     background-attachment: fixed;
   }
   html {
     @apply font-sans;
+  }
+}
+
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+details[open] summary svg:first-of-type { display: none; }
+details[open] summary svg:nth-of-type(2) { display: block; }
+
+/*
+ * Desktop users can preview the touch layout without changing the browser
+ * window. The body becomes a phone-sized canvas and these selectors mirror
+ * the most important responsive breakpoints used throughout the app.
+ */
+html[data-mobile-mode="true"] body {
+  width: min(100%, 390px);
+  min-height: 100vh;
+  margin-inline: auto;
+  overflow-x: hidden;
+  border-inline: 1px solid var(--border);
+}
+
+html[data-mobile-mode="true"] [class~="sm:flex-row"],
+html[data-mobile-mode="true"] [class~="md:flex-row"],
+html[data-mobile-mode="true"] [class~="lg:flex-row"] {
+  flex-direction: column !important;
+}
+
+html[data-mobile-mode="true"] [class~="sm:grid-cols-2"],
+html[data-mobile-mode="true"] [class~="sm:grid-cols-3"],
+html[data-mobile-mode="true"] [class~="md:grid-cols-2"],
+html[data-mobile-mode="true"] [class~="lg:grid-cols-2"] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+html[data-mobile-mode="true"] [class~="sm:w-auto"],
+html[data-mobile-mode="true"] [class~="sm:w-64"] {
+  width: 100% !important;
+}
+
+html[data-mobile-mode="true"] main {
+  padding: 1rem !important;
+}
+
+@media (min-width: 640px) {
+  html[data-mobile-mode="true"] body {
+    min-height: calc(100vh - 2rem);
+    margin-block: 1rem;
+    border-radius: 1.25rem;
+    box-shadow: 0 0 0 1px var(--border), 0 1.5rem 4rem oklch(0 0 0 / 35%);
   }
 }

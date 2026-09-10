@@ -18,6 +18,7 @@ function applyToDom(prefs: AppearancePrefs) {
   html.dataset.theme = prefs.themePreset;
   html.dataset.font = prefs.fontPairing;
   html.dataset.textScale = String(prefs.textScale);
+  html.dataset.mobileMode = String(prefs.mobileMode);
   html.style.setProperty('--accent-hue', String(prefs.accentHue));
 }
 

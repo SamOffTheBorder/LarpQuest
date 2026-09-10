@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { requireUser } from '@/lib/auth';
-import { createSubmission, openTurn, submissionInputSchema, updateSubmission } from '@/lib/engine/turns';
+import { createSubmission, deleteFailedTurn, openTurn, recoverStaleGeneration, submissionInputSchema, updateSubmission } from '@/lib/engine/turns';
 
 export type TurnActionState = {
   status: 'idle' | 'error';
@@ -29,6 +29,28 @@ export async function openTurnAction(storyId: string): Promise<TurnActionState> 
   return initialIdle;
 }
 
+export async function deleteFailedTurnAction(storyId: string, turnId: string): Promise<TurnActionState> {
+  const user = await requireUser();
+  try {
+    await deleteFailedTurn(turnId, user.id);
+  } catch (error) {
+    return { status: 'error', message: errorMessage(error) };
+  }
+  revalidatePath(`/stories/${storyId}`);
+  return initialIdle;
+}
+
+export async function recoverStaleGenerationAction(storyId: string, turnId: string): Promise<TurnActionState> {
+  const user = await requireUser();
+  try {
+    await recoverStaleGeneration(turnId, user.id);
+  } catch (error) {
+    return { status: 'error', message: errorMessage(error) };
+  }
+  revalidatePath(`/stories/${storyId}`);
+  return initialIdle;
+}
+
 export async function submitAction(
   storyId: string,
   turnId: string,
@@ -37,9 +59,17 @@ export async function submitAction(
 ): Promise<TurnActionState> {
   const user = await requireUser();
 
+  const content = formData.get('content');
+  const entityId = formData.get('entityId') || null;
+
   const parsed = submissionInputSchema.safeParse({
-    content: formData.get('content'),
-    entityId: formData.get('entityId') || null,
+    content,
+    entityId,
+    // A character action (entity attached) is itself what the Gatekeeper
+    // rules on — pass the action text through as the proposal. A GM story
+    // action (no entity) carries no proposal.
+    proposal: entityId !== null && typeof content === 'string' ? content : undefined,
+    takeAsFact: formData.get('takeAsFact') === 'on' || formData.get('takeAsFact') === 'true',
   });
 
   if (!parsed.success) {

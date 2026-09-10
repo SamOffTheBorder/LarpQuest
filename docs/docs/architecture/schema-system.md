@@ -100,9 +100,39 @@ Future models (not yet implemented) that Part 4 of the build plan anticipates, a
 | `relationship_web` | Weighted edges | "Is this shift earned by what has happened between them?" |
 | `reputation` | Standing per faction | "Does this action plausibly move standing this much?" |
 
+A third model, `gated_capability_ladder`, is registered for campaign import (`theoretical → developing → mastered|lost`, and every transition must cite a narrative-cause tag drawn from the universe version's `progression_config.causeTags`).
+
 :::danger Design constraint
 Adding a new progression model must require **zero** changes to the turn loop or to any caller of `resolveProgressionModel`. A model registers only what its own hooks need — Phase 2's two need just a transition-validation function.
 :::
+
+### Campaign import publishes canon and rules
+
+The real campaign-import CLI recursively reads every Markdown file under the campaign's `rules/` directory, including NarutoLarp's `chakra-tracking.md`. The checked NarutoLarp inventory is four files: `chakra-tracking.md`, `house-rules.md`, `progression.md`, and `universe.md`. It preserves every relative path and original source in the new universe version's canon-bible input, which goes through the existing two `summarizer`-role compression calls at universe publication. Each source file also becomes one deterministic user-authored blocking validation rule (four for that inventory), so neither narrator context nor validation silently loses a campaign rule. The imported story uses the `campaign` chapter format and pins the resulting version's canonical summary and rules-only canon variants.
+
+The chapter and character-sheet parsers remain deterministic and AI-free. Canon compression is the only model-backed import step, and it is the same Zod-validated universe-publication path used outside campaign import. An unreadable or absent rules corpus stops import before any write, rather than creating a partial universe. The imported story is set to the `campaign` chapter format for future turns.
+
+### Compact entity creation
+
+The entities page starts with one **New entity** type dropdown. Selecting a schema-defined type reveals only that type's existing schema-driven form; unselected types do not consume page space. An unpinned story uses the same control to reveal its freeform form.
+
+### The Rules tab
+
+Every story has a read-only `/stories/[storyId]/rules` page, in the story nav, visible to every member. It answers "what are the rules of this story?" in three sections:
+
+1. **Hard rules** — the story's *effective* validation rule set: `applicableRules(researchRules, progressionModel)`, the exact set the validator loop evaluates (the engine's Standard Rule Pack plus the pinned universe version's research-derived `validation_rules`, filtered by `applies_when`). Each rule shows its id, source (`engine`/`research`/`user`), severity, and natural-language check. A rule disabled by a story-wide `canon_exceptions` row (both scopes null) is listed, marked disabled — not hidden. The universe version's `canon_bible_rules_only` content renders below as reference. No pinned universe → just the Standard Pack.
+2. **Progression** — the active progression model's status ladder (each status and the statuses it may move to, terminal states marked) and its cause tags. It renders whatever `ProgressionModel.describe(progressionConfig)` returns — one code path, no branch on the model's name; a model with no ladder (`none`) shows an "unconstrained" message. `describe()` derives from the same transition table `validateTransition` enforces, so the page and the engine cannot disagree.
+3. **Canon exceptions** — a read-only list of the story's ratified `canon_exceptions` rows (rule id, scope, note, who, when). Creating an exception stays on the [Consistency](/architecture/validation-gatekeeping) tab's override action; the Rules tab only displays the result.
+
+Every section is read-only. No control on this page edits a rule, the progression model, the universe version, entity state, or a canon exception.
+
+### The World tab
+
+`/stories/[storyId]/world` is where the GM authors story state directly, with no model in the loop. Two owner/GM-only sections sit alongside the [World Advisor](/architecture/context-assembly) ask flow:
+
+- **Set a canon fact** — a `set` or `remove` on one top-level `stories.world_ledger` key, with a value and a required note. Applied atomically by the `apply_gm_canon_edit` RPC, which also records the change as an `applied` row in the World request history (before/after ledger, the note as the question) and as a [`gm_canon_edit` canon exception](/architecture/validation-gatekeeping#gm_canon_edit--a-direct-gm-canon-edit) on the Rules tab. Operations follow the same shape and limits as an approved advisor patch (≤ 10 unique keys). No chapter is created; the pinned universe version is untouched.
+- **Story direction — arc plan** — an ordered list of arcs stored in `turn_config.arc_plan`: whole-story plot arcs and per-character arcs together. Each entry has a name, a one-paragraph summary, its main characters (free text — the characters the arc centers on), a `downtime` / `plot` kind, and a GM estimate of `~N chapters` until it starts. A per-entry **Active now** checkbox marks the arcs that are running right now; any number can be active, and every active arc feeds the narrator. Two optional labels: **`track`** (a free-text grouping — a character name, a region, a campaign phase; purely organisational) and **`startsAfter`** (names an earlier arc this one is meant to follow — an advisory hint, not a gate). A `startsAfter` that names a missing/later arc, or the arc itself, is rejected on save. Every member reads the plan (read-only for players); only owner/GM edit it. Every arc marked active feeds the narrator as a [Story Direction section](/architecture/context-assembly#story-direction-gm-authored) — context, never a script. Nothing decrements the chapter estimate or flips `active`; the GM edits both as the story moves.
+- **Draft / edit the plan with AI** — "Draft with AI" (optional seed) and "Edit with AI" (a free-text instruction) call the model on the dedicated **`arc_planner` role** — a configurable text role that defaults to a hosted model (a full arc-plan generation is a single large JSON call, so it is not sent to the local strict-schema model), and a GM can repoint it per story in Model Settings. The call is Zod-validated against the arc-plan schema, one retry then a typed error, a `usage_log` row per attempt; the result loads into the editor rows **unsaved**. The GM reviews and presses **Save arc plan** to keep it — the AI never persists a plan. This is the same manual/AI split the [chapter lifecycle](/architecture/chapter-lifecycle) uses.
 
 ## Universe versioning
 

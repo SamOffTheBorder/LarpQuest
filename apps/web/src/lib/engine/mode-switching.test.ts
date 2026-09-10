@@ -93,12 +93,13 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServiceRoleClient: () => ({ from }) };
 });
 
-const { switchTurnMode, listModeChanges, setPacing } = await import('@/lib/engine/mode-switching');
+const { switchTurnMode, listModeChanges, setPacing, setChapterFormat } = await import('@/lib/engine/mode-switching');
 
 const STORY = 'story-1';
 const OWNER = 'owner-1';
 const GM = 'gm-1';
 const PLAYER = 'player-1';
+const SPECTATOR = 'spectator-1';
 
 beforeEach(() => {
   state.members.clear();
@@ -108,6 +109,7 @@ beforeEach(() => {
   state.members.set(`${STORY}:${OWNER}`, 'owner');
   state.members.set(`${STORY}:${GM}`, 'gm');
   state.members.set(`${STORY}:${PLAYER}`, 'player');
+  state.members.set(`${STORY}:${SPECTATOR}`, 'spectator');
 
   state.stories.set(STORY, { id: STORY, turn_config: { absent_policy: 'skip' } });
 });
@@ -192,6 +194,32 @@ describe('setPacing', () => {
       active_mode: 'action',
       pacing: 'tight',
     });
+  });
+});
+
+describe('setChapterFormat', () => {
+  it('owner and GM can set it while preserving unrelated turn_config keys', async () => {
+    await setChapterFormat(STORY, OWNER, 'campaign');
+    expect(state.stories.get(STORY)?.turn_config).toEqual({
+      absent_policy: 'skip',
+      chapter_format: 'campaign',
+    });
+
+    await setChapterFormat(STORY, GM, 'standard');
+    expect(state.stories.get(STORY)?.turn_config).toEqual({
+      absent_policy: 'skip',
+      chapter_format: 'standard',
+    });
+  });
+
+  it.each([PLAYER, SPECTATOR])('rejects non-manager %s', async (userId) => {
+    await expect(setChapterFormat(STORY, userId, 'campaign')).rejects.toThrow();
+    expect(state.stories.get(STORY)?.turn_config).toEqual({ absent_policy: 'skip' });
+  });
+
+  it('rejects unknown values before writing', async () => {
+    await expect(setChapterFormat(STORY, OWNER, 'screenplay')).rejects.toThrow(/Unknown chapter format/);
+    expect(state.stories.get(STORY)?.turn_config).toEqual({ absent_policy: 'skip' });
   });
 });
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
+import { isOllamaModel, RECOMMENDED_FREE_MODEL } from '@/lib/ai/roles';
 
 const CUSTOM = '__custom__';
 const DEFAULT = '';
@@ -19,12 +20,15 @@ export function RoleModelPicker({
   role,
   label,
   current,
+  effectiveModel,
   freeModels,
   localModels,
 }: {
   role: string;
   label: string;
   current: string | undefined;
+  /** The concrete model used when the selector is left on Project default. */
+  effectiveModel: string;
   freeModels: FreeModel[];
   localModels: LocalModel[];
 }) {
@@ -78,6 +82,19 @@ export function RoleModelPicker({
           placeholder="e.g. anthropic/claude-sonnet-4.5"
         />
       )}
+      <p className="text-xs text-muted-foreground">
+        Using:{' '}
+        <code className="break-all">{effectiveModel}</code>{' '}
+        <span className="font-medium">
+          {isOllamaModel(effectiveModel)
+            ? '(Local Ollama; free OpenRouter fallback)'
+            : effectiveModel === RECOMMENDED_FREE_MODEL
+              ? '(Recommended free OpenRouter router)'
+              : effectiveModel.endsWith(':free')
+              ? '(Free OpenRouter)'
+              : '(OpenRouter)'}
+        </span>
+      </p>
     </div>
   );
 }

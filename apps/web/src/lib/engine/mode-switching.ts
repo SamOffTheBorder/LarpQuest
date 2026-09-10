@@ -1,7 +1,15 @@
 import 'server-only';
 
 import { assertMember, requireRole } from '@/lib/engine/membership';
-import { registeredPacingValues, resolveTurnMode } from '@/lib/engine/turn-modes';
+import {
+  registeredChapterFormats,
+  type ChapterFormat,
+} from '@/lib/engine/chapter-formats';
+import {
+  MAX_TALKATIVENESS,
+  registeredPacingValues,
+  resolveTurnMode,
+} from '@/lib/engine/turn-modes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -133,6 +141,64 @@ export async function setPacing(storyId: string, userId: string, pacing: string)
   const { error: updateError } = await supabase
     .from('stories')
     .update({ turn_config: { ...turnConfig, pacing } })
+    .eq('id', storyId);
+
+  if (updateError !== null) {
+    throw new Error(`Failed to update story turn_config: ${updateError.message}`);
+  }
+}
+
+/** Set the story's dialogue-density multiplier for future narrator turns. */
+export async function setTalkativeness(storyId: string, userId: string, value: number): Promise<void> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+  if (!Number.isFinite(value) || value < 0.5 || value > MAX_TALKATIVENESS) {
+    throw new Error(`Talkativeness must be between 0.5 and ${MAX_TALKATIVENESS.toFixed(1)}.`);
+  }
+  const supabase = createServiceRoleClient();
+  const { data: story, error: storyError } = await supabase
+    .from('stories').select('turn_config').eq('id', storyId).single();
+  if (storyError !== null) throw new Error(`Failed to read story turn_config: ${storyError.message}`);
+  const turnConfig = story.turn_config !== null && typeof story.turn_config === 'object'
+    ? (story.turn_config as Record<string, unknown>) : {};
+  const { error: updateError } = await supabase
+    .from('stories').update({ turn_config: { ...turnConfig, talkativeness: value } }).eq('id', storyId);
+  if (updateError !== null) throw new Error(`Failed to update story turn_config: ${updateError.message}`);
+}
+
+/** Set the story's output structure for future generations. Like pacing,
+ * this merges one key into opaque `turn_config` and never rewrites existing
+ * chapters. */
+export async function setChapterFormat(
+  storyId: string,
+  userId: string,
+  chapterFormat: string,
+): Promise<void> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+
+  if (!registeredChapterFormats().includes(chapterFormat as ChapterFormat)) {
+    throw new Error(
+      `Unknown chapter format "${chapterFormat}". Registered values: ${registeredChapterFormats().join(', ')}.`,
+    );
+  }
+
+  const supabase = createServiceRoleClient();
+  const { data: story, error: storyError } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+
+  if (storyError !== null) {
+    throw new Error(`Failed to read story turn_config: ${storyError.message}`);
+  }
+
+  const turnConfig =
+    story.turn_config !== null && typeof story.turn_config === 'object'
+      ? (story.turn_config as Record<string, unknown>)
+      : {};
+  const { error: updateError } = await supabase
+    .from('stories')
+    .update({ turn_config: { ...turnConfig, chapter_format: chapterFormat } })
     .eq('id', storyId);
 
   if (updateError !== null) {

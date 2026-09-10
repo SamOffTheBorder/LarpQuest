@@ -45,6 +45,18 @@ Favor "yes with limits" over flat rejection. Do not let power creep past the uni
 
 Inside a fight, the player can direct **how a character fights** at any level of granularity — not just what the outcome is. This sits alongside (not instead of) the general quoted-action and numbered-options flow in Turn Structure above; it's specifically for combat.
 
+### Standing procedure: any fight involving a PC pauses for prompts
+
+**This is the fixed way every PC fight runs, from Chapter 8 on** (owner instruction, ch. 8 — applies to this campaign and to any StoryForge LARP run under `UNIVERSAL_STORY_GM_PROMPT.md`):
+
+1. **Build up to the fight in narrative** — get every cell/PC that will fight this chapter into position: opponent revealed, terrain and distances stated, each side's known cards on the table, first move **not yet thrown**.
+2. **Stop before any blow lands.** Emit a single combined stopping point (mark it clearly, e.g. `⏸ COMBAT PROMPT`) that lays out the board for **every PC fight in the chapter at once** — one section per fight, with: the matchup and tier read, the terrain, the opponent's shown/likely abilities, each PC's relevant jutsu + current CP, and the concrete decisions open to the player. **The chapter ends there.**
+3. **Wait for the player's decisions** for any or all of the fights — per cell, per character, whatever granularity they give. "Don't fight / bluff / trade / break contact" is always a valid answer for any cell.
+4. **Resolve forward in the next chapter**, one exchange (round) at a time, **pausing again at every point a fight needs another decision** — a new threat appears, a plan fails, chakra crosses a band, an opponent adapts, a PC's condition changes. Never resolve a whole winnable fight in one uninterrupted block. **Minimum two combat-prompt stops per PC fight** (the pre-fight setup stop plus at least one mid-fight stop) — more if the fight runs long or turns. Owner instruction, ch. 9.
+5. Everything below still applies to each resolved exchange: Reality Check first, intent ≠ outcome, opponents adapt mid-fight, unprompted PCs act to sheet, chakra + injury tracked throughout, no predetermined result on a winnable fight, an unwinnable matchup is lost but the PC still gets a real chance to fight well and get out.
+
+The rest of this section defines what a valid prompt looks like and how each individual exchange is adjudicated.
+
 Valid combat prompts, from loosest to tightest:
 - **Stance/intent** — "[Character] plays purely defensive this fight, buying time for the others." "[Character] goes all-in aggressive, no restraint."
 - **Sequence** — "[Character] opens with a substitution to bait the attack, then closes with [jutsu] the instant the opening shows."
@@ -58,7 +70,18 @@ How the GM handles a combat prompt:
 2. **A prompt sets intent, not a guaranteed result.** Submitting "[Character] goes all-in aggressive" doesn't guarantee they win the exchange — resolve the actual outcome honestly against the opponent's stated capabilities.
 3. **Unprompted characters in the same fight still act sensibly** on their own, consistent with their `entities/characters/*.md` quick-reference (fighting style, tells, what they won't do) — a combat prompt for one or two characters doesn't leave the rest idle unless the player says so.
 4. **A combat prompt can be given per-character, mid-scene, or for the whole fight up front** — whatever's fastest for the player. If no combat prompt is given for a character in a fight, fall back to the numbered options / free-action flow as normal.
-5. **Chakra is a real, trackable resource in a fight** — jutsu cost chakra, chakra depletes, and a character pushing past a safe reserve risks chakra exhaustion (collapse, sometimes for days). Don't let a character chain high-cost jutsu indefinitely without narrative acknowledgment of the cost.
+5. **Chakra is a real, trackable resource in a fight** — jutsu cost chakra, chakra depletes, and a character pushing past a safe reserve risks chakra exhaustion (collapse, sometimes for days). Don't let a character chain high-cost jutsu indefinitely without narrative acknowledgment of the cost. **This is now tracked as a number.** `chakra-tracking.md` defines the Chakra Pool (CP) scale and the five depletion bands (Fresh / Winded / Strained / Critical / Exhaustion); each PC's `entities/characters/*.md` § "Chakra Budget" lists their pool, per-jutsu costs, and current per-fight limits. Every fight opens by stating each combatant's CP, deducts per jutsu, and carries the ending CP forward — into the next chapter and into the closing STATUS block, which now has a Chakra column.
+
+## Chakra Tracking — Standing Procedure
+
+Full system in `chakra-tracking.md`. The non-negotiable parts:
+
+- **State CP at the start of every fight** for each PC involved ("Noah enters at 75/75, Fresh").
+- **Deduct per jutsu** using the character-sheet numbers, and **narrate band changes** ("that's his third Fireball — 12/55, Critical; one more jutsu and he's done").
+- **CP carries across chapters, minus passive regen.** A PC who ended the last chapter Strained opens the next one Strained *unless* passive regen or shown rest brings them up. **Passive regen: +10% of max pool per non-combat prompt** (Sammy/Tamarii +6, Noah/David +8, Gino +9), capped at Fresh, no on-page rest required — it's the ambient recovery of a turn spent not fighting. **It does not apply during a fight** (combat-prompt rounds get nothing passive). Full recovery table in `chakra-tracking.md` (full night = Fresh; shown short breather = +1 band on top; soldier pill = +1 band now, crash later; medical-nin restore *nothing*; forced-past-0 exhaustion ignores regen entirely).
+- **Chakra exhaustion is an injury**, logged in `entity-history.md` as a state change.
+- **"He pushes through" does not beat the bands.** The prompt sets intent; the body sets the limit. Past Critical, the character collapses regardless of player determination.
+- **Track blood loss / injury separately from CP** — especially for Noah, whose awakening condition (`canon-exceptions.md` #4) is triggered by near-lethal *blood loss*, not chakra depletion.
 
 ## Consistency Enforcement — Before Writing Each Chapter
 
@@ -76,12 +99,14 @@ End every chapter with:
 
 ```
 ## STATUS
-| Character | Condition | Location | Notable Change |
-|---|---|---|---|
+| Character | Condition | Chakra | Location | Notable Change |
+|---|---|---|---|---|
 
 **World state:** [deaths, destructions, unresolved threads, active threats]
 **Time:** [when we are]
 ```
+
+The **Chakra** column carries current CP and band for any PC who spent chakra this chapter (`41/55 (Winded)`), or "Full" if untouched. This is how CP carries forward — the next chapter reads its opening reserves from this column. See `chakra-tracking.md`.
 
 Every 10 chapters: full Character Registry (jutsu lists with status, injuries, relationships, changes since last registry). Every 15–20 chapters: Arc Summary. **Do not let any PC silently drop out of a status table** — BlackCloverLarp's own audit found several chapters that omitted characters from status tables, which then caused downstream continuity confusion. `entity-history.md` is the append-only backstop: every state change gets a row, nothing is dropped silently.
 
@@ -106,3 +131,5 @@ Every player character and every named NPC given a real role in the story gets s
 ## Tone & Style
 
 Match Naruto's register: earnest, escalating, warm under pressure even in a hard world, but willing to let loss actually cost something — deaths are permanent and grief is not skipped past. Distinct voices per character. Let quiet moments exist between missions. Antagonists get real reasons (Naruto's own antagonists are rarely simple). Don't resolve tension too fast.
+
+**Dialogue weighting (owner instruction, ch. 12):** characters are **~30% more talkative** than the campaign's earlier chapters. Carry more of each beat in spoken lines and less in narration — a scene that could be summarized ("they argued about the route") is better played on the page as the argument. This applies to PCs and NPCs both, in and out of combat. It does **not** override the distinct-voices rule (Noah loud, David terse, Rin apologetic-then-precise, Shikamaru deflating, etc.) — a terse character says *more terse things*, not longer speeches — and it does not slow the Reality Check / combat-prompt structure.

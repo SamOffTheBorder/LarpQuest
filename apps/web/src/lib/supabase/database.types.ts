@@ -128,6 +128,7 @@ export type Database = {
           id: string
           rule_id: string
           story_id: string
+          submission_id: string | null
         }
         Insert: {
           capability_id?: string | null
@@ -138,6 +139,7 @@ export type Database = {
           id?: string
           rule_id: string
           story_id: string
+          submission_id?: string | null
         }
         Update: {
           capability_id?: string | null
@@ -148,6 +150,7 @@ export type Database = {
           id?: string
           rule_id?: string
           story_id?: string
+          submission_id?: string | null
         }
         Relationships: [
           {
@@ -162,6 +165,13 @@ export type Database = {
             columns: ["story_id"]
             isOneToOne: false
             referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "canon_exceptions_submission_id_fkey"
+            columns: ["submission_id"]
+            isOneToOne: false
+            referencedRelation: "submissions"
             referencedColumns: ["id"]
           },
         ]
@@ -270,12 +280,15 @@ export type Database = {
       }
       chapters: {
         Row: {
+          archived_at: string | null
+          archived_by: string | null
           continues_chapter_id: string | null
           created_at: string
           embedding: string | null
           entity_ids: string[]
           extracted_diffs: Json | null
           extraction_status: string
+          generation_duration_ms: number | null
           hidden_at: string | null
           hidden_by: string | null
           id: string
@@ -293,12 +306,15 @@ export type Database = {
           validation_report: Json | null
         }
         Insert: {
+          archived_at?: string | null
+          archived_by?: string | null
           continues_chapter_id?: string | null
           created_at?: string
           embedding?: string | null
           entity_ids?: string[]
           extracted_diffs?: Json | null
           extraction_status?: string
+          generation_duration_ms?: number | null
           hidden_at?: string | null
           hidden_by?: string | null
           id?: string
@@ -316,12 +332,15 @@ export type Database = {
           validation_report?: Json | null
         }
         Update: {
+          archived_at?: string | null
+          archived_by?: string | null
           continues_chapter_id?: string | null
           created_at?: string
           embedding?: string | null
           entity_ids?: string[]
           extracted_diffs?: Json | null
           extraction_status?: string
+          generation_duration_ms?: number | null
           hidden_at?: string | null
           hidden_by?: string | null
           id?: string
@@ -935,6 +954,92 @@ export type Database = {
           },
         ]
       }
+      story_import_assets: {
+        Row: {
+          byte_size: number
+          content_type: string
+          created_at: string
+          entity_id: string | null
+          id: string
+          source_path: string
+          storage_path: string
+          story_id: string
+          updated_at: string
+        }
+        Insert: {
+          byte_size: number
+          content_type: string
+          created_at?: string
+          entity_id?: string | null
+          id?: string
+          source_path: string
+          storage_path: string
+          story_id: string
+          updated_at?: string
+        }
+        Update: {
+          byte_size?: number
+          content_type?: string
+          created_at?: string
+          entity_id?: string | null
+          id?: string
+          source_path?: string
+          storage_path?: string
+          story_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_import_assets_entity_id_fkey"
+            columns: ["entity_id"]
+            isOneToOne: false
+            referencedRelation: "entities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "story_import_assets_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      story_import_sources: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          source_path: string
+          story_id: string
+          updated_at: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          source_path: string
+          story_id: string
+          updated_at?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          source_path?: string
+          story_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_import_sources_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       story_invites: {
         Row: {
           created_at: string
@@ -1134,6 +1239,7 @@ export type Database = {
           proposals: Json | null
           story_id: string
           submitted_at: string
+          take_as_fact: boolean
           turn_id: string
           updated_at: string
           user_id: string | null
@@ -1145,6 +1251,7 @@ export type Database = {
           proposals?: Json | null
           story_id: string
           submitted_at?: string
+          take_as_fact?: boolean
           turn_id: string
           updated_at?: string
           user_id?: string | null
@@ -1156,6 +1263,7 @@ export type Database = {
           proposals?: Json | null
           story_id?: string
           submitted_at?: string
+          take_as_fact?: boolean
           turn_id?: string
           updated_at?: string
           user_id?: string | null
@@ -1470,11 +1578,72 @@ export type Database = {
           },
         ]
       }
+      world_advisor_requests: {
+        Row: {
+          after_ledger: Json | null
+          answer: string
+          applied_at: string | null
+          applied_by: string | null
+          before_ledger: Json | null
+          created_at: string
+          failure_message: string | null
+          grounding: string
+          id: string
+          proposed_patch: Json
+          question: string
+          requester_id: string | null
+          status: string
+          story_id: string
+        }
+        Insert: {
+          after_ledger?: Json | null
+          answer: string
+          applied_at?: string | null
+          applied_by?: string | null
+          before_ledger?: Json | null
+          created_at?: string
+          failure_message?: string | null
+          grounding: string
+          id?: string
+          proposed_patch?: Json
+          question: string
+          requester_id?: string | null
+          status?: string
+          story_id: string
+        }
+        Update: {
+          after_ledger?: Json | null
+          answer?: string
+          applied_at?: string | null
+          applied_by?: string | null
+          before_ledger?: Json | null
+          created_at?: string
+          failure_message?: string | null
+          grounding?: string
+          id?: string
+          proposed_patch?: Json
+          question?: string
+          requester_id?: string | null
+          status?: string
+          story_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "world_advisor_requests_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_preferences: {
         Row: {
           accent_hue: number
+          character_action_label: string
           created_at: string
           font_pairing: string
+          mobile_mode: boolean
           spend_cap_usd: number | null
           text_scale: number
           theme_preset: string
@@ -1483,8 +1652,10 @@ export type Database = {
         }
         Insert: {
           accent_hue?: number
+          character_action_label?: string
           created_at?: string
           font_pairing?: string
+          mobile_mode?: boolean
           spend_cap_usd?: number | null
           text_scale?: number
           theme_preset?: string
@@ -1493,8 +1664,10 @@ export type Database = {
         }
         Update: {
           accent_hue?: number
+          character_action_label?: string
           created_at?: string
           font_pairing?: string
+          mobile_mode?: boolean
           spend_cap_usd?: number | null
           text_scale?: number
           theme_preset?: string
@@ -1508,6 +1681,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_gm_canon_edit: {
+        Args: {
+          p_story_id: string
+          p_user_id: string
+          p_operations: Json
+          p_note: string
+        }
+        Returns: {
+          request_id: string
+          before_ledger: Json
+          after_ledger: Json
+        }[]
+      }
+      apply_world_advisor_edit: {
+        Args: { p_request_id: string; p_user_id: string }
+        Returns: {
+          after_ledger: Json
+          applied_at: string
+          before_ledger: Json
+          request_id: string
+          story_id: string
+        }[]
+      }
       apply_entity_update: {
         Args: {
           p_applied_by?: string
@@ -1752,6 +1948,72 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      archive_chapter: {
+        Args: { p_chapter_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      add_manual_chapter: {
+        Args: { p_prose: string; p_story_id: string; p_user_id: string }
+        Returns: {
+          archived_at: string | null
+          archived_by: string | null
+          continues_chapter_id: string | null
+          created_at: string
+          embedding: string | null
+          entity_ids: string[]
+          extracted_diffs: Json | null
+          extraction_status: string
+          generation_duration_ms: number | null
+          hidden_at: string | null
+          hidden_by: string | null
+          id: string
+          image_prompts: Json | null
+          memory_status: string
+          prose: string
+          published_at: string
+          rolled_back_at: string | null
+          search_vector: unknown
+          story_id: string
+          summary: string | null
+          turn_id: string | null
+          turn_mode: string
+          turn_number: number
+          validation_report: Json | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "chapters"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      delete_chapter: {
+        Args: { p_chapter_id: string; p_user_id: string }
+        Returns: {
+          conflict_count: number
+          reversed_count: number
+        }[]
+      }
+      delete_orphan_turn: {
+        Args: { p_turn_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      delete_failed_turn: {
+        Args: { p_turn_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      edit_chapter_prose: {
+        Args: { p_chapter_id: string; p_new_prose: string; p_user_id: string }
+        Returns: {
+          changed: boolean
+          conflict_count: number
+          reversed_count: number
+        }[]
+      }
+      restore_chapter: {
+        Args: { p_chapter_id: string; p_user_id: string }
+        Returns: undefined
       }
       is_story_member: { Args: { target_story_id: string }; Returns: boolean }
       is_story_member_for_universe: {

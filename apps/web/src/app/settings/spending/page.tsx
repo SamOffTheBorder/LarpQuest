@@ -22,7 +22,7 @@ export default async function SpendingSettingsPage() {
   const capUsd = prefs?.spend_cap_usd == null ? null : Number(prefs.spend_cap_usd);
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-4 sm:p-6">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-8">
       <div>
         <h1 className="font-heading text-xl font-semibold sm:text-2xl">Spending</h1>
         <p className="text-sm text-muted-foreground">

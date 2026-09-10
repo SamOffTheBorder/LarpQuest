@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
+import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 
 /**
  * The premise document and the intent that produces it.
@@ -68,6 +69,7 @@ export const premiseInputSchema = z
       .default(3),
     contentRating: z.enum(CONTENT_RATINGS),
     universeId: z.string().uuid().nullable().default(null),
+    chapterFormat: z.enum(CHAPTER_FORMATS).default('standard'),
   })
   .refine((input) => input.pitch.length > 0 || input.settingSketch.length > 0, {
     message: 'Describe the story you want, or sketch its setting.',

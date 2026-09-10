@@ -65,12 +65,124 @@ describe('assembleContext', () => {
     expect(prompt).not.toContain('Rell');
   });
 
+  it('does not duplicate an imported character sheet in generation context', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        entities: [
+          {
+            ...activeEntity,
+            data: {
+              description: 'The complete display-only Markdown sheet.',
+              identity: 'Identity details',
+              chakra_profile: 'Chakra details',
+              chakra_budget: 'Budget details',
+              gear: 'Gear details',
+              relationships: [],
+              jutsu: [],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('Chakra details');
+    expect(prompt).toContain('Budget details');
+    expect(prompt).not.toContain('Identity details');
+    expect(prompt).not.toContain('complete display-only Markdown sheet');
+  });
+
   it('includes the world ledger, scene setup, and submissions', () => {
     const { prompt } = assembleContext(baseInput());
 
     expect(prompt).toContain('the missing key');
     expect(prompt).toContain('The hall is empty.');
     expect(prompt).toContain('Search the desk.');
+    expect(prompt).toContain('## Player Choices This Turn');
+    expect(prompt).toContain('- **Aya:** "Search the desk."');
+  });
+
+  it('renders every character/action pair and labels an unassigned submission', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        submissions: [
+          { entityName: 'Aya', content: 'Search the desk.' },
+          { entityName: null, content: 'Advance the storm.' },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('- **Aya:** "Search the desk."');
+    expect(prompt).toContain('- **Unassigned:** "Advance the storm."');
+  });
+
+  it('renders an explicit empty player-choices section with no submissions', () => {
+    const { prompt } = assembleContext(baseInput({ submissions: [] }));
+    expect(prompt).toContain('## Player Choices This Turn');
+    expect(prompt).toContain('(none)');
+  });
+
+  it('renders the Story Direction section for a single live arc, with its track', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        arcDirections: [
+          {
+            name: 'The Border Incident',
+            summary: 'A skirmish pulls the squad into a proxy war.',
+            characters: ['Aya', 'Ren'],
+            kind: 'plot',
+            chaptersAway: 3,
+            track: 'main',
+          },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('## Story Direction (GM-authored)');
+    expect(prompt).toContain('The Border Incident');
+    expect(prompt).toContain('track "main"');
+    expect(prompt).toContain('A skirmish pulls the squad into a proxy war.');
+    expect(prompt).toContain('Main characters: Aya, Ren');
+    expect(prompt).toContain('~3 chapters away');
+    expect(prompt).toContain('It is context, not an');
+    expect(prompt).not.toContain('run in parallel');
+  });
+
+  it('renders every live arc with a parallel lead line when more than one is live', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        arcDirections: [
+          {
+            name: 'The Border Incident',
+            summary: 'Proxy war at the border.',
+            characters: ['Aya'],
+            kind: 'plot',
+            chaptersAway: 1,
+            track: 'main',
+          },
+          {
+            name: "Ren's debt",
+            summary: 'A loan shark comes calling.',
+            characters: ['Ren'],
+            kind: 'downtime',
+            chaptersAway: 2,
+            track: 'ren-side',
+          },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('## Story Direction (GM-authored)');
+    expect(prompt).toContain('These arcs run in parallel');
+    expect(prompt).toContain('The Border Incident');
+    expect(prompt).toContain("Ren's debt");
+    expect(prompt).toContain('track "ren-side"');
+  });
+
+  it('omits the Story Direction section when no arc is live', () => {
+    const withEmpty = assembleContext(baseInput({ arcDirections: [] })).prompt;
+    const withUndefined = assembleContext(baseInput()).prompt;
+    expect(withEmpty).not.toContain('## Story Direction (GM-authored)');
+    expect(withUndefined).not.toContain('## Story Direction (GM-authored)');
   });
 
   it('trims to the configured recent-chapter count, keeping the newest', () => {
@@ -101,6 +213,25 @@ describe('assembleContext', () => {
 
     expect(result.prompt).toContain('ONLY');
     expect(result.droppedChapters).toBe(0);
+  });
+
+  it('strips a GM note from a recent chapter before it enters the prompt', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        recentChapters: [
+          {
+            turnNumber: 1,
+            prose:
+              "**GM note on this chapter's shape:** GMSECRETREASONING for the GM only.\n\n## I. The Scene\n\nSTORYCONTENT the reader sees.",
+          },
+        ],
+        policy: { recentChapters: 5, tokenBudget: 24_000 },
+      }),
+    );
+
+    expect(prompt).toContain('STORYCONTENT');
+    expect(prompt).not.toContain('GMSECRETREASONING');
+    expect(prompt).not.toContain('GM note on this chapter');
   });
 
   it('drops the oldest chapters first when over budget', () => {
@@ -294,7 +425,7 @@ describe('assembleContext — untrusted content fencing', () => {
       }),
     );
 
-    for (const label of ['Player actions', 'Current State', 'World Ledger', 'Recent Events']) {
+    for (const label of ['Player actions', 'Player Choices This Turn', 'Current State', 'World Ledger', 'Recent Events']) {
       expect(prompt).toContain(`<untrusted label="${label}" id="testnonce">`);
     }
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckIcon } from 'lucide-react';
+import { CheckIcon, MonitorIcon, SmartphoneIcon } from 'lucide-react';
 
 import { useAppearance } from '@/components/appearance/appearance-provider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +11,9 @@ const THEME_OPTIONS: { key: ThemePreset; name: string; previewClass: string }[] 
   { key: 'dark-arcane', name: 'Dark Arcane', previewClass: 'bg-[oklch(0.2_0.02_290)]' },
   { key: 'parchment', name: 'Parchment', previewClass: 'bg-[oklch(0.94_0.015_85)]' },
   { key: 'midnight', name: 'Midnight', previewClass: 'bg-[oklch(0.14_0.02_265)]' },
+  { key: 'ember', name: 'Ember', previewClass: 'bg-[oklch(0.22_0.05_35)]' },
+  { key: 'forest', name: 'Forest', previewClass: 'bg-[oklch(0.2_0.04_145)]' },
+  { key: 'ocean', name: 'Ocean', previewClass: 'bg-[oklch(0.18_0.04_220)]' },
 ];
 
 const ACCENT_OPTIONS: { hue: AccentHue; name: string }[] = [
@@ -43,6 +46,27 @@ const FONT_OPTIONS: { key: FontPairing; name: string; sample: string; displayCla
     displayClass: 'font-[family-name:var(--font-marcellus)]',
     bodyClass: 'font-[family-name:var(--font-crimson-pro)]',
   },
+  {
+    key: 'cinzel-cormorant',
+    name: 'Cinzel + Cormorant',
+    sample: 'High fantasy titles with a soft literary body',
+    displayClass: 'font-[family-name:var(--font-cinzel)]',
+    bodyClass: 'font-[family-name:var(--font-cormorant)]',
+  },
+  {
+    key: 'marcellus-spectral',
+    name: 'Marcellus + Spectral',
+    sample: 'Crisp headings with a warm readable body',
+    displayClass: 'font-[family-name:var(--font-marcellus)]',
+    bodyClass: 'font-[family-name:var(--font-spectral)]',
+  },
+  {
+    key: 'cormorant-crimson-pro',
+    name: 'Cormorant + Crimson Pro',
+    sample: 'Dramatic editorial display with compact prose',
+    displayClass: 'font-[family-name:var(--font-cormorant)]',
+    bodyClass: 'font-[family-name:var(--font-crimson-pro)]',
+  },
 ];
 
 const TEXT_SCALE_OPTIONS: { step: TextScaleStep; label: string }[] = [
@@ -61,10 +85,51 @@ export function AppearancePanel({ initialPrefs }: { initialPrefs: AppearancePref
     <div className="flex flex-col gap-6">
       <Card>
         <CardHeader>
+          <CardTitle className="text-base">Layout preview</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col gap-4 rounded-lg border border-border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              {active.mobileMode ? (
+                <SmartphoneIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+              ) : (
+                <MonitorIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+              )}
+              <div>
+                <p className="font-medium">Mobile preview mode</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Test the phone layout in a narrow canvas while using your desktop browser.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={active.mobileMode}
+              aria-label="Mobile preview mode"
+              onClick={() => setPrefs({ mobileMode: !active.mobileMode })}
+              className={cn(
+                'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                active.mobileMode ? 'border-primary bg-primary' : 'border-border bg-muted',
+              )}
+            >
+              <span
+                className={cn(
+                  'size-5 rounded-full bg-background shadow-sm transition-transform',
+                  active.mobileMode ? 'translate-x-5' : 'translate-x-0',
+                )}
+              />
+            </button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-base">Theme</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {THEME_OPTIONS.map((theme) => (
               <button
                 key={theme.key}

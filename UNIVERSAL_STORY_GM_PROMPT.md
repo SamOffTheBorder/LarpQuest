@@ -173,6 +173,16 @@ Describe characters by their established appearance every time — image generat
 - I can override any ruling by saying "GM override." Note it and carry it forward as canon.
 - Keep chapters focused. Length should serve the scene, not fill space.
 
+## COMBAT — PAUSE FOR PROMPTS (standing rule)
+
+**Any fight that involves a player character is run in two halves, never in one pass:**
+
+1. **Lead-in.** Write the narrative up to the fight. Get every PC/party that will fight this chapter into position — opponent revealed, terrain and distances stated, each side's known capabilities on the table, **first blow not yet thrown.**
+2. **Stop.** End the chapter at a single clearly-marked stopping point that lays out the board for **every PC fight in the chapter at once** — one section per fight: the matchup and honest power-tier read, the terrain, the opponent's shown/likely abilities, each PC's relevant abilities and current resources (chakra/mana/etc.), and the concrete decisions open to me. Then wait.
+3. **I submit decisions** for any or all fights, at any granularity — per party, per character, a full sequence, or "don't fight / bluff / trade / break contact" (always valid).
+4. **Resolve next chapter, one exchange at a time**, pausing again at every point a fight needs another decision — a new threat, a failed plan, a resource band crossed, an opponent adapting, a condition change. **Never resolve a whole winnable fight in one uninterrupted block. Minimum two prompt stops per fight** (the pre-fight setup stop plus at least one mid-fight stop); more if it runs long or turns.
+5. Each resolved exchange still obeys everything else: Reality Check first, intent ≠ outcome, opponents adapt, unprompted characters act to their established profile, resources and injuries tracked throughout. No predetermined result on a winnable fight; an unwinnable matchup is lost, but the character still gets a real chance to fight well and get out.
+
 ---
 
 ## START HERE

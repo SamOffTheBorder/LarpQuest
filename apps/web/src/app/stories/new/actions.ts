@@ -41,6 +41,8 @@ export async function createStoryAction(
     title: formData.get('title'),
     contentRating: formData.get('contentRating'),
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
+    chapterFormat: formData.get('chapterFormat') ?? undefined,
+    useLocalModelPreset: formData.get('useLocalModelPreset') === 'on',
   });
 
   if (!parsed.success) {
@@ -90,6 +92,7 @@ export async function generatePremiseAction(
     castSize: optionalText(formData, 'castSize') || 3,
     contentRating: formData.get('contentRating'),
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
+    chapterFormat: formData.get('chapterFormat') ?? undefined,
   });
 
   if (!parsed.success) {
