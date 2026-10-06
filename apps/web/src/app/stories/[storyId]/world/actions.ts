@@ -4,7 +4,15 @@ import { revalidatePath } from 'next/cache';
 
 import { requireUser } from '@/lib/auth';
 import { applyWorldAdvisorEdit, askWorldAdvisor } from '@/lib/engine/world-advisor';
-import { applyGmCanonEdit, draftArcPlan, reviseArcPlan, setArcPlan } from '@/lib/engine/world-authoring';
+import {
+  applyGmCanonEdit,
+  clearArcPlanDraft,
+  draftArcPlan,
+  fireBeat,
+  reviseArcPlan,
+  setArcPlan,
+  voidBeat,
+} from '@/lib/engine/world-authoring';
 
 import type {
   ArcPlanActionState,
@@ -168,6 +176,57 @@ export async function reviseArcPlanAction(
   try {
     const plan = await reviseArcPlan(storyId, user.id, instruction);
     return { status: 'success', plan };
+  } catch (error) {
+    return { status: 'error', message: messageFor(error) };
+  }
+}
+
+/** Confirm a beat the post-publish check armed as actually fired. Owner/GM. */
+export async function fireBeatAction(
+  storyId: string,
+  arcName: string,
+  beatIndex: number,
+  locked: boolean,
+): Promise<ArcPlanActionState> {
+  const user = await requireUser();
+  try {
+    const plan = await fireBeat(storyId, user.id, { arcName, beatIndex }, { locked });
+    revalidatePath(`/stories/${storyId}/world`);
+    return { status: 'success', plan };
+  } catch (error) {
+    return { status: 'error', message: messageFor(error) };
+  }
+}
+
+/** Supersede a beat (the trigger no longer applies / the plan changed). Owner/GM. */
+export async function voidBeatAction(
+  storyId: string,
+  arcName: string,
+  beatIndex: number,
+  reason: string,
+): Promise<ArcPlanActionState> {
+  const user = await requireUser();
+  try {
+    const plan = await voidBeat(
+      storyId,
+      user.id,
+      { arcName, beatIndex },
+      reason.trim().length > 0 ? reason.trim() : 'Superseded by the GM.',
+    );
+    revalidatePath(`/stories/${storyId}/world`);
+    return { status: 'success', plan };
+  } catch (error) {
+    return { status: 'error', message: messageFor(error) };
+  }
+}
+
+/** Dismiss the unconfirmed starter arc-plan draft without saving it. Owner/GM. */
+export async function dismissArcPlanDraftAction(storyId: string): Promise<ArcPlanActionState> {
+  const user = await requireUser();
+  try {
+    await clearArcPlanDraft(storyId, user.id);
+    revalidatePath(`/stories/${storyId}/world`);
+    return { status: 'success' };
   } catch (error) {
     return { status: 'error', message: messageFor(error) };
   }

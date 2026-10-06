@@ -175,6 +175,41 @@ describe('createStory without a universe', () => {
     expect(story.chapterFormat).toBe('standard');
   });
 
+  it('merges modelConfig overrides over the base preset', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+
+    const story = await createStory(OWNER, {
+      title: 'A Story With Model Overrides',
+      contentRating: 'teen',
+      universeId: null,
+      useLocalModelPreset: false,
+      modelConfig: { premise: 'anthropic/claude-sonnet-4.5', narrator: 'x-ai/grok-4' },
+    });
+
+    const config = state.stories.get(story.id)?.model_config as Record<string, string>;
+    // Overrides win…
+    expect(config.premise).toBe('anthropic/claude-sonnet-4.5');
+    expect(config.narrator).toBe('x-ai/grok-4');
+    // …unset roles keep the fast-hybrid base.
+    expect(config.validator).toContain('ollama/');
+  });
+
+  it('applies the local base preset under partial modelConfig overrides', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+
+    const story = await createStory(OWNER, {
+      title: 'A Local Story With One Override',
+      contentRating: 'teen',
+      universeId: null,
+      useLocalModelPreset: true,
+      modelConfig: { narrator: 'anthropic/claude-sonnet-4.5' },
+    });
+
+    const config = state.stories.get(story.id)?.model_config as Record<string, string>;
+    expect(config.narrator).toBe('anthropic/claude-sonnet-4.5');
+    expect(config.validator).toContain('ollama/');
+  });
+
   it('stores an explicitly selected campaign format in turn_config', async () => {
     const { createStory } = await import('@/lib/engine/stories');
     const story = await createStory(OWNER, {

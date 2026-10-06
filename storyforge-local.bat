@@ -117,6 +117,15 @@ rem port would drift out of sync with supabase/config.toml's [auth] site_url
 rem and additional_redirect_urls, which GoTrue checks against on every
 rem magic-link redirect. Keep this in sync with that file and with
 rem .env.development.local's NEXT_PUBLIC_SITE_URL if you ever change it.
+
+rem The universe research pipeline is orchestrated through Inngest, so
+rem without this window "Build the world" creates the draft, queues its
+rem eight stage jobs, and nothing ever picks them up — the progress bar
+rem sits at 0 of 8 with no error. The dev server needs no signing key;
+rem the client at apps/web/src/inngest/client.ts auto-discovers it.
+echo [*] Starting Inngest window (research pipeline)...
+start "storyforge inngest (local)" /d "%~dp0apps\web" cmd /k npm run dev:inngest
+
 echo [*] Starting web UI window...
 start "storyforge web (local)" /d "%~dp0apps\web" cmd /k npm run dev -- -p 3100
 
@@ -128,8 +137,9 @@ echo.
 echo  StoryForge is starting locally: local Supabase stack + local Ollama
 echo  models, no OpenRouter key required.
 echo  Studio: http://127.0.0.1:55323   Mail catcher: http://127.0.0.1:55324
+echo  Inngest: http://127.0.0.1:8288 (runs universe research)
 echo.
-echo  Close the web console window to stop the app. Supabase keeps running
-echo  in the background — stop it with: npx supabase stop
+echo  Close the web and Inngest console windows to stop the app. Supabase
+echo  keeps running in the background — stop it with: npx supabase stop
 echo.
 pause

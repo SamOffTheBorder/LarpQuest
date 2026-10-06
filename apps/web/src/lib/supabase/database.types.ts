@@ -7,11 +7,6 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.17"
-  }
   graphql_public: {
     Tables: {
       [_ in never]: never
@@ -476,6 +471,48 @@ export type Database = {
           },
           {
             foreignKeyName: "entity_history_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      entity_reference_images: {
+        Row: {
+          created_at: string
+          entity_id: string
+          id: string
+          storage_path: string
+          story_id: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          entity_id: string
+          id?: string
+          storage_path: string
+          story_id: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          entity_id?: string
+          id?: string
+          storage_path?: string
+          story_id?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "entity_reference_images_entity_id_fkey"
+            columns: ["entity_id"]
+            isOneToOne: false
+            referencedRelation: "entities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "entity_reference_images_story_id_fkey"
             columns: ["story_id"]
             isOneToOne: false
             referencedRelation: "stories"
@@ -1578,6 +1615,45 @@ export type Database = {
           },
         ]
       }
+      user_preferences: {
+        Row: {
+          accent_hue: number
+          character_action_label: string
+          created_at: string
+          font_pairing: string
+          mobile_mode: boolean
+          spend_cap_usd: number | null
+          text_scale: number
+          theme_preset: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          accent_hue?: number
+          character_action_label?: string
+          created_at?: string
+          font_pairing?: string
+          mobile_mode?: boolean
+          spend_cap_usd?: number | null
+          text_scale?: number
+          theme_preset?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accent_hue?: number
+          character_action_label?: string
+          created_at?: string
+          font_pairing?: string
+          mobile_mode?: boolean
+          spend_cap_usd?: number | null
+          text_scale?: number
+          theme_preset?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       world_advisor_requests: {
         Row: {
           after_ledger: Json | null
@@ -1637,72 +1713,61 @@ export type Database = {
           },
         ]
       }
-      user_preferences: {
-        Row: {
-          accent_hue: number
-          character_action_label: string
-          created_at: string
-          font_pairing: string
-          mobile_mode: boolean
-          spend_cap_usd: number | null
-          text_scale: number
-          theme_preset: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          accent_hue?: number
-          character_action_label?: string
-          created_at?: string
-          font_pairing?: string
-          mobile_mode?: boolean
-          spend_cap_usd?: number | null
-          text_scale?: number
-          theme_preset?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          accent_hue?: number
-          character_action_label?: string
-          created_at?: string
-          font_pairing?: string
-          mobile_mode?: boolean
-          spend_cap_usd?: number | null
-          text_scale?: number
-          theme_preset?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      apply_gm_canon_edit: {
-        Args: {
-          p_story_id: string
-          p_user_id: string
-          p_operations: Json
-          p_note: string
-        }
+      _apply_ledger_operations: {
+        Args: { p_ledger: Json; p_operations: Json }
+        Returns: Json
+      }
+      _recompute_current_turn: {
+        Args: { p_include_archived: boolean; p_story_id: string }
+        Returns: undefined
+      }
+      _reverse_chapter_diffs: {
+        Args: { p_chapter_id: string; p_evidence: string; p_user_id: string }
         Returns: {
-          request_id: string
-          before_ledger: Json
-          after_ledger: Json
+          entity_id: string
+          field: string
+          outcome: string
         }[]
       }
-      apply_world_advisor_edit: {
-        Args: { p_request_id: string; p_user_id: string }
+      add_manual_chapter: {
+        Args: { p_prose: string; p_story_id: string; p_user_id: string }
         Returns: {
-          after_ledger: Json
-          applied_at: string
-          before_ledger: Json
-          request_id: string
+          archived_at: string | null
+          archived_by: string | null
+          continues_chapter_id: string | null
+          created_at: string
+          embedding: string | null
+          entity_ids: string[]
+          extracted_diffs: Json | null
+          extraction_status: string
+          generation_duration_ms: number | null
+          hidden_at: string | null
+          hidden_by: string | null
+          id: string
+          image_prompts: Json | null
+          memory_status: string
+          prose: string
+          published_at: string
+          rolled_back_at: string | null
+          search_vector: unknown
           story_id: string
-        }[]
+          summary: string | null
+          turn_id: string | null
+          turn_mode: string
+          turn_number: number
+          validation_report: Json | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "chapters"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       apply_entity_update: {
         Args: {
@@ -1731,6 +1796,33 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      apply_gm_canon_edit: {
+        Args: {
+          p_note: string
+          p_operations: Json
+          p_story_id: string
+          p_user_id: string
+        }
+        Returns: {
+          after_ledger: Json
+          before_ledger: Json
+          request_id: string
+        }[]
+      }
+      apply_world_advisor_edit: {
+        Args: { p_request_id: string; p_user_id: string }
+        Returns: {
+          after_ledger: Json
+          applied_at: string
+          before_ledger: Json
+          request_id: string
+          story_id: string
+        }[]
+      }
+      archive_chapter: {
+        Args: { p_chapter_id: string; p_user_id: string }
+        Returns: undefined
       }
       check_rate_limit: {
         Args: {
@@ -1882,6 +1974,32 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      rename_entity_with_history: {
+        Args: {
+          p_applied_by?: string
+          p_diff?: Json
+          p_entity_id: string
+          p_name: string
+        }
+        Returns: {
+          controlled_by: string | null
+          created_at: string
+          data: Json
+          id: string
+          name: string
+          search_vector: unknown
+          status: string
+          story_id: string
+          type: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "entities"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       create_story: {
         Args: {
           p_content_rating: string
@@ -1949,45 +2067,6 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      archive_chapter: {
-        Args: { p_chapter_id: string; p_user_id: string }
-        Returns: undefined
-      }
-      add_manual_chapter: {
-        Args: { p_prose: string; p_story_id: string; p_user_id: string }
-        Returns: {
-          archived_at: string | null
-          archived_by: string | null
-          continues_chapter_id: string | null
-          created_at: string
-          embedding: string | null
-          entity_ids: string[]
-          extracted_diffs: Json | null
-          extraction_status: string
-          generation_duration_ms: number | null
-          hidden_at: string | null
-          hidden_by: string | null
-          id: string
-          image_prompts: Json | null
-          memory_status: string
-          prose: string
-          published_at: string
-          rolled_back_at: string | null
-          search_vector: unknown
-          story_id: string
-          summary: string | null
-          turn_id: string | null
-          turn_mode: string
-          turn_number: number
-          validation_report: Json | null
-        }
-        SetofOptions: {
-          from: "*"
-          to: "chapters"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
       delete_chapter: {
         Args: { p_chapter_id: string; p_user_id: string }
         Returns: {
@@ -1995,11 +2074,11 @@ export type Database = {
           reversed_count: number
         }[]
       }
-      delete_orphan_turn: {
+      delete_failed_turn: {
         Args: { p_turn_id: string; p_user_id: string }
         Returns: undefined
       }
-      delete_failed_turn: {
+      delete_orphan_turn: {
         Args: { p_turn_id: string; p_user_id: string }
         Returns: undefined
       }
@@ -2010,10 +2089,6 @@ export type Database = {
           conflict_count: number
           reversed_count: number
         }[]
-      }
-      restore_chapter: {
-        Args: { p_chapter_id: string; p_user_id: string }
-        Returns: undefined
       }
       is_story_member: { Args: { target_story_id: string }; Returns: boolean }
       is_story_member_for_universe: {
@@ -2092,12 +2167,15 @@ export type Database = {
           p_validation_report?: Json
         }
         Returns: {
+          archived_at: string | null
+          archived_by: string | null
           continues_chapter_id: string | null
           created_at: string
           embedding: string | null
           entity_ids: string[]
           extracted_diffs: Json | null
           extraction_status: string
+          generation_duration_ms: number | null
           hidden_at: string | null
           hidden_by: string | null
           id: string
@@ -2155,6 +2233,10 @@ export type Database = {
         }
       }
       resolve_share_link: { Args: { p_token: string }; Returns: string }
+      restore_chapter: {
+        Args: { p_chapter_id: string; p_user_id: string }
+        Returns: undefined
+      }
       rollback_chapter: {
         Args: { p_chapter_id: string; p_user_id: string }
         Returns: {
@@ -2260,12 +2342,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2289,11 +2371,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2314,11 +2396,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2339,11 +2421,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2356,11 +2438,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

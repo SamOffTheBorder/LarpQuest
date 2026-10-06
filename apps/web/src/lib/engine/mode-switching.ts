@@ -7,9 +7,12 @@ import {
 } from '@/lib/engine/chapter-formats';
 import {
   MAX_TALKATIVENESS,
+  registeredCombatPauseValues,
   registeredPacingValues,
+  registeredResourceRegenValues,
   resolveTurnMode,
 } from '@/lib/engine/turn-modes';
+import { toJson } from '@/lib/supabase/json';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -141,6 +144,65 @@ export async function setPacing(storyId: string, userId: string, pacing: string)
   const { error: updateError } = await supabase
     .from('stories')
     .update({ turn_config: { ...turnConfig, pacing } })
+    .eq('id', storyId);
+
+  if (updateError !== null) {
+    throw new Error(`Failed to update story turn_config: ${updateError.message}`);
+  }
+}
+
+/**
+ * Set how fights are broken up for player input (`turn_config.combat_pause`).
+ * Same authorization and no-audit-table reasoning as `setPacing` — it is a
+ * narrator-prompt knob, and takes effect from the next turn generated.
+ */
+export async function setCombatPause(storyId: string, userId: string, combatPause: string): Promise<void> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+
+  const registered = registeredCombatPauseValues();
+  if (!registered.includes(combatPause)) {
+    throw new Error(`Unknown combat pause "${combatPause}". Registered values: ${registered.join(', ')}.`);
+  }
+
+  await mergeTurnConfig(storyId, { combat_pause: combatPause });
+}
+
+/**
+ * Set whether tracked pools recover on their own between fights
+ * (`turn_config.resource_regen`). Same shape as `setCombatPause`.
+ */
+export async function setResourceRegen(storyId: string, userId: string, resourceRegen: string): Promise<void> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+
+  const registered = registeredResourceRegenValues();
+  if (!registered.includes(resourceRegen)) {
+    throw new Error(
+      `Unknown resource regeneration "${resourceRegen}". Registered values: ${registered.join(', ')}.`,
+    );
+  }
+
+  await mergeTurnConfig(storyId, { resource_regen: resourceRegen });
+}
+
+/** Read-modify-write one or more `turn_config` keys, leaving the rest alone. */
+async function mergeTurnConfig(storyId: string, patch: Record<string, unknown>): Promise<void> {
+  const supabase = createServiceRoleClient();
+
+  const { data: story, error: storyError } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+
+  if (storyError !== null) {
+    throw new Error(`Failed to read story turn_config: ${storyError.message}`);
+  }
+
+  const turnConfig = (story.turn_config ?? {}) as Record<string, unknown>;
+
+  const { error: updateError } = await supabase
+    .from('stories')
+    .update({ turn_config: toJson({ ...turnConfig, ...patch }) })
     .eq('id', storyId);
 
   if (updateError !== null) {

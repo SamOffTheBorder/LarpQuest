@@ -77,6 +77,14 @@ export interface ArcDirection {
   kind: 'downtime' | 'plot';
   chaptersAway: number;
   track: string;
+  /**
+   * Scheduled beats on this arc that have been *armed* — their trigger
+   * condition was judged to hold by the post-publish beat check, so the
+   * narrator should be ready for them to land this chapter. Never
+   * pre-announced to players; this is narrator-only context. Omitted / empty
+   * when nothing is armed.
+   */
+  armedBeats?: readonly { summary: string; trigger: string }[];
 }
 
 export interface AssembleContextInput {
@@ -282,7 +290,14 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
                     `Main characters: ${
                       arc.characters.length > 0 ? arc.characters.join(', ') : '(none noted)'
                     }`,
-                  ].join('\n'),
+                    arc.armedBeats && arc.armedBeats.length > 0
+                      ? `Scheduled beats that may land now (do NOT foreshadow or announce them — let them happen only if the scene genuinely produces the trigger):\n${arc.armedBeats
+                          .map((beat) => `  - ${beat.summary} — trigger: ${beat.trigger}`)
+                          .join('\n')}`
+                      : null,
+                  ]
+                    .filter((line): line is string => line !== null)
+                    .join('\n'),
                 ),
                 '',
                 'This is where the GM intends the story to head. It is context, not an',

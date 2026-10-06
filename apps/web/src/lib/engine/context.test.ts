@@ -185,6 +185,52 @@ describe('assembleContext', () => {
     expect(withUndefined).not.toContain('## Story Direction (GM-authored)');
   });
 
+  it('renders armed beats for the narrator with an explicit no-foreshadow instruction', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        arcDirections: [
+          {
+            name: 'SA-1',
+            summary: 'The eye arc.',
+            characters: ['Sammy'],
+            kind: 'plot',
+            chaptersAway: 0,
+            track: 'sammy',
+            armedBeats: [
+              { summary: "Sammy's Mangekyō", trigger: 'a death he caused by acting on a true read' },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('Scheduled beats that may land now');
+    expect(prompt).toContain("Sammy's Mangekyō");
+    expect(prompt).toContain('a death he caused by acting on a true read');
+    expect(prompt).toContain('do NOT foreshadow or announce them');
+  });
+
+  it('does not mention scheduled beats when none are armed', () => {
+    const { prompt } = assembleContext(
+      baseInput({
+        arcDirections: [
+          {
+            name: 'SA-1',
+            summary: 'The eye arc.',
+            characters: ['Sammy'],
+            kind: 'plot',
+            chaptersAway: 0,
+            track: 'sammy',
+            armedBeats: [],
+          },
+        ],
+      }),
+    );
+
+    expect(prompt).toContain('## Story Direction (GM-authored)');
+    expect(prompt).not.toContain('Scheduled beats that may land now');
+  });
+
   it('trims to the configured recent-chapter count, keeping the newest', () => {
     const { prompt } = assembleContext(
       baseInput({

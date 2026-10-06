@@ -142,6 +142,15 @@ const SCHEMA_DERIVATION_SYSTEM_PROMPT_BODY = [
   'research found (or "none" if the universe has no progression to track),',
   'and supply a matching progression_config.',
   '',
+  'A playable character is not only mechanics. Every "character" entity type',
+  'you derive must include a `text` field for the character\'s history before',
+  'the story begins — key `backstory`, label "Backstory" — because the',
+  'narrator is given each character\'s whole sheet and writes them from it. Add',
+  'the other narrative primitives where the universe warrants them:',
+  '`relationship_map` for who matters to whom, `standing_map` for how factions',
+  'regard them, `knowledge_set` for what they have learned. A sheet of nothing',
+  'but numbers and abilities produces a character the narrator cannot voice.',
+  '',
   'Respond with JSON only, matching the required schema exactly.',
 ].join('\n');
 

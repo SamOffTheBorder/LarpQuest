@@ -23,9 +23,21 @@ const state = vi.hoisted(() => ({
   nextChapterNumber: 1,
   continueFightBehavior: 'succeed' as 'succeed' | 'notFound',
   durationWriteFails: false,
+  beatCheckBehavior: 'succeed' as 'succeed' | 'throw',
+  beatCheckCalls: 0,
 }));
 
 vi.mock('server-only', () => ({}));
+
+vi.mock('@/lib/engine/beat-check', () => ({
+  runBeatCheck: async () => {
+    state.beatCheckCalls += 1;
+    if (state.beatCheckBehavior === 'throw') {
+      throw new Error('beat check exploded');
+    }
+    return { skipped: true, armed: [] };
+  },
+}));
 
 vi.mock('@/lib/ai/api-key', () => ({
   resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
@@ -419,6 +431,8 @@ beforeEach(() => {
   state.nextChapterNumber = 1;
   state.continueFightBehavior = 'succeed';
   state.durationWriteFails = false;
+  state.beatCheckBehavior = 'succeed';
+  state.beatCheckCalls = 0;
 
   state.turns.set(TURN, {
     id: TURN,
@@ -739,6 +753,24 @@ describe('generation duration diagnostics', () => {
     expect(state.chapters.get(result.chapterId)?.generation_duration_ms).toBeUndefined();
     expect(errorSpy).toHaveBeenCalledWith(
       'Failed to record chapter generation duration',
+      expect.objectContaining({ chapterId: result.chapterId }),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('runs the beat check after publication and keeps the chapter published when it throws', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.beatCheckBehavior = 'throw';
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+
+    const result = await generateTurn(TURN, USER);
+
+    expect(turnRow(TURN)?.status).toBe('published');
+    expect(state.beatCheckCalls).toBe(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'beat check failed',
       expect.objectContaining({ chapterId: result.chapterId }),
     );
     errorSpy.mockRestore();

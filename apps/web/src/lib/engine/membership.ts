@@ -149,6 +149,21 @@ async function getRole(storyId: string, userId: string): Promise<string | null> 
 }
 
 /**
+ * Non-throwing counterpart to `requireRole`: true iff the user holds one of
+ * the allowed roles. A non-member is `false`, never an error. Use this to
+ * branch a read (e.g. strip GM-private material for non-GMs) rather than to
+ * gate a write.
+ */
+export async function holdsRole(
+  storyId: string,
+  userId: string,
+  allowed: readonly StoryRole[],
+): Promise<boolean> {
+  const role = await getRole(storyId, userId);
+  return role !== null && hasRole(role, allowed);
+}
+
+/**
  * Throws unless the user holds one of the allowed roles in the story. A user
  * who is not a member at all is treated the same as one whose role is not
  * allowed — both raise InsufficientRoleError, matching NotAMemberError's

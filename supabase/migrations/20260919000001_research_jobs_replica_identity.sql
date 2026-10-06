@@ -1,0 +1,27 @@
+-- Research progress never reached the browser.
+--
+-- `research_jobs` was added to the `supabase_realtime` publication back in
+-- 20260818000001, and the client subscribes to UPDATE events on it to drive
+-- the per-stage progress display. But the table was left on the default
+-- replica identity, which puts only the primary key in an UPDATE's OLD row.
+--
+-- Realtime authorizes each change against the subscriber's RLS policy before
+-- delivering it, and `research_jobs_select` resolves ownership through
+-- `research_jobs.draft_id`:
+--
+--   exists (select 1 from universe_drafts
+--            where universe_drafts.id = research_jobs.draft_id
+--              and universe_drafts.owner_id = auth.uid())
+--
+-- With `draft_id` absent from the replicated row, that check cannot pass, so
+-- every stage transition was silently dropped rather than pushed. The
+-- pipeline ran correctly the whole time and the page simply never heard about
+-- it: a GM watching a draft saw "Scoping: running / 0 of 8" until they
+-- reloaded, with no way to tell a working pipeline from a stuck one.
+--
+-- `full` replicates every column of the old row, which is what the policy
+-- needs. The table holds no secrets — stage name, status, attempt count, and
+-- the stage's own output, all of which the owner already reads directly — so
+-- replicating the full row discloses nothing the SELECT policy does not
+-- already allow.
+alter table research_jobs replica identity full;

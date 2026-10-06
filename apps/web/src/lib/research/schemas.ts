@@ -160,6 +160,13 @@ export const draftInputSchema = z.object({
   sourceText: z.string().max(50_000).optional(),
   canonCutoff: z.string().max(500).optional(),
   auNotes: z.string().max(2_000).optional(),
+  /** Which model preset every research stage runs on. Research drafts are
+   * user-owned rather than story-owned, so there is no `stories.model_config`
+   * to resolve against (design.md decision 1) — without this the pipeline
+   * fell through to the `researcher` role's hosted default, which is the most
+   * expensive model in the table, for all eight stages. Absent means local:
+   * the guided one-click flow must never silently spend hosted credits. */
+  modelPreset: z.enum(['local', 'hosted']).optional(),
 });
 
 export type DraftInput = z.infer<typeof draftInputSchema>;

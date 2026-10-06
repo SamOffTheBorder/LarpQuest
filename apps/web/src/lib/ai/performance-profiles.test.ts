@@ -13,6 +13,8 @@ describe('fast/free performance profile', () => {
     );
 
     expect(config.narrator).toBe('qwen/qwen-3-32b:free');
+    expect(config.arc_planner).toBe('ollama/dolphin3:8b');
+    expect(config.beat_checker).toBe('ollama/dolphin3:8b');
     expect(config.extractor).toBe('ollama/qwen3:8b');
     expect(config.summarizer).toBe('ollama/qwen3:8b');
     expect(config.validator).toBe('ollama/dolphin3:8b');

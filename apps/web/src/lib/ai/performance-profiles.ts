@@ -56,6 +56,8 @@ export function buildFastFreeModelConfig(
 
   return {
     researcher: hosted,
+    arc_planner: strict,
+    beat_checker: strict,
     premise: hosted,
     narrator: hosted,
     validator: strict,

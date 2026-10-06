@@ -216,6 +216,47 @@ summary::-webkit-details-marker { display: none; }
 details[open] summary svg:first-of-type { display: none; }
 details[open] summary svg:nth-of-type(2) { display: block; }
 
+/* Native select popups otherwise ignore the dark app palette in Chromium. */
+.model-select {
+  color-scheme: dark;
+}
+.model-select option,
+.model-select optgroup {
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+}
+[data-theme="parchment"] .model-select {
+  color-scheme: light;
+}
+
+@keyframes storyforge-generation-progress {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(350%); }
+}
+
+.generation-progress-track {
+  height: 0.5rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--muted) 82%, transparent);
+}
+
+.generation-progress-bar {
+  height: 100%;
+  width: 30%;
+  border-radius: inherit;
+  background: var(--primary);
+  animation: storyforge-generation-progress 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .generation-progress-bar {
+    width: 100%;
+    animation: none;
+  }
+}
+
 /*
  * Desktop users can preview the touch layout without changing the browser
  * window. The body becomes a phone-sized canvas and these selectors mirror

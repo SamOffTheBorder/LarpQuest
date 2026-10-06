@@ -67,6 +67,7 @@ export default async function EntitiesPage({
       <EntityCreationPicker
         storyId={storyId}
         entitySchema={universeVersion?.entitySchema ?? null}
+        canRoll={canAssign}
       />
 
       <div className="grid gap-4 md:grid-cols-2">

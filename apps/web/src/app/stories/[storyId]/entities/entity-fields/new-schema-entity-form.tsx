@@ -23,10 +23,12 @@ export function NewSchemaEntityForm({
   storyId,
   entitySchema,
   entityType,
+  canRoll = false,
 }: {
   storyId: string;
   entitySchema: EntitySchema;
   entityType: string;
+  canRoll?: boolean;
 }) {
   const definition = entitySchema.entity_types[entityType];
   const boundAction = createSchemaEntityAction.bind(null, storyId, entityType);
@@ -36,11 +38,21 @@ export function NewSchemaEntityForm({
     return null;
   }
 
+  const characterPresetFields = entityType.trim().toLowerCase() === 'character'
+    ? definition.fields.filter((field) => field.type === 'resource' || field.type === 'enum' || field.type === 'capability_list')
+    : [];
+
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-base">New {definition.label.toLowerCase()}</CardTitle>
-      </CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">New {definition.label.toLowerCase()}</CardTitle>
+          {characterPresetFields.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Story character preset: {characterPresetFields.map((field) => field.label ?? field.key).join(', ')}.
+              These foundations come from this story&apos;s world rules.
+            </p>
+          )}
+        </CardHeader>
       <CardContent>
         <form action={action} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
@@ -56,6 +68,7 @@ export function NewSchemaEntityForm({
               field={field}
               name={fieldFormName(field.key)}
               defaultValue={undefined}
+              canRoll={canRoll}
             />
           ))}
 

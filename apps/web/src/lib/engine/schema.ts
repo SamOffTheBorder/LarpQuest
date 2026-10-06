@@ -57,7 +57,10 @@ export const CAPABILITY_STATUSES = [
 export type CapabilityStatus = (typeof CAPABILITY_STATUSES)[number];
 
 const capabilityListField = baseFieldSchema
-  .extend({ type: z.literal('capability_list') })
+  .extend({
+    type: z.literal('capability_list'),
+    rollPool: z.array(z.string().min(1)).optional(),
+  })
   .strict();
 
 const relationshipMapField = baseFieldSchema
@@ -72,7 +75,12 @@ const standingMapField = baseFieldSchema
   .extend({ type: z.literal('standing_map') })
   .strict();
 
-const tagListField = baseFieldSchema.extend({ type: z.literal('tag_list') }).strict();
+const tagListField = baseFieldSchema
+  .extend({
+    type: z.literal('tag_list'),
+    rollPool: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
 
 const referenceField = baseFieldSchema
   .extend({
@@ -162,6 +170,47 @@ function fieldValueSchema(field: Field): z.ZodType {
       return z.array(z.string());
     case 'reference':
       return z.string().nullable();
+    default: {
+      const exhaustive: never = field;
+      throw new Error(`Unhandled field type: ${JSON.stringify(exhaustive)}`);
+    }
+  }
+}
+
+export interface RollBound {
+  kind: 'enum' | 'number-range' | 'pool';
+  values?: readonly string[];
+  min?: number;
+  max?: number;
+}
+
+/**
+ * Resolve the bound a field may be randomly filled from, or `null` if it
+ * isn't rollable. One function shared by the UI (whether to show a Roll
+ * control) and, in principle, any future server-side check — dispatches
+ * only on `field.type`, per the entity-schema vocabulary (see module doc).
+ */
+export function resolveRollBound(field: Field): RollBound | null {
+  switch (field.type) {
+    case 'enum':
+      return { kind: 'enum', values: field.values };
+    case 'number':
+      if (field.min === undefined && field.max === undefined) {
+        return null;
+      }
+      return { kind: 'number-range', min: field.min ?? 0, max: field.max ?? 100 };
+    case 'resource':
+      return { kind: 'number-range', min: 0, max: field.max };
+    case 'capability_list':
+    case 'tag_list':
+      return field.rollPool !== undefined ? { kind: 'pool', values: field.rollPool } : null;
+    case 'string':
+    case 'text':
+    case 'relationship_map':
+    case 'knowledge_set':
+    case 'standing_map':
+    case 'reference':
+      return null;
     default: {
       const exhaustive: never = field;
       throw new Error(`Unhandled field type: ${JSON.stringify(exhaustive)}`);

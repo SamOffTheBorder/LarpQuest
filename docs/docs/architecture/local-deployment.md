@@ -81,14 +81,18 @@ trained with function-calling/agentic use as an explicit design goal —
 produces the correct shape reliably for all three. Both models fit resident
 in Ollama simultaneously within a 12 GiB card's budget.
 
-The other exception is **`arc_planner`** (the "Draft with AI" / "Edit with
-AI" arc-plan actions on the World tab). The local preset keeps it on a
-hosted model, not either Ollama model: a full arc-plan generation is a
-single large one-shot JSON call rather than the short per-turn strict-schema
-calls Dolphin3 handles, and on this box it exceeded the 180-second provider
-timeout on the 8B model. A GM who wants a fully-local arc planner and is
-willing to wait can override the `arc_planner` role to an Ollama model in
-Model Settings — only its default is hosted.
+Two more exceptions are **`arc_planner`** (the "Draft with AI" / "Edit with
+AI" arc-plan actions on the World tab, plus the background starter draft at
+premise approval) and **`beat_checker`** (the post-publish scheduled-beat
+check). The local preset keeps both on a hosted model, not either Ollama
+model. `arc_planner`: a full arc-plan generation is a single large one-shot
+JSON call rather than the short per-turn strict-schema calls Dolphin3
+handles, and on this box it exceeded the 180-second provider timeout on the
+8B model. `beat_checker`: a one-shot structured classification the 8B strict
+model is unreliable at, run once per published chapter and off the critical
+path — the same reasoning. A GM who wants either fully local, and is willing
+to accept the latency / reliability trade, can override the role to an Ollama
+model in Model Settings — only the defaults are hosted.
 
 If a Gatekeeper call still fails to parse after its retry, the turn does not
 fail: the verdict degrades to `allow_with_limits` with a note telling the

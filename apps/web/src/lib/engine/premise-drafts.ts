@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { allFreeOpenRouterModelConfig } from '@/lib/ai/roles';
 import { premiseDocumentSchema, premiseInputSchema, type PremiseDocument, type PremiseInput } from '@/lib/engine/premise-schema';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
@@ -185,6 +186,72 @@ export async function savePremiseNotes(
 
   if (error !== null) {
     throw new Error(`Failed to save notes: ${error.message}`);
+  }
+
+  if (data === null) {
+    throw new PremiseDraftNotFoundError(draftId);
+  }
+
+  return toPremiseDraft(data);
+}
+
+/**
+ * Switch a failed premise draft to the all-local preset before retrying.
+ * Explicit role overrides are cleared so the action really does remove every
+ * paid text-model route rather than only changing the base preset.
+ */
+export async function switchDraftToLocalModelPreset(
+  draftId: string,
+  ownerId: string,
+): Promise<PremiseDraft> {
+  const draft = await getPremiseDraft(draftId, ownerId);
+  const supabase = createServiceRoleClient();
+  const input = premiseInputSchema.parse({
+    ...draft.input,
+    useLocalModelPreset: true,
+    modelConfig: {},
+  });
+
+  const { data, error } = await supabase
+    .from('story_premise_drafts')
+    .update({ input: toJson(input) })
+    .eq('id', draftId)
+    .select(DRAFT_COLUMNS)
+    .maybeSingle();
+
+  if (error !== null) {
+    throw new Error(`Failed to switch premise draft to local models: ${error.message}`);
+  }
+
+  if (data === null) {
+    throw new PremiseDraftNotFoundError(draftId);
+  }
+
+  return toPremiseDraft(data);
+}
+
+/** Switch a failed premise draft to the hosted all-free text preset. */
+export async function switchDraftToFreeOpenRouterModelPreset(
+  draftId: string,
+  ownerId: string,
+): Promise<PremiseDraft> {
+  const draft = await getPremiseDraft(draftId, ownerId);
+  const supabase = createServiceRoleClient();
+  const input = premiseInputSchema.parse({
+    ...draft.input,
+    useLocalModelPreset: false,
+    modelConfig: allFreeOpenRouterModelConfig(),
+  });
+
+  const { data, error } = await supabase
+    .from('story_premise_drafts')
+    .update({ input: toJson(input) })
+    .eq('id', draftId)
+    .select(DRAFT_COLUMNS)
+    .maybeSingle();
+
+  if (error !== null) {
+    throw new Error(`Failed to switch premise draft to free OpenRouter models: ${error.message}`);
   }
 
   if (data === null) {

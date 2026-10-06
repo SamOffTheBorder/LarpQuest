@@ -4,8 +4,10 @@ import { useActionState, useEffect, useState } from 'react';
 
 import {
   draftArcPlanAction,
+  fireBeatAction,
   reviseArcPlanAction,
   setArcPlanAction,
+  voidBeatAction,
 } from '@/app/stories/[storyId]/world/actions';
 import {
   initialArcPlanDraftState,
@@ -13,12 +15,20 @@ import {
   type ArcPlanActionState,
   type ArcPlanDraftActionState,
 } from '@/app/stories/[storyId]/world/action-state';
-import type { ArcEntry, ArcPlan } from '@/lib/engine/world-authoring';
+import type { ArcEntry, ArcPlan, Beat } from '@/lib/engine/world-authoring';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+
+interface DraftBeat {
+  summary: string;
+  trigger: string;
+  status: Beat['status'];
+  locked: boolean;
+  revisionNote?: string;
+}
 
 interface DraftArc {
   name: string;
@@ -29,6 +39,8 @@ interface DraftArc {
   active: boolean;
   track: string;
   startsAfter: string;
+  visibility: 'shared' | 'gm_private';
+  beats: DraftBeat[];
 }
 
 function toDraft(arc: ArcEntry): DraftArc {
@@ -41,6 +53,14 @@ function toDraft(arc: ArcEntry): DraftArc {
     active: arc.active === true,
     track: arc.track ?? '',
     startsAfter: arc.startsAfter ?? '',
+    visibility: arc.visibility ?? 'shared',
+    beats: (arc.beats ?? []).map((beat) => ({
+      summary: beat.summary,
+      trigger: beat.trigger,
+      status: beat.status,
+      locked: beat.locked,
+      ...(beat.revisionNote !== undefined ? { revisionNote: beat.revisionNote } : {}),
+    })),
   };
 }
 
@@ -54,7 +74,13 @@ function emptyDraft(): DraftArc {
     active: false,
     track: '',
     startsAfter: '',
+    visibility: 'shared',
+    beats: [],
   };
+}
+
+function emptyBeat(): DraftBeat {
+  return { summary: '', trigger: '', status: 'pending', locked: false };
 }
 
 function serialize(rows: DraftArc[]): unknown {
@@ -62,6 +88,15 @@ function serialize(rows: DraftArc[]): unknown {
     const parsedAway = Number.parseInt(row.chaptersAway, 10);
     const track = row.track.trim();
     const startsAfter = row.startsAfter.trim();
+    const beats = row.beats
+      .filter((beat) => beat.summary.trim().length > 0 && beat.trigger.trim().length > 0)
+      .map((beat) => ({
+        summary: beat.summary.trim(),
+        trigger: beat.trigger.trim(),
+        status: beat.status,
+        locked: beat.locked,
+        ...(beat.revisionNote !== undefined ? { revisionNote: beat.revisionNote } : {}),
+      }));
     return {
       name: row.name.trim(),
       summary: row.summary.trim(),
@@ -74,9 +109,18 @@ function serialize(rows: DraftArc[]): unknown {
       ...(row.active ? { active: true } : {}),
       ...(track.length > 0 ? { track } : {}),
       ...(startsAfter.length > 0 ? { startsAfter } : {}),
+      visibility: row.visibility,
+      ...(beats.length > 0 ? { beats } : {}),
     };
   });
 }
+
+const BEAT_STATUS_LABEL: Record<Beat['status'], string> = {
+  pending: 'Waiting',
+  armed: 'Armed — may land next chapter',
+  fired: 'Fired',
+  void: 'Void',
+};
 
 /** Owner/GM editor for the story-trajectory arc plan. Pure client state; the
  * manual submit serializes the rows to JSON for `setArcPlanAction`. The AI panel
@@ -136,6 +180,27 @@ export function ArcPlanEditor({ storyId, plan }: { storyId: string; plan: ArcPla
   }
   function remove(index: number) {
     setRows((current) => (current.length <= 1 ? current : current.filter((_, i) => i !== index)));
+  }
+  function updateBeat(arcIndex: number, beatIndex: number, patch: Partial<DraftBeat>) {
+    setRows((current) =>
+      current.map((row, i) =>
+        i === arcIndex
+          ? { ...row, beats: row.beats.map((beat, j) => (j === beatIndex ? { ...beat, ...patch } : beat)) }
+          : row,
+      ),
+    );
+  }
+  function addBeat(arcIndex: number) {
+    setRows((current) =>
+      current.map((row, i) => (i === arcIndex ? { ...row, beats: [...row.beats, emptyBeat()] } : row)),
+    );
+  }
+  function removeBeat(arcIndex: number, beatIndex: number) {
+    setRows((current) =>
+      current.map((row, i) =>
+        i === arcIndex ? { ...row, beats: row.beats.filter((_, j) => j !== beatIndex) } : row,
+      ),
+    );
   }
   function discardAiDraft() {
     setRows(plan.length > 0 ? plan.map(toDraft) : [emptyDraft()]);
@@ -306,6 +371,96 @@ export function ArcPlanEditor({ storyId, plan }: { storyId: string; plan: ArcPla
                   />
                   <span>Active now</span>
                 </label>
+                <label className="flex items-center gap-2">
+                  <span>Visibility</span>
+                  <select
+                    value={row.visibility}
+                    onChange={(event) =>
+                      update(index, { visibility: event.target.value as DraftArc['visibility'] })
+                    }
+                    className="h-9 rounded-md border bg-transparent px-2"
+                  >
+                    <option value="shared">Shared</option>
+                    <option value="gm_private">GM-private</option>
+                  </select>
+                </label>
+              </div>
+
+              {row.visibility === 'gm_private' && (
+                <p className="text-xs text-muted-foreground">
+                  GM-private: still drives the narrator, hidden from players and every player-facing
+                  summary.
+                </p>
+              )}
+
+              {/* Scheduled beats */}
+              <div className="flex flex-col gap-2 rounded-md border border-dashed p-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Scheduled beats ({row.beats.length})
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => addBeat(index)}>
+                    Add beat
+                  </Button>
+                </div>
+                {row.beats.map((beat, beatIndex) => {
+                  const editable = beat.status === 'pending';
+                  return (
+                    <div key={beatIndex} className="flex flex-col gap-1 rounded border p-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge
+                          variant={
+                            beat.status === 'armed'
+                              ? 'default'
+                              : beat.status === 'fired'
+                                ? 'secondary'
+                                : beat.status === 'void'
+                                  ? 'destructive'
+                                  : 'outline'
+                          }
+                        >
+                          {BEAT_STATUS_LABEL[beat.status]}
+                          {beat.locked ? ' · locked' : ''}
+                        </Badge>
+                        {editable && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => removeBeat(index, beatIndex)}
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                      <Input
+                        value={beat.summary}
+                        onChange={(event) => updateBeat(index, beatIndex, { summary: event.target.value })}
+                        disabled={!editable}
+                        maxLength={2000}
+                        placeholder="What the beat is — e.g. “Sammy's Mangekyō awakens”"
+                      />
+                      <Textarea
+                        value={beat.trigger}
+                        onChange={(event) => updateBeat(index, beatIndex, { trigger: event.target.value })}
+                        disabled={!editable}
+                        rows={2}
+                        maxLength={1000}
+                        placeholder="The narrative condition that fires it — e.g. “a cell NPC dies in a fight the PC could not reach”"
+                      />
+                      {beat.revisionNote !== undefined && beat.revisionNote.length > 0 && (
+                        <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                          {beat.revisionNote}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {row.beats.length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    No scheduled beats. Add one to have the post-chapter check watch for its trigger.
+                  </p>
+                )}
               </div>
             </div>
           ))}
@@ -397,6 +552,128 @@ export function ArcPlanView({ plan }: { plan: ArcPlan }) {
             {activeCount} arcs are running in parallel — the narrator weighs all of them each turn.
           </p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface ArmedBeatRef {
+  arcName: string;
+  beatIndex: number;
+  summary: string;
+  trigger: string;
+  revisionNote?: string;
+}
+
+/** Every `armed` beat across the plan, flattened. */
+function armedBeatsOf(plan: ArcPlan): ArmedBeatRef[] {
+  const out: ArmedBeatRef[] = [];
+  for (const arc of plan) {
+    (arc.beats ?? []).forEach((beat, beatIndex) => {
+      if (beat.status === 'armed') {
+        out.push({
+          arcName: arc.name,
+          beatIndex,
+          summary: beat.summary,
+          trigger: beat.trigger,
+          ...(beat.revisionNote !== undefined ? { revisionNote: beat.revisionNote } : {}),
+        });
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * Owner/GM panel: beats the post-publish check has armed, awaiting a decision.
+ * Confirm one as fired (optionally locking it so a later AI revision keeps it
+ * verbatim), or void it if the plan has moved on.
+ */
+export function ArmedBeatsPanel({ storyId, plan }: { storyId: string; plan: ArcPlan }) {
+  const armed = armedBeatsOf(plan);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (armed.length === 0) {
+    return null;
+  }
+
+  async function run(
+    key: string,
+    fn: () => Promise<ArcPlanActionState>,
+  ) {
+    setBusy(key);
+    setError(null);
+    const result = await fn();
+    setBusy(null);
+    if (result.status === 'error') {
+      setError(result.message ?? 'Something went wrong.');
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Beats armed by the last chapter</CardTitle>
+        <CardDescription>
+          The post-chapter check judged these triggers met. Confirm the ones that genuinely landed —
+          the narrator is already treating them as imminent — or void the ones that did not.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {armed.map((beat) => {
+          const key = `${beat.arcName}#${beat.beatIndex}`;
+          return (
+            <div key={key} className="flex flex-col gap-2 rounded-md border p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="default">armed</Badge>
+                <span className="text-sm font-medium">{beat.summary}</span>
+                <span className="text-xs text-muted-foreground">in “{beat.arcName}”</span>
+              </div>
+              <p className="text-xs text-muted-foreground">Trigger: {beat.trigger}</p>
+              {beat.revisionNote !== undefined && beat.revisionNote.length > 0 && (
+                <p className="whitespace-pre-wrap text-xs text-muted-foreground">{beat.revisionNote}</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run(key, () => fireBeatAction(storyId, beat.arcName, beat.beatIndex, true))
+                  }
+                >
+                  {busy === key ? 'Saving…' : 'Confirm fired (lock)'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run(key, () => fireBeatAction(storyId, beat.arcName, beat.beatIndex, false))
+                  }
+                >
+                  Confirm fired
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run(key, () =>
+                      voidBeatAction(storyId, beat.arcName, beat.beatIndex, 'Did not actually land.'),
+                    )
+                  }
+                >
+                  Void
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+        {error !== null && <p className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>
   );

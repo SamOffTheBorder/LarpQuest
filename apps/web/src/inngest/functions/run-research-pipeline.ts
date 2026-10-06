@@ -95,6 +95,7 @@ async function executeStage(
     schema: request.schema,
     usage: spend.usage,
     budget: spend.budget,
+    modelPreset: input.modelPreset,
   });
 
   await markJob(

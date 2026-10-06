@@ -18,6 +18,9 @@ const REMOTE_MODEL = 'anthropic/claude-sonnet-4.5';
 const allLocalConfig = {
   researcher: LOCAL_MODEL,
   arc_planner: LOCAL_MODEL,
+  beat_checker: LOCAL_MODEL,
+  character_designer: LOCAL_MODEL,
+  world_builder: LOCAL_MODEL,
   narrator: LOCAL_MODEL,
   validator: LOCAL_MODEL,
   extractor: LOCAL_MODEL,

@@ -14,7 +14,10 @@ import { z } from 'zod';
 export const MODEL_ROLES = [
   'researcher',
   'arc_planner',
+  'beat_checker',
   'premise',
+  'character_designer',
+  'world_builder',
   'narrator',
   'validator',
   'extractor',
@@ -39,6 +42,9 @@ export const modelRoleSchema = z.enum(MODEL_ROLES);
 export const CONFIGURABLE_TEXT_ROLES = [
   'researcher',
   'arc_planner',
+  'beat_checker',
+  'character_designer',
+  'world_builder',
   'narrator',
   'validator',
   'extractor',
@@ -78,6 +84,12 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
   // compact JSON plan — it does not need the `researcher` tier. A cheap,
   // reliable-at-JSON hosted model (the same one validator/extractor use).
   arc_planner: 'anthropic/claude-haiku-4.5',
+  // Runs once after each chapter publishes, off the critical path, to decide
+  // whether any scheduled beat's narrative trigger now holds. A classify-only
+  // job on a compact structured schema — the same cheap hosted tier as
+  // arc_planner/validator by default. The fully-local preset routes it to
+  // Dolphin3 so background checks do not silently spend hosted credits.
+  beat_checker: 'anthropic/claude-haiku-4.5',
   // Premise drafting is creative world-building, so it defaults to the same
   // tier as narration. It is a separate role rather than a reuse of
   // `narrator` because the two have genuinely different shapes — structured
@@ -85,6 +97,12 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
   // premises may well want a cheaper model there while keeping an expensive
   // narrator.
   premise: 'anthropic/claude-sonnet-4.5',
+  character_designer: 'anthropic/claude-sonnet-4.5',
+  // Turns a GM's plain-language request ("characters should have a
+  // backstory") into a structured entity-schema edit. Structured output over
+  // a small, closed vocabulary of field primitives, run rarely and only when
+  // the GM asks — the same tier as the other authoring roles.
+  world_builder: 'anthropic/claude-sonnet-4.5',
   narrator: 'anthropic/claude-sonnet-4.5',
   validator: 'anthropic/claude-haiku-4.5',
   extractor: 'anthropic/claude-haiku-4.5',
@@ -146,7 +164,13 @@ export function fastDefaultModelConfig(): ModelConfig {
     // large one-shot JSON call, too heavy for the 8B local strict model
     // (it was hitting the provider request timeout).
     arc_planner: 'anthropic/claude-haiku-4.5',
+    // Hosted for the same reason as arc_planner: a one-shot structured
+    // classification the 8B local strict model is unreliable at, run rarely
+    // (once per publish) and off the critical path.
+    beat_checker: 'anthropic/claude-haiku-4.5',
     premise: FAST_HOSTED_MODEL,
+    character_designer: FAST_HOSTED_MODEL,
+    world_builder: FAST_HOSTED_MODEL,
     narrator: FAST_HOSTED_MODEL,
     validator: FAST_LOCAL_STRICT_MODEL,
     extractor: FAST_LOCAL_MODEL,
@@ -181,18 +205,33 @@ export function fastDefaultModelConfig(): ModelConfig {
 const LOCAL_TEXT_MODEL = 'ollama/huihui_ai/qwen3-abliterated:14b-q4_K_M';
 const LOCAL_STRICT_SCHEMA_MODEL = 'ollama/huihui_ai/dolphin3-abliterated:8b-llama3.1-q4_K_M';
 
-export const LOCAL_MODEL_PRESET: Partial<Record<ConfigurableTextRole, string>> = {
+/**
+ * The all-local profile also includes `premise`. It is intentionally absent
+ * from `CONFIGURABLE_TEXT_ROLES` because a premise is generated before a
+ * story exists and consequently has no story-settings picker, but it must be
+ * local when this preset is used to create or retry a premise draft.
+ */
+export const LOCAL_MODEL_PRESET: Partial<Record<ModelRole, string>> = {
   ...(Object.fromEntries(
     CONFIGURABLE_TEXT_ROLES.map((role) => [role, LOCAL_TEXT_MODEL]),
   ) as Record<ConfigurableTextRole, string>),
+  // Premise generation returns a large nested JSON document, so use the same
+  // schema-reliable local model as validation instead of the prose model.
+  // Qwen3 was observed returning only `{}` for this role in the live app.
+  premise: LOCAL_STRICT_SCHEMA_MODEL,
+  character_designer: LOCAL_STRICT_SCHEMA_MODEL,
+  // Emits a closed-vocabulary operation list; the strict-schema local model
+  // is the reliable choice, same as the other authoring roles.
+  world_builder: LOCAL_STRICT_SCHEMA_MODEL,
   validator: LOCAL_STRICT_SCHEMA_MODEL,
   gatekeeper: LOCAL_STRICT_SCHEMA_MODEL,
   researcher: LOCAL_STRICT_SCHEMA_MODEL,
-  // The one configurable text role the fully-local preset leaves hosted: a
-  // full arc-plan generation is a single large one-shot JSON call (the one
-  // that was timing out under the provider request limit), not the short per-turn strict-schema calls
-  // dolphin3 handles. A GM can still override this to an Ollama model.
-  arc_planner: 'anthropic/claude-haiku-4.5',
+  // These are structured-output roles too. Dolphin3 is already installed and
+  // is the reliable local JSON model used by the validator/gatekeeper path.
+  // Keeping them local is important: the local preset must not silently spend
+  // credits on rare background or authoring calls.
+  arc_planner: LOCAL_STRICT_SCHEMA_MODEL,
+  beat_checker: LOCAL_STRICT_SCHEMA_MODEL,
 };
 
 /**
@@ -203,6 +242,20 @@ export const LOCAL_MODEL_PRESET: Partial<Record<ConfigurableTextRole, string>> =
  */
 export function localModelConfig(): ModelConfig {
   return { ...LOCAL_MODEL_PRESET };
+}
+
+/**
+ * Hosted-only preset for people who want every text request to use
+ * OpenRouter's zero-priced router. Individual free catalog slugs can rotate;
+ * the router selects an available free model for each request.
+ *
+ * Media and embeddings are deliberately excluded because they do not use the
+ * text chat contract.
+ */
+export function allFreeOpenRouterModelConfig(): ModelConfig {
+  return Object.fromEntries(
+    ['premise', ...CONFIGURABLE_TEXT_ROLES].map((role) => [role, RECOMMENDED_FREE_MODEL]),
+  ) as ModelConfig;
 }
 
 export interface ResolvedModel {
@@ -269,8 +322,14 @@ const LOCAL_ROLE_IDENTITIES: Record<ModelRole, string> = {
     'You are StoryForge\'s universe scholar and World Advisor. Ground every answer in the supplied canon and story state; distinguish established facts from uncertainty.',
   arc_planner:
     'You are StoryForge\'s campaign arc planner. Sketch where the story is heading as structured arcs; return only the requested JSON, never prose or chapter text, and never invent established canon.',
+  beat_checker:
+    'You are StoryForge\'s scheduled-beat watcher. Given a just-published chapter and a list of pending story beats with their narrative trigger conditions, judge which triggers the chapter actually satisfies. Return only the requested JSON; do not invent beats and do not write story text.',
   premise:
     'You are StoryForge\'s premise architect. Build coherent story foundations from the supplied universe context; do not invent facts that the context rules out.',
+  character_designer:
+    'You are StoryForge\'s LARP character designer. Build playable, visually consistent character sheets that respect the supplied canon, progression rules, and costs; return only the requested structured result.',
+  world_builder:
+    'You are StoryForge\'s world schema editor. Turn the GM\'s plain-language request into edits to a world\'s character and entity sheets, choosing only from the fixed list of field kinds you are given. Return only the requested JSON; never invent a field kind and never rewrite story content.',
   narrator:
     'You are StoryForge\'s storyteller. Write the next chapter as a person of the supplied universe, treating its canon, rules, and tracked state as authoritative.',
   validator:

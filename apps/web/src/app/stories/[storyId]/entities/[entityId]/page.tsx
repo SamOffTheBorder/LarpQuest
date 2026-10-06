@@ -3,12 +3,21 @@ import { notFound } from 'next/navigation';
 
 import { requireUser } from '@/lib/auth';
 import { EntityNotFoundError, getEntity } from '@/lib/engine/entities';
+import { listEntityImages } from '@/lib/engine/entity-images';
+import { holdsRole } from '@/lib/engine/membership';
 import { getStory } from '@/lib/engine/stories';
 import { getUniverseVersion } from '@/lib/engine/universes';
+import { listFreeModels } from '@/lib/ai/openrouter-models';
+import { listLocalModels } from '@/lib/ai/ollama-models';
+import { resolveModel } from '@/lib/ai/roles';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EditFieldForm } from '@/app/stories/[storyId]/entities/[entityId]/edit-field-form';
 import { EntityStateView } from '@/app/stories/[storyId]/entities/[entityId]/entity-state-view';
+import { ReferenceImages } from '@/app/stories/[storyId]/entities/[entityId]/reference-images';
+import { CharacterAiAssistant } from '@/app/stories/[storyId]/entities/[entityId]/character-ai-assistant';
+import { EntityNameForm } from '@/app/stories/[storyId]/entities/[entityId]/entity-name-form';
+import { CharacterStoryPreset } from '@/app/stories/[storyId]/entities/[entityId]/character-story-preset';
 import { EditSchemaEntityForm } from '@/app/stories/[storyId]/entities/entity-fields/edit-schema-entity-form';
 
 export default async function EntityPage({
@@ -34,10 +43,15 @@ export default async function EntityPage({
   }
 
   const story = await getStory(storyId, user.id);
-  const universeVersion =
+  const [universeVersion, canRoll, images, freeModels, localModels] = await Promise.all([
     story.universeId !== null && story.universeVersion !== null
-      ? await getUniverseVersion(story.universeId, story.universeVersion)
-      : null;
+      ? getUniverseVersion(story.universeId, story.universeVersion)
+      : Promise.resolve(null),
+    holdsRole(storyId, user.id, ['owner', 'gm']),
+    listEntityImages(entityId, storyId, user.id),
+    listFreeModels(),
+    listLocalModels(),
+  ]);
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-8">
@@ -49,7 +63,8 @@ export default async function EntityPage({
         <Link href={`/stories/${storyId}/entities`} className={buttonVariants({ variant: 'outline' })}>
           Back to entities
         </Link>
-      </div>
+        </div>
+        <EntityNameForm storyId={storyId} entityId={entityId} name={entity.name} />
 
       <Card>
         <CardHeader>
@@ -60,6 +75,25 @@ export default async function EntityPage({
             data={entity.data}
             entityType={entity.type}
             entitySchema={universeVersion !== null ? universeVersion.entitySchema : null}
+          />
+        </CardContent>
+      </Card>
+
+      {entity.type.trim().toLowerCase() === 'character' && (
+        <Card><CardHeader><CardTitle className="text-base">Build this character</CardTitle></CardHeader><CardContent className="flex flex-col gap-4"><CharacterStoryPreset entitySchema={universeVersion?.entitySchema ?? null} entityType={entity.type} /><CharacterAiAssistant storyId={storyId} entityId={entityId} freeModels={freeModels} localModels={localModels} effectiveModel={resolveModel('character_designer', story.modelConfig).model} savedDraft={entity.data.character_draft} /></CardContent></Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Reference images</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ReferenceImages
+            storyId={storyId}
+            entityId={entityId}
+            images={images}
+            currentUserId={user.id}
+            canModerate={canRoll}
           />
         </CardContent>
       </Card>
@@ -76,6 +110,7 @@ export default async function EntityPage({
               entitySchema={universeVersion.entitySchema}
               entityType={entity.type}
               data={entity.data}
+              canRoll={canRoll}
             />
           </CardContent>
         </Card>

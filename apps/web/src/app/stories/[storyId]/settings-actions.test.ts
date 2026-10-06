@@ -55,6 +55,7 @@ vi.mock('@/lib/engine/mode-switching', () => ({
 
 const {
   applyRecommendedModelFallbackAction,
+  applyAllFreeOpenRouterProfileAction,
   updateModelOverridesAction,
   updateChapterFormatAction,
   resetModelDefaultsAction,
@@ -180,6 +181,24 @@ describe('applyRecommendedModelFallbackAction', () => {
 
     state.role = 'player';
     expect((await applyRecommendedModelFallbackAction('story-1', 'narrator')).status).toBe('error');
+    expect(state.saved).toBeNull();
+  });
+});
+
+describe('applyAllFreeOpenRouterProfileAction', () => {
+  it('sets every configurable text role to the free OpenRouter router', async () => {
+    const result = await applyAllFreeOpenRouterProfileAction('story-1', { status: 'idle' }, form({}));
+
+    expect(result.status).toBe('success');
+    expect(state.saved?.narrator).toBe('openrouter/free');
+    expect(state.saved?.validator).toBe('openrouter/free');
+    expect(state.saved?.arc_planner).toBe('openrouter/free');
+  });
+
+  it('rejects a non-owner/GM', async () => {
+    state.role = 'player';
+
+    expect((await applyAllFreeOpenRouterProfileAction('story-1', { status: 'idle' }, form({}))).status).toBe('error');
     expect(state.saved).toBeNull();
   });
 });

@@ -5,13 +5,16 @@ import { useRouter } from 'next/navigation';
 
 import {
   updateModelOverridesAction,
+  applyAllFreeOpenRouterProfileAction,
   applyPerformanceProfileAction,
+  applyLocalModelProfileAction,
   resetModelDefaultsAction,
   type SettingsActionState,
 } from '@/app/stories/[storyId]/settings-actions';
 import { RoleModelPicker } from '@/app/stories/[storyId]/role-model-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FreeModelRoleGuide } from '@/components/free-model-role-guide';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
 import type { ModelConfig } from '@/lib/ai/roles';
@@ -22,6 +25,9 @@ const initialState: SettingsActionState = { status: 'idle' };
 const ROLE_LABELS: Record<(typeof CONFIGURABLE_TEXT_ROLES)[number], string> = {
   researcher: 'Researcher',
   arc_planner: 'Arc planner',
+  beat_checker: 'Beat checker',
+  character_designer: 'Character designer',
+  world_builder: 'World builder',
   narrator: 'Narrator',
   validator: 'Validator',
   extractor: 'Extractor',
@@ -53,12 +59,26 @@ export function ModelSettings({
   const [state, action, pending] = useActionState(boundAction, initialState);
   const boundProfileAction = applyPerformanceProfileAction.bind(null, storyId);
   const [profileState, profileAction, profilePending] = useActionState(boundProfileAction, initialState);
+  const boundAllFreeProfileAction = applyAllFreeOpenRouterProfileAction.bind(null, storyId);
+  const [allFreeProfileState, allFreeProfileAction, allFreeProfilePending] = useActionState(
+    boundAllFreeProfileAction,
+    initialState,
+  );
+  const boundLocalProfileAction = applyLocalModelProfileAction.bind(null, storyId);
+  const [localProfileState, localProfileAction, localProfilePending] = useActionState(
+    boundLocalProfileAction,
+    initialState,
+  );
   const boundResetAction = resetModelDefaultsAction.bind(null, storyId);
   const [resetState, resetAction, resetPending] = useActionState(boundResetAction, initialState);
 
   useEffect(() => {
     if (profileState.status === 'success') router.refresh();
   }, [profileState.status, router]);
+
+  useEffect(() => {
+    if (allFreeProfileState.status === 'success') router.refresh();
+  }, [allFreeProfileState.status, router]);
 
   useEffect(() => {
     if (resetState.status === 'success') router.refresh();
@@ -102,6 +122,26 @@ export function ModelSettings({
               </span>
             )}
           </form>
+          <form action={allFreeProfileAction} className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="outline" disabled={allFreeProfilePending}>
+              {allFreeProfilePending ? 'Applying...' : 'Use all free OpenRouter models'}
+            </Button>
+            {allFreeProfileState.message && (
+              <span className={allFreeProfileState.status === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+                {allFreeProfileState.message}
+              </span>
+            )}
+          </form>
+          <form action={localProfileAction} className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="outline" disabled={localProfilePending}>
+              {localProfilePending ? 'Applying…' : 'Use all-local / no OpenRouter'}
+            </Button>
+            {localProfileState.message && (
+              <span className={localProfileState.status === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+                {localProfileState.message}
+              </span>
+            )}
+          </form>
           <form action={resetAction} className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="ghost" disabled={resetPending}>
               {resetPending ? 'Resetting…' : 'Reset to StoryForge defaults'}
@@ -134,6 +174,7 @@ export function ModelSettings({
             OpenRouter key from account settings — local models need no key. A local model only
             answers while your machine and Ollama are running.
           </p>
+          <FreeModelRoleGuide freeModels={freeModels} />
           {state.status === 'error' && (
             <p className="text-sm text-destructive">{state.message}</p>
           )}

@@ -10,7 +10,7 @@ import { entitySchemaSchema, type EntitySchema } from '@/lib/engine/schema';
 import { resolveProgressionModel } from '@/lib/engine/progression-models';
 import { contextPolicySchema, DEFAULT_CONTEXT_POLICY, type ContextPolicy } from '@/lib/memory/schemas';
 import { resolvePlatformApiKey } from '@/lib/ai/api-key';
-import { createServiceRoleClient } from '@/lib/supabase/server';
+import { createClient, createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
 /**
@@ -282,6 +282,43 @@ export async function publishUniverseVersion(
   }
 
   return toUniverseVersion(data as unknown as UniverseVersionRow);
+}
+
+export interface PinnableUniverse {
+  id: string;
+  name: string;
+}
+
+/**
+ * Universes the given user may pin a new story to: the ones they own plus any
+ * public one, restricted to those that have at least one published version
+ * (an unpublished universe cannot be pinned). Read through the RLS client so
+ * the "owned or public" scoping is enforced by the database, not re-derived
+ * here. Returns just `{ id, name }` — this feeds a picker, nothing else.
+ */
+export async function listPinnableUniverses(): Promise<PinnableUniverse[]> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from('universes')
+    .select('id, name, universe_versions!inner(version)')
+    .order('name', { ascending: true });
+
+  if (error !== null) {
+    throw new Error(`Failed to list pinnable universes: ${error.message}`);
+  }
+
+  // The inner join to universe_versions drops universes with no version.
+  // Collapse the joined rows to one entry per universe.
+  const seen = new Set<string>();
+  const out: PinnableUniverse[] = [];
+  for (const row of data as { id: string; name: string }[]) {
+    if (!seen.has(row.id)) {
+      seen.add(row.id);
+      out.push({ id: row.id, name: row.name });
+    }
+  }
+  return out;
 }
 
 export async function getUniverse(universeId: string): Promise<Universe> {

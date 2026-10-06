@@ -8,8 +8,14 @@ import {
   RetryGenerateButton,
 } from '@/app/stories/new/[draftId]/review-controls';
 import { requireUser } from '@/lib/auth';
+import { checkCastAgainstSchema } from '@/lib/engine/premise';
 import { getPremiseDraft, PremiseDraftNotFoundError } from '@/lib/engine/premise-drafts';
-import { isPinned, PREMISE_SECTION_KEYS, type PremiseSectionKey } from '@/lib/engine/premise-schema';
+import {
+  effectiveContent,
+  isPinned,
+  PREMISE_SECTION_KEYS,
+  type PremiseSectionKey,
+} from '@/lib/engine/premise-schema';
 
 /**
  * Story creation, step two: review the premise.
@@ -71,6 +77,14 @@ export default async function PremiseReviewPage({
   const premise = draft.premise;
   const everythingKept = PREMISE_SECTION_KEYS.every((key) => isPinned(premise[key].status));
 
+  // Informational only — never blocks Keep/Cut/Edit/Approve. See
+  // `checkCastAgainstSchema`'s doc comment for what this does and does not
+  // check; `createEntity`'s validation at approval time is the real gate.
+  const castWarnings =
+    premise.cast.status === 'rejected'
+      ? {}
+      : await checkCastAgainstSchema(draft.input.universeId, effectiveContent(premise, 'cast'));
+
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-4 sm:p-6">
       <div>
@@ -90,6 +104,7 @@ export default async function PremiseReviewPage({
             label={SECTION_LABELS[key].label}
             description={SECTION_LABELS[key].description}
             document={premise}
+            {...(key === 'cast' ? { castWarnings } : {})}
           />
         ))}
       </div>

@@ -22,12 +22,15 @@ import {
   extractTurningPoint,
   isTurningPointEligible,
   readActiveMode,
+  readCombatPause,
   readPacing,
+  readResourceRegen,
   readTalkativeness,
   resolveTurnMode,
 } from '@/lib/engine/turn-modes';
 import { readChapterFormat, type ChapterFormat } from '@/lib/engine/chapter-formats';
 import { liveArcs, readArcPlan } from '@/lib/engine/world-authoring';
+import { runBeatCheck } from '@/lib/engine/beat-check';
 import { entitySchemaSchema, type EntitySchema } from '@/lib/engine/schema';
 import { acceptsSubmissions, assertTransition, type TurnStatus } from '@/lib/engine/turn-state';
 import {
@@ -779,6 +782,8 @@ export async function generateTurn(
             conflictPolicy: context.conflictPolicy,
             pacing: context.pacing,
             talkativeness: context.talkativeness,
+            combatPause: context.combatPause,
+            resourceRegen: context.resourceRegen,
             chapterFormat: context.chapterFormat,
             participants: context.participants,
             resourceLabel: context.resourceLabel,
@@ -881,6 +886,20 @@ export async function generateTurn(
               message: continuationCause instanceof Error ? continuationCause.message : String(continuationCause),
             });
           }
+        }
+
+        // Scheduled-beat check: same post-publish, never-blocking discipline.
+        // The chapter is committed; whether a beat's trigger now holds is an
+        // observation, not a gate. `runBeatCheck` no-ops when the story has no
+        // pending beats, so this is free for stories that use none.
+        try {
+          await runBeatCheck(turn.storyId, chapter.id);
+        } catch (beatCheckCause) {
+          console.error('beat check failed', {
+            chapterId: chapter.id,
+            storyId: turn.storyId,
+            message: beatCheckCause instanceof Error ? beatCheckCause.message : String(beatCheckCause),
+          });
         }
 
         return {
@@ -1098,6 +1117,8 @@ interface TurnContext {
   conflictPolicy: string;
   pacing: string;
   talkativeness: number;
+  combatPause: string;
+  resourceRegen: string;
   chapterFormat: ChapterFormat;
   participants: { name: string }[];
   resourceLabel: string | null;
@@ -1307,6 +1328,10 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
   const toneDirectives = readToneDirectives(story.turn_config);
   const modelConfig = (story.model_config ?? null) as ModelConfig | null;
 
+  // Narration context: every live arc regardless of visibility, plus any beat
+  // the post-publish beat check has ARMED (its trigger judged to hold). A
+  // gm_private arc still drives the narrator; only player-facing surfaces
+  // strip it. Armed beats are never pre-announced — the renderer says so.
   const arcDirections = liveArcs(readArcPlan(story.turn_config)).map((arc) => ({
     name: arc.name,
     summary: arc.summary,
@@ -1314,6 +1339,9 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     kind: arc.kind,
     chaptersAway: arc.chaptersAway,
     track: arc.track ?? 'main',
+    armedBeats: (arc.beats ?? [])
+      .filter((beat) => beat.status === 'armed')
+      .map((beat) => ({ summary: beat.summary, trigger: beat.trigger })),
   }));
 
   const { contextPolicy, canonBibleText, entitySchema, progressionModel, validationRules } = await resolveUniverseContext(
@@ -1366,6 +1394,8 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     conflictPolicy: story.conflict_policy,
     pacing: readPacing(story.turn_config),
     talkativeness: readTalkativeness(story.turn_config),
+    combatPause: readCombatPause(story.turn_config),
+    resourceRegen: readResourceRegen(story.turn_config),
     chapterFormat: readChapterFormat(story.turn_config),
     participants,
     resourceLabel: resolveResourceLabel(entitySchema),

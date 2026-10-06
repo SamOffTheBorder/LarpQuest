@@ -18,9 +18,11 @@ export function entityCreationOptions(entitySchema: EntitySchema | null): { valu
 export function EntityCreationPicker({
   storyId,
   entitySchema,
+  canRoll = false,
 }: {
   storyId: string;
   entitySchema: EntitySchema | null;
+  canRoll?: boolean;
 }) {
   const [selectedType, setSelectedType] = useState<string>('');
   const types = entityCreationOptions(entitySchema);
@@ -51,6 +53,7 @@ export function EntityCreationPicker({
           storyId={storyId}
           entitySchema={entitySchema}
           entityType={selectedType}
+          canRoll={canRoll}
         />
       )}
     </section>

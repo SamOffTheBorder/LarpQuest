@@ -81,6 +81,7 @@ export const rerunResearchStage = inngest.createFunction(
         schema: request.schema,
         usage,
         budget,
+        modelPreset: input.modelPreset,
       });
 
       if (outcome.status === 'failed') {

@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import {
   acceptSection,
+  addCastMember,
   approvePremise,
   editSection,
   generatePremise,
@@ -13,9 +14,16 @@ import {
   regeneratePremise,
   rejectSection,
   setCastMemberKept,
+  updateCastMember,
+  updateHook,
 } from '@/lib/engine/premise';
-import { savePremiseNotes } from '@/lib/engine/premise-drafts';
+import {
+  savePremiseNotes,
+  switchDraftToFreeOpenRouterModelPreset,
+  switchDraftToLocalModelPreset,
+} from '@/lib/engine/premise-drafts';
 import type { PremiseSectionKey } from '@/lib/engine/premise-schema';
+import { premiseCastMemberSchema, type PremiseCastMember } from '@/lib/engine/premise-schema';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 
 export type PremiseActionState = {
@@ -68,6 +76,32 @@ export async function setCastMemberKeptAction(
 ): Promise<void> {
   const user = await requireUser();
   await setCastMemberKept(draftId, user.id, index, kept);
+  revalidatePath(reviewPath(draftId));
+}
+
+export async function saveCastMemberAction(
+  draftId: string,
+  index: number,
+  member: PremiseCastMember,
+): Promise<void> {
+  const user = await requireUser();
+  await updateCastMember(draftId, user.id, index, premiseCastMemberSchema.parse(member));
+  revalidatePath(reviewPath(draftId));
+}
+
+export async function addCastMemberAction(draftId: string, member: PremiseCastMember): Promise<void> {
+  const user = await requireUser();
+  await addCastMember(draftId, user.id, premiseCastMemberSchema.parse(member));
+  revalidatePath(reviewPath(draftId));
+}
+
+export async function updateHookAction(
+  draftId: string,
+  index: number,
+  patch: { description: string; gate: string },
+): Promise<void> {
+  const user = await requireUser();
+  await updateHook(draftId, user.id, index, patch);
   revalidatePath(reviewPath(draftId));
 }
 
@@ -135,6 +169,60 @@ export async function retryGenerateAction(
   }
 
   try {
+    await generatePremise(draftId, user.id);
+  } catch (error) {
+    return { status: 'error', message: errorMessage(error) };
+  }
+
+  revalidatePath(reviewPath(draftId));
+  return { status: 'idle' };
+}
+
+/** Switch the saved draft to the all-local preset, then retry generation. */
+export async function retryGenerateLocalAction(
+  draftId: string,
+  _prevState: PremiseActionState,
+): Promise<PremiseActionState> {
+  const user = await requireUser();
+
+  try {
+    await assertWithinRateLimit('premise_generate', user.id);
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      return { status: 'error', message: error.message };
+    }
+    throw error;
+  }
+
+  try {
+    await switchDraftToLocalModelPreset(draftId, user.id);
+    await generatePremise(draftId, user.id);
+  } catch (error) {
+    return { status: 'error', message: errorMessage(error) };
+  }
+
+  revalidatePath(reviewPath(draftId));
+  return { status: 'idle' };
+}
+
+/** Switch the saved draft to the hosted all-free preset, then retry generation. */
+export async function retryGenerateFreeOpenRouterAction(
+  draftId: string,
+  _prevState: PremiseActionState,
+): Promise<PremiseActionState> {
+  const user = await requireUser();
+
+  try {
+    await assertWithinRateLimit('premise_generate', user.id);
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      return { status: 'error', message: error.message };
+    }
+    throw error;
+  }
+
+  try {
+    await switchDraftToFreeOpenRouterModelPreset(draftId, user.id);
     await generatePremise(draftId, user.id);
   } catch (error) {
     return { status: 'error', message: errorMessage(error) };

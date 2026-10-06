@@ -287,3 +287,46 @@ export async function updateEntityField(
 
   return toEntity(data as unknown as EntityRow);
 }
+
+/** Rename an entity while preserving the append-only history ledger. */
+export async function updateEntityName(
+  entityId: string,
+  userId: string,
+  name: string,
+): Promise<Entity> {
+  const current = await getEntity(entityId, userId);
+  const parsedName = entityInputSchema.shape.name.parse(name);
+  const supabase = createServiceRoleClient();
+  // Use the existing table/history APIs here so renaming works immediately
+  // on databases that have not refreshed PostgREST's schema cache for the
+  // optional rename RPC migration yet.
+  const { data, error } = await supabase
+    .from('entities')
+    .update({ name: parsedName })
+    .eq('id', entityId)
+    .select('id, story_id, type, name, status, data, controlled_by, updated_at')
+    .maybeSingle();
+
+  if (error !== null || data === null) {
+    throw new Error(`Failed to rename entity: ${error?.message ?? 'entity not found'}`);
+  }
+
+  const { error: historyError } = await supabase.from('entity_history').insert({
+    entity_id: entityId,
+    story_id: current.storyId,
+    diff: toJson({
+      entity_id: entityId,
+      field: 'name',
+      from: current.name,
+      to: parsedName,
+      evidence: 'Manual name edit',
+    }),
+    applied_by: userId,
+  });
+
+  if (historyError !== null) {
+    throw new Error(`Character renamed, but history could not be recorded: ${historyError.message}`);
+  }
+
+  return toEntity(data as unknown as EntityRow);
+}

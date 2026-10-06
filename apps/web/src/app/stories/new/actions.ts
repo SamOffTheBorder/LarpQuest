@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { createStoryInputSchema, createStory } from '@/lib/engine/stories';
 import { generatePremise } from '@/lib/engine/premise';
 import { createPremiseDraft } from '@/lib/engine/premise-drafts';
-import { premiseInputSchema } from '@/lib/engine/premise-schema';
+import { premiseInputSchema, readCreationModelConfig } from '@/lib/engine/premise-schema';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 
 export type CreateStoryState = {
@@ -37,12 +37,16 @@ export async function createStoryAction(
 
   const universeId = formData.get('universeId');
 
+  const overrides = readCreationModelConfig((name) => formData.get(name));
+
   const parsed = createStoryInputSchema.safeParse({
     title: formData.get('title'),
     contentRating: formData.get('contentRating'),
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
     chapterFormat: formData.get('chapterFormat') ?? undefined,
     useLocalModelPreset: formData.get('useLocalModelPreset') === 'on',
+    // `createStory` merges these over the base preset; an empty map is a no-op.
+    ...(Object.keys(overrides).length > 0 ? { modelConfig: overrides } : {}),
   });
 
   if (!parsed.success) {
@@ -93,6 +97,8 @@ export async function generatePremiseAction(
     contentRating: formData.get('contentRating'),
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
     chapterFormat: formData.get('chapterFormat') ?? undefined,
+    useLocalModelPreset: formData.get('useLocalModelPreset') === 'on',
+    modelConfig: readCreationModelConfig((name) => formData.get(name)),
   });
 
   if (!parsed.success) {

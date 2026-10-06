@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CONFIGURABLE_TEXT_ROLES, modelConfigSchema, type ModelRole } from '@/lib/ai/roles';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 
@@ -70,6 +71,25 @@ export const premiseInputSchema = z
     contentRating: z.enum(CONTENT_RATINGS),
     universeId: z.string().uuid().nullable().default(null),
     chapterFormat: z.enum(CHAPTER_FORMATS).default('standard'),
+    /**
+     * The base model preset the GM chose at intent time. `false` = the fast
+     * hosted hybrid, `true` = the all-local Ollama preset. This is the *base*
+     * every role starts from; `modelConfig` below overrides individual roles
+     * on top of it. Kept as its own field (not folded into `modelConfig`) so
+     * a GM can pick "all local" once rather than per role, and so existing
+     * drafts written before `modelConfig` existed still parse. Mirrors
+     * `createStoryInputSchema`.
+     */
+    useLocalModelPreset: z.boolean().default(false),
+    /**
+     * Per-role model overrides the GM set on the creation screen, in the same
+     * shape a story's `model_config` uses. Merged over the base preset:
+     * an absent role means "use the base preset's model for that role". Every
+     * model call still declares its role and resolves through the role table
+     * (constraint #6) — this map only supplies the model strings that config
+     * resolves against. Empty by default (pure base preset).
+     */
+    modelConfig: modelConfigSchema.default({}),
   })
   .refine((input) => input.pitch.length > 0 || input.settingSketch.length > 0, {
     message: 'Describe the story you want, or sketch its setting.',
@@ -77,6 +97,39 @@ export const premiseInputSchema = z
   });
 
 export type PremiseInput = z.infer<typeof premiseInputSchema>;
+
+/**
+ * Roles the story-creation model grid lets the GM pick a model for: every role
+ * a story's Model Settings exposes, plus `premise` — which story settings omits
+ * (a story never re-runs premise generation) but which is the one role that
+ * fires on the creation screen. `premise` leads because its pick takes effect
+ * immediately. Shared by `PremiseModelGrid` (render) and the server actions
+ * (`readCreationModelConfig`) so the two never drift.
+ */
+export const CREATION_MODEL_ROLES = [
+  'premise',
+  ...CONFIGURABLE_TEXT_ROLES,
+] as const satisfies readonly ModelRole[];
+
+/**
+ * Collect the grid's per-role overrides (submitted as `model.<role>` fields)
+ * into a `model_config`-shaped object. An empty string — the picker's "Project
+ * default" — contributes no entry, so the base preset's model wins for that
+ * role. The result is validated through `modelConfigSchema` by whichever input
+ * schema receives it.
+ */
+export function readCreationModelConfig(
+  get: (name: string) => FormDataEntryValue | null,
+): Record<string, string> {
+  const config: Record<string, string> = {};
+  for (const role of CREATION_MODEL_ROLES) {
+    const value = get(`model.${role}`);
+    if (typeof value === 'string' && value.trim().length > 0) {
+      config[role] = value.trim();
+    }
+  }
+  return config;
+}
 
 /**
  * One proposed cast member.
@@ -93,15 +146,89 @@ export type PremiseInput = z.infer<typeof premiseInputSchema>;
  * retained here rather than deleted, so the cut is reversible and so
  * regeneration can see what was rejected instead of silently reproposing it.
  */
+export const MAX_CAPABILITIES = 6;
+
+/**
+ * One bounded capability-with-a-cost, free text on both sides. `name` is
+ * whatever the model calls the thing this character can do; `limit` is
+ * whatever the model says bounds or costs it. Neither is drawn from a fixed
+ * vocabulary — a universe's own schema (`schema.ts`) is the only place a real
+ * enum for this kind of thing may live, and a premise exists before a
+ * universe's schema is guaranteed to exist at all (freeform stories have
+ * none).
+ */
+export const capabilityItemSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  limit: z.string().trim().min(1).max(300),
+});
+
+export type CapabilityItem = z.infer<typeof capabilityItemSchema>;
+
+/**
+ * A cast member's GM-private trigger: the same two-field shape
+ * `world-authoring.ts`'s `beats` uses (`summary` + `trigger`), duplicated
+ * rather than imported — `premise-schema.ts` has no server dependency, and
+ * `world-authoring.ts` is a `server-only` module with database calls. Kept in
+ * sync by convention; `approvePremise` maps this directly onto
+ * `addPrivateArmedBeat`'s parameter shape.
+ */
+export const privateTriggerSchema = z.object({
+  summary: z.string().trim().min(1).max(500),
+  trigger: z.string().trim().min(1).max(500),
+});
+
+export type PrivateTrigger = z.infer<typeof privateTriggerSchema>;
+
 export const premiseCastMemberSchema = z.object({
   name: z.string().trim().min(1),
   type: z.string().trim().min(1),
   role: z.string().trim().min(1),
   description: z.string().trim().min(1),
   kept: z.boolean().default(true),
+  /** Bounded, free-text capabilities-with-limits. Empty by default — not every
+   * character needs one, and a freeform story may have nothing to schema-check
+   * these against anyway. */
+  capabilities: z.array(capabilityItemSchema).max(MAX_CAPABILITIES).default([]),
+  /** Something this character will not do, even under pressure. Optional. */
+  refusal: z.string().trim().min(1).max(500).optional(),
+  /** A behavioral or state-revealing signal, useful mid-scene. Optional. */
+  tell: z.string().trim().min(1).max(300).optional(),
+  /** A GM-private condition under which something changes for this character.
+   * Never shown to players. Present only when the model proposed one; wired
+   * into a scheduled beat at approval for kept members (see `premise.ts`). */
+  privateTrigger: privateTriggerSchema.optional(),
 });
 
 export type PremiseCastMember = z.infer<typeof premiseCastMemberSchema>;
+
+/**
+ * One hook: a free-text description plus a free-text gate — the condition
+ * that must genuinely occur on the page before the hook fires. This is what
+ * lets `seedStarterArcPlan` turn a hook into a real `beats` entry (`summary` +
+ * `trigger`) instead of arc-plan prose. `gate` defaults to `''` rather than
+ * being required so a hook without one degrades to "no known gate" instead of
+ * failing to parse — notably for a hook stored before this field existed (see
+ * `hookItemSchema` below).
+ */
+export const hookItemSchema = z.object({
+  description: z.string().trim().min(1).max(500),
+  gate: z.string().trim().max(500).default(''),
+});
+
+export type HookItem = z.infer<typeof hookItemSchema>;
+
+/**
+ * A stored hook accepts either the current `{ description, gate }` shape or a
+ * bare string — a draft written before this field existed. A bare string
+ * upgrades to `{ description: <string>, gate: '' }` rather than failing to
+ * parse; this is intentionally the one piece of new leniency here (see
+ * design.md D2/Open Questions) — a genuinely malformed hook still fails, same
+ * as `premiseDocumentSchema`'s existing all-or-nothing discipline.
+ */
+const storedHookItemSchema = z.union([
+  z.string().trim().min(1).max(500).transform((description) => ({ description, gate: '' })),
+  hookItemSchema,
+]);
 
 /**
  * The document the model returns, section by section.
@@ -116,7 +243,7 @@ export const premiseDocumentSchema = z.object({
   setting: section(z.string().trim().min(1)),
   openingSituation: section(z.string().trim().min(1)),
   cast: section(z.array(premiseCastMemberSchema)),
-  hooks: section(z.array(z.string().trim().min(1))),
+  hooks: section(z.array(storedHookItemSchema)),
   toneGuidance: section(z.string().trim().min(1)),
 });
 
@@ -140,9 +267,13 @@ export const generatedPremiseSchema = z.object({
       type: z.string().trim().min(1),
       role: z.string().trim().min(1),
       description: z.string().trim().min(1),
+      capabilities: z.array(capabilityItemSchema).max(MAX_CAPABILITIES).default([]),
+      refusal: z.string().trim().min(1).max(500).optional(),
+      tell: z.string().trim().min(1).max(300).optional(),
+      privateTrigger: privateTriggerSchema.optional(),
     }),
   ),
-  hooks: z.array(z.string().trim().min(1)),
+  hooks: z.array(hookItemSchema),
   toneGuidance: z.string().trim().min(1),
 });
 

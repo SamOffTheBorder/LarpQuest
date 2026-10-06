@@ -14,7 +14,9 @@ Models are assigned by role, configurable per-universe and per-story, routed thr
 | Role | Requirements | Notes |
 |---|---|---|
 | **Researcher** | Web search, long context, strong synthesis | Runs once at universe creation. Expensive, worth it. |
-| **Premise** | Creative, structured output | Drafts a story premise before turn 1. Runs before any story exists, so it resolves through role defaults. |
+| **Arc planner** | Structured output, one large JSON | Drafts / revises the story-trajectory arc plan on request. GM-only, low frequency. Hosted by default even in the local preset — the 8B local strict model was timing out on a full plan. |
+| **Beat checker** | Fast, cheap, classification | Runs once after each chapter publishes, off the critical path, only when the story has pending scheduled beats. Judges whether any beat's narrative trigger the chapter satisfies. Hosted by default (like Arc planner). |
+| **Premise** | Creative, structured output | Drafts a story premise before turn 1. Runs before any story exists, so it resolves through role defaults — the project preset the GM chose at intent time (hosted hybrid, or local Ollama). |
 | **Narrator** | Creative, long output (4–8k tokens) | The prose model. Users will care most about this one. |
 | **Validator** | Fast, cheap, structured output | Narrow task. Do not use the expensive model here. |
 | **Extractor** | Structured output, reliable JSON | Emits state diffs. Schema-constrained. |
@@ -35,6 +37,8 @@ The roles differ enormously in how often they run:
 - **Summarizer** and **Embedder** run once per chapter on small inputs.
 - **Validator** runs once per turn, plus once per retry.
 - **Gatekeeper** runs only when a player proposes something new — rare, so a reasoning-capable model is affordable here.
+- **Arc planner** runs only when a GM presses "Draft with AI" / "Edit with AI", plus once in the background at premise approval. Low frequency, capable hosted model.
+- **Beat checker** runs at most once per published chapter, and not at all for a story with no scheduled beats. One cheap classification call.
 
 ## Configuration
 
@@ -53,7 +57,9 @@ Model strings are stored per role in `stories.model_config`, seeded with default
 
 A missing role falls back to that role's documented default and records the fallback, rather than failing the call. A role name outside the defined table is rejected as a validation error.
 
-The story owner or GM sets these from **Model settings** on the story page. Each configurable text role (`researcher`, `narrator`, `validator`, `extractor`, `summarizer`, `gatekeeper`, `moderator`) gets a picker offering the current list of zero-priced ("free") OpenRouter models — fetched live from `GET /api/v1/models`, with a small hardcoded fallback when that fetch fails — plus a **Custom…** option for entering any model id by hand. `embedder`, `illustrator`, and `videographer` are not in this picker; they use non-chat contracts and keep their defaults.
+The story owner or GM sets these from **Model settings** on the story page. Each configurable text role (`researcher`, `arc_planner`, `beat_checker`, `narrator`, `validator`, `extractor`, `summarizer`, `gatekeeper`, `moderator`) gets a picker offering the current list of zero-priced ("free") OpenRouter models — fetched live from `GET /api/v1/models`, with a small hardcoded fallback when that fetch fails — the models installed on the local Ollama server, and a **Custom…** option for entering any model id by hand. `embedder`, `illustrator`, and `videographer` are not in this picker; they use non-chat contracts and keep their defaults.
+
+The same grid appears on the **story-creation screen** before any story exists (see [Story Creation](/architecture/story-creation#models-are-configured-here-too)), with one addition: a picker for the `premise` role, which the story-settings grid omits because a story never re-runs premise generation. There it sits over a base preset (fast hosted hybrid, or all-local), and the effective config is the per-role overrides merged over that preset. On approval — or on blank-story creation — that merge is what seeds `stories.model_config`.
 
 ## Routing rules
 

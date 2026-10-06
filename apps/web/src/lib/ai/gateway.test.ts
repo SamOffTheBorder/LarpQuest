@@ -20,6 +20,8 @@ const {
   embedText,
   streamNarration,
   ModelUnavailableError,
+  ProviderCreditError,
+  ProviderRateLimitError,
   StructuredOutputError,
 } = await import('./gateway');
 type UsageRecorder = import('./gateway').UsageRecorder;
@@ -76,9 +78,41 @@ describe('callStructured', () => {
     expect(requestUrl).toContain('/chat/completions');
     const body = JSON.parse(requestInit.body as string);
     expect(body.model).toBe('custom/extractor-model');
+    expect(body.reasoning).toEqual({ effort: 'none', exclude: true });
+    expect(body.provider).toEqual({ require_parameters: true });
 
     expect(usage.calls).toHaveLength(1);
     expect(usage.calls[0]).toMatchObject({ role: 'extractor', succeeded: true, promptTokens: 10 });
+  });
+
+  it('always sends an explicit max_tokens, never leaving it to the provider default', async () => {
+    // Regression: an omitted max_tokens lets OpenRouter default to the
+    // resolved model's full output ceiling, which it then checks against the
+    // account's remaining balance *before* generating anything — a call that
+    // would use a handful of tokens can 402 with "requires more credits, or
+    // fewer max_tokens" purely because nothing bounded the request.
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse({
+        choices: [{ message: { content: '{"field":"status","to":"injured"}' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 },
+      }),
+    );
+
+    await callStructured(
+      { apiKey: 'k', fetchImpl, usage: recorder(), budget: allowAllBudget },
+      {
+        role: 'extractor',
+        modelConfig: { extractor: 'custom/extractor-model' },
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: 's1',
+      },
+    );
+
+    const body = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(typeof body.max_tokens).toBe('number');
+    expect(body.max_tokens).toBeGreaterThan(0);
   });
 
   it('falls back to the default model and reports the fallback in usage', async () => {
@@ -173,7 +207,7 @@ describe('callStructured', () => {
     expect(usage.calls.every((c) => !c.succeeded)).toBe(true);
   });
 
-  it('falls back to the hosted model when a local structured model returns malformed JSON', async () => {
+  it('retries a local structured model without switching providers when its JSON is malformed', async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: 'not valid json' } }] }))
@@ -195,10 +229,10 @@ describe('callStructured', () => {
     );
 
     expect(result.data).toEqual({ field: 'status', to: 'injured' });
-    expect(result.usedFallbackModel).toBe(true);
+    expect(result.usedFallbackModel).toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const secondBody = JSON.parse((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body as string);
-    expect(secondBody.model).toBe('openrouter/free');
+    expect(secondBody.model).toBe('dolphin3:latest');
   });
 
   it('treats prose where JSON was required as a validation failure, same retry path', async () => {
@@ -284,11 +318,63 @@ describe('callStructured', () => {
           storyId: null,
         },
       ),
-    ).rejects.toThrow(/429/);
+    ).rejects.toBeInstanceOf(ProviderRateLimitError);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(usage.calls).toHaveLength(1);
     expect(usage.calls[0]?.succeeded).toBe(false);
+  });
+
+  it('turns an OpenRouter credit rejection into safe, actionable guidance', async () => {
+    const providerPayload = {
+      error: {
+        message: 'This request maximum cost exceeds your available credits.',
+        metadata: { user_id: 'provider-account-id', remedy_hint: 'add credits' },
+      },
+    };
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(providerPayload, { ok: false, status: 402 }));
+
+    await expect(
+      callStructured(
+        { apiKey: 'k', fetchImpl, usage: recorder(), budget: allowAllBudget },
+        {
+          role: 'premise',
+          modelConfig: {},
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: diffSchema,
+          storyId: null,
+        },
+      ),
+    ).rejects.toMatchObject({ name: 'ProviderCreditError' });
+
+    await expect(
+      callStructured(
+        { apiKey: 'k', fetchImpl, usage: recorder(), budget: allowAllBudget },
+        {
+          role: 'premise',
+          modelConfig: {},
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: diffSchema,
+          storyId: null,
+        },
+      ),
+    ).rejects.toThrow('OpenRouter needs more credit to generate this.');
+
+    const error = await callStructured(
+      { apiKey: 'k', fetchImpl, usage: recorder(), budget: allowAllBudget },
+      {
+        role: 'premise',
+        modelConfig: {},
+        systemPrompt: 'sys',
+        userPrompt: 'user',
+        schema: diffSchema,
+        storyId: null,
+      },
+    ).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(ProviderCreditError);
+    expect((error as Error).message).not.toContain('provider-account-id');
   });
 
   it('identifies an OpenRouter model that is no longer available for free', async () => {
@@ -372,7 +458,17 @@ describe('callStructured', () => {
     // Ollama doesn't know the ollama/ routing prefix — only OpenRouter slugs
     // carry a namespace it understands.
     expect(body.model).toBe('qwen3.6:35b-a3b');
-    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.response_format).toMatchObject({
+      type: 'json_schema',
+      json_schema: {
+        name: 'storyforge_response',
+        strict: true,
+        schema: {
+          type: 'object',
+          required: ['field', 'to'],
+        },
+      },
+    });
 
     // Ollama's OpenAI-compat usage field names, normalized to the same shape
     // as OpenRouter's, with cost defaulted to 0 (local inference is free).
@@ -471,30 +567,25 @@ describe('callStructured', () => {
     expect(requestUrl).toBe('http://localhost:11434/v1/chat/completions');
   });
 
-  it('falls back to a free hosted model when a local model is unavailable', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('connect ECONNREFUSED'))
-      .mockResolvedValueOnce(
-        jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }),
-      );
+  it('does not switch to OpenRouter when a local model is unavailable', async () => {
+    const fetchImpl = vi.fn().mockRejectedValueOnce(new TypeError('connect ECONNREFUSED'));
     const usage = recorder();
 
-    const result = await callStructured(
-      { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage, budget: allowAllBudget },
-      {
-        role: 'extractor',
-        modelConfig: { extractor: 'ollama/qwen3:8b' },
-        systemPrompt: 'sys',
-        userPrompt: 'user',
-        schema: diffSchema,
-        storyId: null,
-      },
-    );
+    await expect(
+      callStructured(
+        { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage, budget: allowAllBudget },
+        {
+          role: 'extractor',
+          modelConfig: { extractor: 'ollama/qwen3:8b' },
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: diffSchema,
+          storyId: null,
+        },
+      ),
+    ).rejects.toThrow('connect ECONNREFUSED');
 
-    expect(result.resolvedModel).toBe('openrouter/free');
-    expect(result.usedFallbackModel).toBe(true);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -539,6 +630,10 @@ describe('streamNarration', () => {
     expect(result.completed).toBe(true);
     expect(chunks).toEqual(['The hall ', 'The hall was empty.']);
     expect(usage.calls[0]).toMatchObject({ succeeded: true, promptTokens: 20, completionTokens: 8 });
+
+    const body = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(typeof body.max_tokens).toBe('number');
+    expect(body.max_tokens).toBeGreaterThan(0);
   });
 
   it('strips a leading <think>...</think> reasoning block from the final prose', async () => {

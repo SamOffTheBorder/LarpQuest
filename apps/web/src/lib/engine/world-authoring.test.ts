@@ -37,6 +37,8 @@ vi.mock('@/lib/engine/membership', () => ({
       throw new Error('Only the story owner or GM may do this.');
     }
   },
+  holdsRole: async (_s: string, _u: string, allowed: readonly string[]) =>
+    allowed.includes(hoisted.role),
 }));
 
 vi.mock('@/lib/engine/stories', () => ({
@@ -91,13 +93,23 @@ vi.mock('@/lib/ai/gateway', () => ({
 }));
 
 import {
+  addPrivateArmedBeat,
   ArcPlanGenerationError,
   arcPlanSchema,
+  armBeat,
+  clearArcPlanDraft,
   currentArc,
   draftArcPlan,
+  fireBeat,
+  getArcPlanDraft,
+  gmPrivateArcs,
   liveArcs,
   readArcPlan,
   reviseArcPlan,
+  sharedArcs,
+  stripPrivateArcDirection,
+  stripPrivateArcs,
+  voidBeat,
   type ArcPlan,
 } from '@/lib/engine/world-authoring';
 
@@ -245,6 +257,132 @@ describe('readArcPlan', () => {
     expect(readArcPlan({})).toEqual([]);
     expect(readArcPlan({ arc_plan: 'not an array' })).toEqual([]);
     expect(readArcPlan({ arc_plan: [{ name: 'A' }] })).toEqual([]);
+  });
+
+  it('degrades a single arc with malformed beats to that arc having no beats, keeping the plan', () => {
+    const plan = readArcPlan({
+      arc_plan: [
+        {
+          name: 'Good arc',
+          summary: 'This one is fine.',
+          characters: [],
+          kind: 'plot',
+          chaptersAway: 1,
+        },
+        {
+          name: 'Broken-beats arc',
+          summary: 'Beats are the wrong shape.',
+          characters: [],
+          kind: 'plot',
+          chaptersAway: 2,
+          beats: [{ nope: true }],
+        },
+      ],
+    });
+    expect(plan.map((arc) => arc.name)).toEqual(['Good arc', 'Broken-beats arc']);
+    expect(plan[1]?.beats).toBeUndefined();
+  });
+
+  it('keeps well-formed beats and defaults their status/locked', () => {
+    const plan = readArcPlan({
+      arc_plan: [
+        {
+          name: 'SA-1',
+          summary: 'The eye arc.',
+          characters: ['Sammy'],
+          kind: 'plot',
+          chaptersAway: 0,
+          active: true,
+          visibility: 'gm_private',
+          beats: [{ summary: 'Awakening', trigger: 'a real fight nearly kills him' }],
+        },
+      ],
+    });
+    expect(plan[0]?.visibility).toBe('gm_private');
+    expect(plan[0]?.beats?.[0]).toMatchObject({ status: 'pending', locked: false });
+  });
+});
+
+describe('visibility helpers', () => {
+  const mixed: ArcPlan = arcPlanSchema.parse([
+    { name: 'Main plot', summary: 'Shared.', characters: [], kind: 'plot', chaptersAway: 0, active: true },
+    {
+      name: 'SA-1',
+      summary: 'Private.',
+      characters: [],
+      kind: 'plot',
+      chaptersAway: 0,
+      active: true,
+      visibility: 'gm_private',
+      beats: [
+        { summary: 'awaken', trigger: 'near death', status: 'armed' },
+        { summary: 'mangekyo', trigger: 'a death he caused', status: 'fired' },
+      ],
+    },
+  ]);
+
+  it('partitions by visibility without touching liveArcs', () => {
+    expect(gmPrivateArcs(mixed).map((a) => a.name)).toEqual(['SA-1']);
+    expect(sharedArcs(mixed).map((a) => a.name)).toEqual(['Main plot']);
+    // A gm_private active arc is still live — visibility is not a live filter.
+    expect(liveArcs(mixed).map((a) => a.name)).toEqual(['Main plot', 'SA-1']);
+  });
+
+  it('stripPrivateArcs drops gm_private arcs entirely', () => {
+    expect(stripPrivateArcs(mixed).map((a) => a.name)).toEqual(['Main plot']);
+  });
+
+  it('stripPrivateArcDirection keeps only shared arcs and only fired beats', () => {
+    const stripped = stripPrivateArcDirection(mixed);
+    expect(stripped.map((a) => a.name)).toEqual(['Main plot']);
+
+    const sharedWithBeats: ArcPlan = arcPlanSchema.parse([
+      {
+        name: 'Tournament',
+        summary: 'Shared, with beats.',
+        characters: [],
+        kind: 'plot',
+        chaptersAway: 0,
+        active: true,
+        beats: [
+          { summary: 'entry', trigger: 'they sign up', status: 'fired' },
+          { summary: 'twist', trigger: 'a rival cheats', status: 'armed' },
+        ],
+      },
+    ]);
+    expect(stripPrivateArcDirection(sharedWithBeats)[0]?.beats?.map((b) => b.summary)).toEqual(['entry']);
+  });
+});
+
+describe('beat lifecycle writers', () => {
+  it('all reject a non-owner/GM before any write', async () => {
+    hoisted.role = 'player';
+    const ref = { arcName: 'SA-1', beatIndex: 0 };
+    await expect(armBeat('s', 'u', ref, 'x')).rejects.toThrow();
+    await expect(fireBeat('s', 'u', ref)).rejects.toThrow();
+    await expect(voidBeat('s', 'u', ref, 'x')).rejects.toThrow();
+    await expect(addPrivateArmedBeat('s', 'u', 'Sammy', { summary: 'a', trigger: 'b' })).rejects.toThrow();
+  });
+
+  it('armBeat rejects an unknown arc', async () => {
+    hoisted.role = 'gm';
+    // The supabase mock returns turn_config: {} → an empty plan.
+    await expect(
+      armBeat('s', 'u', { arcName: 'nope', beatIndex: 0 }, 'armed by check'),
+    ).rejects.toThrow(/no arc named/i);
+  });
+});
+
+describe('unconfirmed starter arc-plan draft', () => {
+  it('getArcPlanDraft returns null when nothing is stashed', async () => {
+    hoisted.role = 'gm';
+    // turn_config: {} in the mock → no arc_plan_draft key.
+    await expect(getArcPlanDraft('s', 'u')).resolves.toBeNull();
+  });
+
+  it('clearArcPlanDraft rejects a non-owner/GM', async () => {
+    hoisted.role = 'player';
+    await expect(clearArcPlanDraft('s', 'u')).rejects.toThrow();
   });
 });
 

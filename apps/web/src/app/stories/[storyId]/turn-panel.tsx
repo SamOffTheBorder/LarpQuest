@@ -20,6 +20,7 @@ import {
 } from '@/lib/turn-prefs/types';
 import { getVoiceLabRenderMode, startVoiceLabRender } from '@/lib/voice-lab-render';
 import { ChapterProse } from '@/components/chapter-prose';
+import { GenerationProgress } from '@/components/generation-progress';
 
 export interface ControlledCharacter {
   id: string;
@@ -316,6 +317,7 @@ export function TurnPanel({
 
         {isStreaming && (
           <div className="flex flex-col gap-2">
+            <GenerationProgress label="Rendering the next chapter…" />
             <p className="text-sm text-muted-foreground">
               The narrator is writing… {formatDuration(elapsedMs)} elapsed
               {estimatedRemainingMs !== null && ` · about ${formatDuration(estimatedRemainingMs)} remaining`}
@@ -330,6 +332,7 @@ export function TurnPanel({
 
         {!isStreaming && (turn.status === 'locked' || turn.status === 'generating') && (
           <div className="flex flex-col gap-2">
+            <GenerationProgress label="Rendering the next chapter in another session…" />
             <p className="text-sm text-muted-foreground">
               Generation is in progress in another session. This page will update when it&apos;s
               ready.

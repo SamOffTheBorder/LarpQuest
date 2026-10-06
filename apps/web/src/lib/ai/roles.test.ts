@@ -5,6 +5,7 @@ import {
   DEFAULT_MODELS,
   MODEL_ROLES,
   defaultModelConfig,
+  allFreeOpenRouterModelConfig,
   fastDefaultModelConfig,
   isOllamaModel,
   localModelConfig,
@@ -81,31 +82,18 @@ describe('local model preset', () => {
     expect(contextualizeSystemPrompt('extractor', 'ollama/qwen3', 'Return JSON.')).toContain('bookkeeping state extractor');
     expect(contextualizeSystemPrompt('researcher', 'ollama/qwen3', 'Answer.')).toContain('universe scholar and World Advisor');
     expect(contextualizeSystemPrompt('arc_planner', 'ollama/qwen3', 'Plan.')).toContain('campaign arc planner');
+    expect(contextualizeSystemPrompt('beat_checker', 'ollama/qwen3', 'Check.')).toContain('scheduled-beat watcher');
     expect(contextualizeSystemPrompt('narrator', 'anthropic/model', 'Write the chapter.')).toBe('Write the chapter.');
   });
 
-  it('resolves every configurable text role to a local ollama model, except arc_planner', () => {
+  it('resolves every configurable text role to a local ollama model', () => {
     const config = localModelConfig();
 
     for (const role of CONFIGURABLE_TEXT_ROLES) {
       const resolved = resolveModel(role, config);
       expect(resolved.usedFallback).toBe(false);
-      if (role === 'arc_planner') {
-        // The one configurable text role the local preset keeps hosted: a full
-        // arc-plan JSON is too heavy for the 8B local strict model.
-        expect(isOllamaModel(resolved.model)).toBe(false);
-      } else {
-        expect(isOllamaModel(resolved.model)).toBe(true);
-      }
+      expect(isOllamaModel(resolved.model)).toBe(true);
     }
-  });
-
-  it('defaults arc_planner to a hosted model everywhere', () => {
-    expect(isOllamaModel(resolveModel('arc_planner', {}).model)).toBe(false);
-    expect(isOllamaModel(resolveModel('arc_planner', {}).model)).toBe(false);
-    expect(isOllamaModel(fastDefaultModelConfig().arc_planner ?? '')).toBe(false);
-    expect(isOllamaModel(localModelConfig().arc_planner ?? '')).toBe(false);
-    expect(resolveModel('arc_planner', {}).model).toBe(DEFAULT_MODELS.arc_planner);
   });
 
   it('resolves the strict-schema roles (validator, gatekeeper, researcher) to a different local model than the prose roles', () => {
@@ -120,10 +108,12 @@ describe('local model preset', () => {
     const gatekeeperModel = resolveModel('gatekeeper', config).model;
     const researcherModel = resolveModel('researcher', config).model;
     const narratorModel = resolveModel('narrator', config).model;
+    const premiseModel = resolveModel('premise', config).model;
 
     expect(validatorModel).toContain('dolphin3-abliterated');
     expect(gatekeeperModel).toContain('dolphin3-abliterated');
     expect(researcherModel).toContain('dolphin3-abliterated');
+    expect(premiseModel).toContain('dolphin3-abliterated');
     expect(narratorModel).toContain('qwen3-abliterated');
     expect(validatorModel).not.toBe(narratorModel);
     expect(gatekeeperModel).not.toBe(narratorModel);
@@ -156,6 +146,16 @@ describe('local model preset', () => {
     expect(config.validator).toContain('ollama/huihui_ai/dolphin3-abliterated');
     expect(config.gatekeeper).toContain('ollama/huihui_ai/dolphin3-abliterated');
     expect(config.researcher).toContain('ollama/huihui_ai/dolphin3-abliterated');
+  });
+});
+
+describe('all-free OpenRouter preset', () => {
+  it('sets every text role, including premise, to the free router', () => {
+    const config = allFreeOpenRouterModelConfig();
+
+    for (const role of ['premise', ...CONFIGURABLE_TEXT_ROLES] as const) {
+      expect(config[role]).toBe('openrouter/free');
+    }
   });
 });
 

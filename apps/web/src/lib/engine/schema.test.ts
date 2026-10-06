@@ -4,8 +4,10 @@ import {
   buildEntityDataValidator,
   entitySchemaSchema,
   fieldSchema,
+  resolveRollBound,
   UnknownEntityTypeError,
   type EntitySchema,
+  type Field,
 } from '@/lib/engine/schema';
 
 const ALL_PRIMITIVES: EntitySchema = {
@@ -141,5 +143,86 @@ describe('buildEntityDataValidator', () => {
     expect(
       socialValidator.safeParse({ knowledge: ['a fact'], relationships: {} }).success,
     ).toBe(true);
+  });
+});
+
+describe('resolveRollBound', () => {
+  it('resolves an enum field to its values', () => {
+    const field: Field = { key: 'hairColor', type: 'enum', values: ['black', 'brown', 'red'] };
+
+    expect(resolveRollBound(field)).toEqual({ kind: 'enum', values: ['black', 'brown', 'red'] });
+  });
+
+  it('resolves a number field with only max set', () => {
+    const field: Field = { key: 'age', type: 'number', max: 90 };
+
+    expect(resolveRollBound(field)).toEqual({ kind: 'number-range', min: 0, max: 90 });
+  });
+
+  it('resolves a number field with only min set', () => {
+    const field: Field = { key: 'age', type: 'number', min: 18 };
+
+    expect(resolveRollBound(field)).toEqual({ kind: 'number-range', min: 18, max: 100 });
+  });
+
+  it('returns null for a number field with neither bound declared', () => {
+    const field: Field = { key: 'powerLevel', type: 'number' };
+
+    expect(resolveRollBound(field)).toBeNull();
+  });
+
+  it('resolves a resource field to [0, max] unconditionally', () => {
+    const field: Field = { key: 'chakra', type: 'resource', max: 100 };
+
+    expect(resolveRollBound(field)).toEqual({ kind: 'number-range', min: 0, max: 100 });
+  });
+
+  it('resolves a capability_list with a declared rollPool', () => {
+    const field: Field = {
+      key: 'abilities',
+      type: 'capability_list',
+      rollPool: ['Fireball', 'Shadow Clone'],
+    };
+
+    expect(resolveRollBound(field)).toEqual({
+      kind: 'pool',
+      values: ['Fireball', 'Shadow Clone'],
+    });
+  });
+
+  it('returns null for a capability_list with no rollPool', () => {
+    const field: Field = { key: 'abilities', type: 'capability_list' };
+
+    expect(resolveRollBound(field)).toBeNull();
+  });
+
+  it('resolves a tag_list with a declared rollPool', () => {
+    const field: Field = {
+      key: 'traits',
+      type: 'tag_list',
+      rollPool: ['brave', 'stubborn', 'loyal'],
+    };
+
+    expect(resolveRollBound(field)).toEqual({
+      kind: 'pool',
+      values: ['brave', 'stubborn', 'loyal'],
+    });
+  });
+
+  it('returns null for a tag_list with no rollPool', () => {
+    const field: Field = { key: 'traits', type: 'tag_list' };
+
+    expect(resolveRollBound(field)).toBeNull();
+  });
+
+  it.each<Field>([
+    { key: 'x', type: 'string' },
+    { key: 'x', type: 'text' },
+    { key: 'x', type: 'reference' },
+    { key: 'x', type: 'relationship_map' },
+    { key: 'x', type: 'knowledge_set' },
+    { key: 'x', type: 'standing_map' },
+  ])('returns null for non-rollable field type %s', (field) => {
+    expect(resolveRollBound(field)).toBeNull();
   });
 });

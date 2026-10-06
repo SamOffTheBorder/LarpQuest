@@ -29,10 +29,22 @@ const generated: GeneratedPremise = {
   setting: 'A city built vertically.',
   openingSituation: 'The vault door closes early.',
   cast: [
-    { name: 'Vesper', type: 'character', role: 'fixer', description: 'Runs the crew.' },
-    { name: 'Tan', type: 'character', role: 'infiltrator', description: 'Gets inside.' },
+    {
+      name: 'Vesper',
+      type: 'character',
+      role: 'fixer',
+      description: 'Runs the crew.',
+      capabilities: [{ name: 'Reads a room', limit: 'Only works face to face.' }],
+      refusal: 'Never leaves a crew member behind mid-job.',
+      tell: 'Taps two fingers on her thigh when a plan is falling apart.',
+      privateTrigger: {
+        summary: 'Vesper learns who tipped off the arcology.',
+        trigger: 'The informant is unmasked in a scene Vesper is present for.',
+      },
+    },
+    { name: 'Tan', type: 'character', role: 'infiltrator', description: 'Gets inside.', capabilities: [] },
   ],
-  hooks: ['Someone tipped off the arcology.'],
+  hooks: [{ description: 'Someone tipped off the arcology.', gate: 'The informant is named on-page.' }],
   toneGuidance: 'Wry and tense.',
 };
 
@@ -46,6 +58,35 @@ describe('premiseSystemPrompt', () => {
 
   it('falls back to the most restrictive guidance for an unknown rating', () => {
     expect(premiseSystemPrompt('nonsense')).toContain('general audience');
+  });
+
+  it('asks about story structure without naming a genre or format vocabulary', () => {
+    const prompt = premiseSystemPrompt('teen');
+
+    expect(prompt).toContain('one group of characters acting together');
+    expect(prompt).toContain('independently-acting threads or parties');
+    expect(prompt).toContain('converge');
+    // No genre/media-type token leaks into the structural instruction.
+    for (const forbidden of ['anime', 'ninja', 'novel', 'movie', 'RPG', 'video game']) {
+      expect(prompt.toLowerCase()).not.toContain(forbidden.toLowerCase());
+    }
+  });
+
+  it('asks for gate-shaped hooks, not just descriptions', () => {
+    const prompt = premiseSystemPrompt('teen');
+
+    expect(prompt).toContain('gate');
+    expect(prompt).toContain('is not a gate');
+  });
+
+  it('asks for operable cast fields', () => {
+    const prompt = premiseSystemPrompt('teen');
+
+    expect(prompt).toContain('capabilities');
+    expect(prompt).toContain('refusal');
+    expect(prompt).toContain('tell');
+    expect(prompt).toContain('privateTrigger');
+    expect(prompt).toContain('never shown to players');
   });
 });
 
@@ -171,5 +212,52 @@ describe('buildRegeneratePrompt', () => {
     const prompt = buildRegeneratePrompt(input, fromGenerated(generated), ['tldr'], '');
 
     expect(prompt).not.toContain('Settled parts');
+  });
+
+  it('renders a settled cast member\'s capabilities, refusal, tell, and private trigger', () => {
+    const base = fromGenerated(generated);
+    const document = { ...base, cast: { ...base.cast, status: 'accepted' as const } };
+
+    const prompt = buildRegeneratePrompt(input, document, ['tldr'], '');
+
+    expect(prompt).toContain('Reads a room (Only works face to face.)');
+    expect(prompt).toContain('Refuses: Never leaves a crew member behind mid-job.');
+    expect(prompt).toContain('Tell: Taps two fingers on her thigh when a plan is falling apart.');
+    expect(prompt).toContain('Private trigger (never shown to players)');
+    expect(prompt).toContain('The informant is unmasked in a scene Vesper is present for.');
+  });
+
+  it('omits capability/refusal/tell/trigger lines for a member that has none', () => {
+    const base = fromGenerated(generated);
+    const document = { ...base, cast: { ...base.cast, status: 'accepted' as const } };
+
+    const prompt = buildRegeneratePrompt(input, document, ['tldr'], '');
+
+    // Tan has none of the optional fields; nothing invents one for them.
+    expect(prompt).not.toMatch(/Tan[\s\S]*Refuses:/);
+  });
+
+  it("renders a settled hook's gate alongside its description", () => {
+    const base = fromGenerated(generated);
+    const document = { ...base, hooks: { ...base.hooks, status: 'accepted' as const } };
+
+    const prompt = buildRegeneratePrompt(input, document, ['tldr'], '');
+
+    expect(prompt).toContain('Someone tipped off the arcology. (fires when: The informant is named on-page.)');
+  });
+
+  it('renders a settled hook with no gate as description only', () => {
+    const withoutGate = {
+      ...fromGenerated(generated),
+      hooks: {
+        status: 'accepted' as const,
+        content: [{ description: 'A quiet thread with no known trigger.', gate: '' }],
+      },
+    };
+
+    const prompt = buildRegeneratePrompt(input, withoutGate, ['tldr'], '');
+
+    expect(prompt).toContain('A quiet thread with no known trigger.');
+    expect(prompt).not.toContain('fires when:');
   });
 });

@@ -128,6 +128,21 @@ function normalizeUsage(usage: OpenRouterUsage | undefined): {
 
 const MAX_STRUCTURED_ATTEMPTS = 2; // one shot, one retry, per Part 5.1 / ai-gateway spec
 
+/**
+ * Output-token ceilings sent as `max_tokens` on every chat-completion request.
+ * Never omitted (see `postChatCompletionOnce`'s comment on why) — sized well
+ * above what any real response from this app needs, so nothing is truncated,
+ * while staying far below the tens-of-thousands-of-tokens ceiling OpenRouter
+ * defaults to for many models when the field is left unset.
+ *
+ * `STRUCTURED_MAX_TOKENS` covers the largest JSON document any structured
+ * role produces (a full six-section premise with a full cast comfortably
+ * fits well under this). `NARRATION_MAX_TOKENS` is higher because a chapter
+ * is prose, not a compact JSON shape.
+ */
+const STRUCTURED_MAX_TOKENS = 8_000;
+const NARRATION_MAX_TOKENS = 8_000;
+
 export class StructuredOutputError extends Error {
   constructor(
     readonly role: ModelRole,
@@ -166,6 +181,33 @@ export class ModelUnavailableError extends Error {
   }
 }
 
+/**
+ * OpenRouter rejects a request before generation when the account cannot
+ * cover its maximum possible cost. Keep the provider payload as the cause for
+ * server-side diagnostics, but never send its JSON (which can contain account
+ * metadata) to the browser.
+ */
+export class ProviderCreditError extends Error {
+  constructor(providerMessage: string) {
+    super(
+      'OpenRouter needs more credit to generate this. Add credit to OpenRouter, or use the local Ollama model preset, then try again.',
+      { cause: providerMessage },
+    );
+    this.name = 'ProviderCreditError';
+  }
+}
+
+/** A free hosted model can be temporarily saturated without charging anything. */
+export class ProviderRateLimitError extends Error {
+  constructor(providerMessage: string) {
+    super(
+      'OpenRouter\'s free-model capacity is temporarily rate-limited. Wait a minute and retry, choose another free OpenRouter model, or use the local Ollama preset.',
+      { cause: providerMessage },
+    );
+    this.name = 'ProviderRateLimitError';
+  }
+}
+
 function providerErrorMessage(body: string): string {
   try {
     const parsed = JSON.parse(body) as { error?: { message?: unknown } };
@@ -192,10 +234,24 @@ function errorForProviderResponse(
     return new ModelUnavailableError(role, model, RECOMMENDED_FREE_MODEL, message);
   }
 
+  if (
+    response.status === 402 &&
+    !isOllamaModel(model) &&
+    /(?:credit|balance|budget|fund)/i.test(message)
+  ) {
+    return new ProviderCreditError(message);
+  }
+
+  if (response.status === 429 && !isOllamaModel(model)) {
+    return new ProviderRateLimitError(message);
+  }
+
   const providerLabel = isOllamaModel(model) ? 'Ollama' : 'OpenRouter';
-  return new Error(
-    `${providerLabel}${streaming ? ' streaming' : ''} request failed (${response.status}): ${body}`,
-  );
+  // Provider bodies can include internal metadata and echoed request details.
+  // They are useful in logs, but are not a safe or helpful UI message.
+  return new Error(`${providerLabel}${streaming ? ' streaming' : ''} request failed (${response.status}).`, {
+    cause: body,
+  });
 }
 
 interface CallStructuredArgs<T> {
@@ -205,6 +261,8 @@ interface CallStructuredArgs<T> {
   userPrompt: string;
   schema: z.ZodType<T>;
   storyId: string | null;
+  /** Optional signed image URLs for vision-capable OpenRouter/Ollama models. */
+  referenceImageUrls?: readonly string[];
 }
 
 /**
@@ -246,7 +304,7 @@ async function postChatCompletionOnce(
   deps: GatewayDeps,
   args: {
     model: string;
-    messages: { role: 'system' | 'user'; content: string }[];
+    messages: { role: 'system' | 'user'; content: unknown }[];
     stream?: boolean;
     /**
      * Request the model constrain its output to valid JSON. Only meaningful
@@ -255,9 +313,12 @@ async function postChatCompletionOnce(
      * measurably cuts JSON-validation retries on smaller local models.
      */
     jsonMode?: boolean;
+    /** Exact JSON Schema used by structured calls when available. */
+    jsonSchema?: Record<string, unknown>;
     temperature?: number;
     frequencyPenalty?: number;
     presencePenalty?: number;
+    maxTokens: number;
   },
 ): Promise<Response> {
   const doFetch = deps.fetchImpl ?? fetch;
@@ -277,7 +338,38 @@ async function postChatCompletionOnce(
         messages: args.messages,
         stream: args.stream ?? false,
         usage: { include: true },
-        ...(args.jsonMode === true ? { response_format: { type: 'json_object' } } : {}),
+        // Always explicit, never left to the provider's default. OpenRouter
+        // defaults an omitted max_tokens to the resolved model's full output
+        // ceiling (tens of thousands of tokens for many models) and then
+        // checks that ceiling against the account's remaining balance
+        // *before* generation starts — so a perfectly affordable call can
+        // 402 with "requires more credits, or fewer max_tokens" purely
+        // because nothing here bounded the request. See gateway.test.ts.
+        max_tokens: args.maxTokens,
+        ...(args.jsonSchema !== undefined
+          ? {
+              response_format: {
+                type: 'json_schema',
+                json_schema: {
+                  name: 'storyforge_response',
+                  strict: true,
+                  schema: args.jsonSchema,
+                },
+              },
+            }
+          : args.jsonMode === true
+            ? { response_format: { type: 'json_object' } }
+            : {}),
+        // Free-router candidates can otherwise spend most or all of the
+        // completion budget on hidden reasoning before producing the JSON.
+        // Requiring parameters also prevents OpenRouter from selecting an
+        // endpoint that silently ignores the schema contract.
+        ...(args.jsonSchema !== undefined && endpoint.keepAlive === undefined
+          ? {
+              reasoning: { effort: 'none', exclude: true },
+              provider: { require_parameters: true },
+            }
+          : {}),
         ...(args.temperature === undefined ? {} : { temperature: args.temperature }),
         ...(args.frequencyPenalty === undefined ? {} : { frequency_penalty: args.frequencyPenalty }),
         ...(args.presencePenalty === undefined ? {} : { presence_penalty: args.presencePenalty }),
@@ -294,39 +386,29 @@ async function postChatCompletionOnce(
   }
 }
 
-/** Prefer local structured work, but keep stories runnable when Ollama is unavailable. */
+/**
+ * Send each request to the provider the GM selected.
+ *
+ * An explicit `ollama/` model must never silently fall back to OpenRouter:
+ * doing so turns a local/no-cost preset into an unexpected paid request. A
+ * local outage or model error is surfaced to the GM instead.
+ */
 async function postChatCompletion(
   deps: GatewayDeps,
   args: {
     model: string;
-    messages: { role: 'system' | 'user'; content: string }[];
+    messages: { role: 'system' | 'user'; content: unknown }[];
     stream?: boolean;
     jsonMode?: boolean;
+    jsonSchema?: Record<string, unknown>;
     temperature?: number;
     frequencyPenalty?: number;
     presencePenalty?: number;
+    maxTokens: number;
   },
 ): Promise<ChatCompletionResult> {
-  const local = isOllamaModel(args.model);
-
-  try {
-    const response = await postChatCompletionOnce(deps, args);
-    if (local && !response.ok) {
-      const fallback = await postChatCompletionOnce(deps, { ...args, model: RECOMMENDED_FREE_MODEL });
-      return { response: fallback, model: RECOMMENDED_FREE_MODEL, usedProviderFallback: true };
-    }
-    return { response, model: args.model, usedProviderFallback: false };
-  } catch (error) {
-    // A timeout means the local model is busy; retrying another full request
-    // would make the turn slower. Immediate connection errors can safely use
-    // the hosted free fallback instead.
-    if (!local || (error instanceof Error && error.message.includes('timed out'))) {
-      throw error;
-    }
-
-    const fallback = await postChatCompletionOnce(deps, { ...args, model: RECOMMENDED_FREE_MODEL });
-    return { response: fallback, model: RECOMMENDED_FREE_MODEL, usedProviderFallback: true };
-  }
+  const response = await postChatCompletionOnce(deps, args);
+  return { response, model: args.model, usedProviderFallback: false };
 }
 
 /**
@@ -412,6 +494,7 @@ export async function callStructured<T>(
 
   const resolved = resolveModel(args.role, args.modelConfig);
   const systemPrompt = contextualizeSystemPrompt(args.role, resolved.model, args.systemPrompt);
+  const jsonSchema = z.toJSONSchema(args.schema, { target: 'draft-07' }) as Record<string, unknown>;
 
   let userPrompt = args.userPrompt;
   let activeModel = resolved.model;
@@ -424,12 +507,22 @@ export async function callStructured<T>(
       model: activeModel,
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
+        {
+          role: 'user',
+          content: args.referenceImageUrls !== undefined && args.referenceImageUrls.length > 0
+            ? [
+                { type: 'text', text: userPrompt },
+                ...args.referenceImageUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+              ]
+            : userPrompt,
+        },
       ],
       jsonMode: true,
+      jsonSchema,
       // Structured roles should be deterministic; creativity belongs in the
       // streamed narrator call, not in validator/gatekeeper JSON.
       temperature: 0.1,
+      maxTokens: STRUCTURED_MAX_TOKENS,
     });
     activeModel = request.model;
     providerFallbackUsed ||= request.usedProviderFallback;
@@ -488,15 +581,6 @@ export async function callStructured<T>(
           'Respond again with valid JSON matching the required shape.',
         ].join('\n\n');
 
-        // A local model can be reachable yet repeatedly fail the JSON
-        // contract. Retry once through the hosted fallback instead of asking
-        // the same malformed-output model to correct itself again. This keeps
-        // local-first deployments fast while preserving the structured-output
-        // guarantee for validators, gatekeepers, and extractors.
-        if (isOllamaModel(activeModel)) {
-          activeModel = RECOMMENDED_FREE_MODEL;
-          providerFallbackUsed = true;
-        }
         continue;
       }
 
@@ -731,6 +815,7 @@ export async function streamNarration(
     temperature: 0.8,
     frequencyPenalty: 0.35,
     presencePenalty: 0.1,
+    maxTokens: NARRATION_MAX_TOKENS,
   });
   const { response, model: activeModel, usedProviderFallback } = request;
 

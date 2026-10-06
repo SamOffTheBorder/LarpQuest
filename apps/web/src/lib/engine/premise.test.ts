@@ -20,8 +20,17 @@ const state = vi.hoisted(() => ({
   entities: [] as { storyId: string; type: string; name: string; data: unknown }[],
   modelResponses: [] as unknown[],
   modelPrompts: [] as string[],
+  modelConfigs: [] as unknown[],
   entityFailures: new Set<string>(),
   usageRows: [] as { role: string; storyId: string | null; userId: string | null }[],
+  createStoryInputs: [] as Record<string, unknown>[],
+  arcDraftBehavior: 'ok' as 'ok' | 'throw',
+  arcDraftSeeds: [] as string[],
+  stashedArcPlans: [] as unknown[],
+  privateBeatBehavior: 'ok' as 'ok' | 'throw',
+  privateBeatCalls: [] as { storyId: string; userId: string; arcName: string; beat: unknown }[],
+  universeVersionBehavior: 'ok' as 'ok' | 'throw',
+  entitySchema: { entity_types: {} } as { entity_types: Record<string, { label: string; fields: unknown[] }> },
 }));
 
 // gateway.ts (imported below via vi.importActual, since only callStructured
@@ -63,9 +72,10 @@ vi.mock('@/lib/ai/gateway', async () => {
     ...actual,
     async callStructured(
       deps: { usage: { record: (e: unknown) => Promise<void> } },
-      args: { role: string; userPrompt: string; schema: { parse: (v: unknown) => unknown } },
+      args: { role: string; userPrompt: string; modelConfig: unknown; schema: { parse: (v: unknown) => unknown } },
     ) {
       state.modelPrompts.push(args.userPrompt);
+      state.modelConfigs.push(args.modelConfig);
       await deps.usage.record({ role: args.role });
 
       const next = state.modelResponses.shift();
@@ -82,10 +92,11 @@ vi.mock('@/lib/ai/gateway', async () => {
 });
 
 vi.mock('@/lib/engine/stories', () => ({
-  createStory: async (userId: string, input: { title: string; universeId: string | null }) => {
+  createStory: async (userId: string, input: Record<string, unknown>) => {
+    state.createStoryInputs.push(input);
     const id = `story-${state.stories.size + 1}`;
-    state.stories.set(id, { id, ownerId: userId, title: input.title, worldLedger: {} });
-    return { id, title: input.title, universeId: input.universeId };
+    state.stories.set(id, { id, ownerId: userId, title: input.title as string, worldLedger: {} });
+    return { id, title: input.title as string, universeId: input.universeId as string | null };
   },
 }));
 
@@ -104,10 +115,38 @@ vi.mock('@/lib/engine/entities', () => ({
 }));
 
 vi.mock('@/lib/engine/universes', () => ({
-  getLatestUniverseVersion: async () => ({
-    canonBibleRulesOnly: { rules: ['no resurrection'] },
-    canonBibleSummary: null,
-  }),
+  getLatestUniverseVersion: async () => {
+    if (state.universeVersionBehavior === 'throw') {
+      throw new Error('universe lookup down');
+    }
+    return {
+      canonBibleRulesOnly: { rules: ['no resurrection'] },
+      canonBibleSummary: null,
+      entitySchema: state.entitySchema,
+    };
+  },
+}));
+
+vi.mock('@/lib/engine/world-authoring', () => ({
+  draftArcPlan: async (_storyId: string, _userId: string, seed?: string) => {
+    if (state.arcDraftBehavior === 'throw') {
+      throw new Error('arc planner down');
+    }
+    state.arcDraftSeeds.push(seed ?? '');
+    return [
+      { name: 'Opening Arc', summary: 'From the hooks.', characters: [], kind: 'plot', chaptersAway: 0 },
+    ];
+  },
+  stashArcPlanDraft: async (_storyId: string, plan: unknown) => {
+    state.stashedArcPlans.push(plan);
+  },
+  addPrivateArmedBeat: async (storyId: string, userId: string, arcName: string, beat: unknown) => {
+    state.privateBeatCalls.push({ storyId, userId, arcName, beat });
+    if (state.privateBeatBehavior === 'throw') {
+      throw new Error('beat scheduling down');
+    }
+    return [];
+  },
 }));
 
 vi.mock('@/lib/supabase/server', () => {
@@ -169,12 +208,25 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServiceRoleClient: () => ({ from }) };
 });
 
-const { approvePremise, editSection, acceptSection, rejectSection, generatePremise, NothingToRegenerateError, regeneratePremise, setCastMemberKept } =
-  await import('@/lib/engine/premise');
+const {
+  approvePremise,
+  editSection,
+  acceptSection,
+  rejectSection,
+  generatePremise,
+  NothingToRegenerateError,
+  regeneratePremise,
+  setCastMemberKept,
+  updateHook,
+  checkCastAgainstSchema,
+} = await import('@/lib/engine/premise');
 const { PremiseDraftNotFoundError } = await import('@/lib/engine/premise-drafts');
 const { effectiveContent, fromGenerated } = await import('@/lib/engine/premise-schema');
 
 const OWNER = 'user-1';
+
+/** Let a fire-and-forget `void promise.catch(...)` settle before asserting. */
+const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const generated = {
   title: 'The Long Fall',
@@ -182,10 +234,20 @@ const generated = {
   setting: 'A city built vertically, in perpetual rain.',
   openingSituation: 'The vault door closes early.',
   cast: [
-    { name: 'Vesper', type: 'character', role: 'fixer', description: 'Runs the crew.' },
-    { name: 'Tan', type: 'character', role: 'infiltrator', description: 'Gets inside.' },
+    {
+      name: 'Vesper',
+      type: 'character',
+      role: 'fixer',
+      description: 'Runs the crew.',
+      capabilities: [],
+      privateTrigger: {
+        summary: 'Vesper learns who tipped off the arcology.',
+        trigger: 'The informant is unmasked on-page.',
+      },
+    },
+    { name: 'Tan', type: 'character', role: 'infiltrator', description: 'Gets inside.', capabilities: [] },
   ],
-  hooks: ['Someone tipped off the arcology.'],
+  hooks: [{ description: 'Someone tipped off the arcology.', gate: 'The informant is named on-page.' }],
   toneGuidance: 'Wry and tense.',
 };
 
@@ -195,8 +257,8 @@ const rewritten = {
   tldr: 'A totally different pitch.',
   setting: 'A rewritten setting the owner never asked for.',
   openingSituation: 'A different opening.',
-  cast: [{ name: 'Nobody', type: 'character', role: 'stranger', description: 'New.' }],
-  hooks: ['A different hook.'],
+  cast: [{ name: 'Nobody', type: 'character', role: 'stranger', description: 'New.', capabilities: [] }],
+  hooks: [{ description: 'A different hook.', gate: '' }],
   toneGuidance: 'Different tone.',
 };
 
@@ -232,8 +294,17 @@ beforeEach(() => {
   state.entities.length = 0;
   state.modelResponses.length = 0;
   state.modelPrompts.length = 0;
+  state.modelConfigs.length = 0;
   state.entityFailures.clear();
   state.usageRows.length = 0;
+  state.createStoryInputs.length = 0;
+  state.arcDraftBehavior = 'ok';
+  state.arcDraftSeeds.length = 0;
+  state.stashedArcPlans.length = 0;
+  state.privateBeatBehavior = 'ok';
+  state.privateBeatCalls.length = 0;
+  state.universeVersionBehavior = 'ok';
+  state.entitySchema = { entity_types: {} };
 });
 
 describe('generatePremise', () => {
@@ -254,6 +325,69 @@ describe('generatePremise', () => {
 
     await expect(generatePremise(id, OWNER)).rejects.toThrow('transport exploded');
     expect(state.drafts.get(id)?.premise).toEqual({});
+  });
+
+  it('resolves the premise model from the fast hybrid preset by default', async () => {
+    const id = seedDraft();
+    state.modelResponses.push(generated);
+
+    await generatePremise(id, OWNER);
+
+    // fastDefaultModelConfig(): hosted narrator/premise, local strict roles.
+    const config = state.modelConfigs[0] as Record<string, string>;
+    expect(config.premise).toBe('openrouter/free');
+    expect(config.validator).toContain('ollama/');
+  });
+
+  it('resolves the premise model from the local preset when the GM chose it', async () => {
+    const id = seedDraft({
+      input: {
+        pitch: 'A heist that goes wrong immediately.',
+        settingSketch: '',
+        toneNotes: '',
+        mustInclude: '',
+        mustAvoid: '',
+        castSize: 2,
+        contentRating: 'teen',
+        universeId: null,
+        useLocalModelPreset: true,
+      },
+    });
+    state.modelResponses.push(generated);
+
+    await generatePremise(id, OWNER);
+
+    const config = state.modelConfigs[0] as Record<string, string>;
+    expect(config.premise).toContain('ollama/');
+    expect(config.narrator).toContain('ollama/');
+    expect(config.validator).toContain('ollama/');
+  });
+
+  it('merges the GM per-role overrides over the base preset for premise generation', async () => {
+    const id = seedDraft({
+      input: {
+        pitch: 'A heist that goes wrong immediately.',
+        settingSketch: '',
+        toneNotes: '',
+        mustInclude: '',
+        mustAvoid: '',
+        castSize: 2,
+        contentRating: 'teen',
+        universeId: null,
+        useLocalModelPreset: false,
+        modelConfig: { premise: 'anthropic/claude-sonnet-4.5', narrator: 'x-ai/grok-4' },
+      },
+    });
+    state.modelResponses.push(generated);
+
+    await generatePremise(id, OWNER);
+
+    const config = state.modelConfigs[0] as Record<string, string>;
+    // Overrides win…
+    expect(config.premise).toBe('anthropic/claude-sonnet-4.5');
+    expect(config.narrator).toBe('x-ai/grok-4');
+    // …and unset roles keep the fast-hybrid base.
+    expect(config.validator).toContain('ollama/');
   });
 
   it('refuses a draft the user does not own', async () => {
@@ -365,6 +499,114 @@ describe('setCastMemberKept', () => {
   });
 });
 
+describe('updateHook', () => {
+  it("edits one hook's description and gate, leaving others untouched", async () => {
+    const twoHooks = {
+      ...generated,
+      hooks: [
+        { description: 'First hook.', gate: 'First gate.' },
+        { description: 'Second hook.', gate: 'Second gate.' },
+      ],
+    };
+    const id = seedDraft({ premise: fromGenerated(twoHooks) });
+
+    const draft = await updateHook(id, OWNER, 0, { description: 'Rewritten first hook.', gate: 'New gate.' });
+    const hooks = effectiveContent(draft.premise!, 'hooks');
+
+    expect(hooks[0]).toEqual({ description: 'Rewritten first hook.', gate: 'New gate.' });
+    expect(hooks[1]).toEqual({ description: 'Second hook.', gate: 'Second gate.' });
+  });
+
+  it('marks the hooks section edited', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    const draft = await updateHook(id, OWNER, 0, { description: 'Edited.', gate: '' });
+
+    expect(draft.premise!.hooks.status).toBe('edited');
+  });
+
+  it('rejects an index outside the hooks list', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await expect(updateHook(id, OWNER, 5, { description: 'x', gate: '' })).rejects.toThrow(
+      'No hook at index 5',
+    );
+  });
+});
+
+describe('checkCastAgainstSchema', () => {
+  it('returns no warnings when no universe is pinned', async () => {
+    const cast = effectiveContent(fromGenerated(generated), 'cast');
+
+    expect(await checkCastAgainstSchema(null, cast)).toEqual({});
+  });
+
+  it('flags a cast member whose type is not in the universe schema', async () => {
+    state.entitySchema = { entity_types: { ninja: { label: 'Ninja', fields: [] } } };
+    const cast = effectiveContent(fromGenerated(generated), 'cast'); // type: 'character'
+
+    const warnings = await checkCastAgainstSchema('universe-1', cast);
+
+    expect(warnings.Vesper).toBeDefined();
+    expect(warnings.Vesper![0]).toContain('character');
+  });
+
+  it('returns no warning for a recognized type with no capabilities', async () => {
+    state.entitySchema = { entity_types: { character: { label: 'Character', fields: [] } } };
+    const cast = [
+      { name: 'Tan', type: 'character', role: 'infiltrator', description: 'x', kept: true, capabilities: [] },
+    ];
+
+    expect(await checkCastAgainstSchema('universe-1', cast)).toEqual({});
+  });
+
+  it('flags capabilities with nowhere in the schema to live', async () => {
+    state.entitySchema = { entity_types: { character: { label: 'Character', fields: [] } } };
+    const cast = [
+      {
+        name: 'Vesper',
+        type: 'character',
+        role: 'fixer',
+        description: 'x',
+        kept: true,
+        capabilities: [{ name: 'Reads a room', limit: 'Once per scene.' }],
+      },
+    ];
+
+    const warnings = await checkCastAgainstSchema('universe-1', cast);
+
+    expect(warnings.Vesper).toBeDefined();
+    expect(warnings.Vesper![0]).toContain('capabilities');
+  });
+
+  it('returns no warning when the schema has a capability_list field for the type', async () => {
+    state.entitySchema = {
+      entity_types: {
+        character: { label: 'Character', fields: [{ key: 'jutsu', type: 'capability_list' }] },
+      },
+    };
+    const cast = [
+      {
+        name: 'Vesper',
+        type: 'character',
+        role: 'fixer',
+        description: 'x',
+        kept: true,
+        capabilities: [{ name: 'Reads a room', limit: 'Once per scene.' }],
+      },
+    ];
+
+    expect(await checkCastAgainstSchema('universe-1', cast)).toEqual({});
+  });
+
+  it('returns no warnings, rather than throwing, when the universe lookup fails', async () => {
+    state.universeVersionBehavior = 'throw';
+    const cast = effectiveContent(fromGenerated(generated), 'cast');
+
+    expect(await checkCastAgainstSchema('universe-1', cast)).toEqual({});
+  });
+});
+
 describe('approvePremise', () => {
   it('creates the story, seeds the ledger, and seeds the kept cast as entities', async () => {
     const id = seedDraft({ premise: fromGenerated(generated) });
@@ -392,6 +634,165 @@ describe('approvePremise', () => {
     await approvePremise(id, OWNER);
 
     expect(state.entities.map((e) => e.name)).toEqual(['Vesper']);
+  });
+
+  it("schedules a kept cast member's private trigger as a beat", async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    const { storyId } = await approvePremise(id, OWNER);
+
+    expect(state.privateBeatCalls).toHaveLength(1);
+    expect(state.privateBeatCalls[0]).toMatchObject({
+      storyId,
+      userId: OWNER,
+      arcName: 'Vesper',
+      beat: {
+        summary: 'Vesper learns who tipped off the arcology.',
+        trigger: 'The informant is unmasked on-page.',
+      },
+    });
+  });
+
+  it('never schedules a beat for a cast member with no private trigger', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await approvePremise(id, OWNER);
+
+    // Only Vesper has a privateTrigger in the fixture; Tan must not appear.
+    expect(state.privateBeatCalls.map((c) => c.arcName)).toEqual(['Vesper']);
+  });
+
+  it('never schedules a beat for a cast member that was cut', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+    await setCastMemberKept(id, OWNER, 0, false); // Cut Vesper, the one with a trigger.
+
+    await approvePremise(id, OWNER);
+
+    expect(state.privateBeatCalls).toEqual([]);
+  });
+
+  it('does not fail approval or affect failedCast when beat scheduling throws', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+    state.privateBeatBehavior = 'throw';
+
+    const { storyId, failedCast } = await approvePremise(id, OWNER);
+
+    expect(storyId).toBeTruthy();
+    expect(failedCast).toEqual([]);
+    // The entity itself is still created even though scheduling its beat failed.
+    expect(state.entities.map((e) => e.name)).toEqual(['Vesper', 'Tan']);
+  });
+
+  it('carries the GM-chosen model preset into createStory', async () => {
+    const withPreset = seedDraft({
+      premise: fromGenerated(generated),
+      input: {
+        pitch: 'A heist that goes wrong immediately.',
+        settingSketch: '',
+        toneNotes: '',
+        mustInclude: '',
+        mustAvoid: '',
+        castSize: 2,
+        contentRating: 'teen',
+        universeId: null,
+        useLocalModelPreset: true,
+      },
+    });
+
+    await approvePremise(withPreset, OWNER);
+
+    expect(state.createStoryInputs[0]).toMatchObject({ useLocalModelPreset: true });
+  });
+
+  it('carries the GM per-role overrides into createStory alongside the base preset', async () => {
+    const withOverrides = seedDraft({
+      premise: fromGenerated(generated),
+      input: {
+        pitch: 'A heist that goes wrong immediately.',
+        settingSketch: '',
+        toneNotes: '',
+        mustInclude: '',
+        mustAvoid: '',
+        castSize: 2,
+        contentRating: 'teen',
+        universeId: null,
+        useLocalModelPreset: false,
+        modelConfig: { premise: 'anthropic/claude-sonnet-4.5', narrator: 'x-ai/grok-4' },
+      },
+    });
+
+    await approvePremise(withOverrides, OWNER);
+
+    expect(state.createStoryInputs[0]).toMatchObject({
+      useLocalModelPreset: false,
+      modelConfig: { premise: 'anthropic/claude-sonnet-4.5', narrator: 'x-ai/grok-4' },
+    });
+  });
+
+  it('omits modelConfig from createStory when the GM set no per-role overrides', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await approvePremise(id, OWNER);
+
+    expect(state.createStoryInputs[0]).not.toHaveProperty('modelConfig');
+  });
+
+  it('defaults createStory to the hosted preset when the GM did not choose local', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await approvePremise(id, OWNER);
+
+    expect(state.createStoryInputs[0]).toMatchObject({ useLocalModelPreset: false });
+  });
+
+  it('drafts and stashes a starter arc plan from the premise hooks in the background', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await approvePremise(id, OWNER);
+    await flushMicrotasks();
+
+    expect(state.arcDraftSeeds).toHaveLength(1);
+    expect(state.arcDraftSeeds[0]).toContain('Unresolved hooks');
+    expect(state.stashedArcPlans).toHaveLength(1);
+  });
+
+  it("threads a hook's gate into the starter arc-plan seed", async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+
+    await approvePremise(id, OWNER);
+    await flushMicrotasks();
+
+    expect(state.arcDraftSeeds[0]).toContain(
+      'Someone tipped off the arcology. (fires when: The informant is named on-page.)',
+    );
+  });
+
+  it('degrades a gate-less hook to its description alone in the seed', async () => {
+    const noGate = {
+      ...generated,
+      hooks: [{ description: 'A quiet thread with no known trigger.', gate: '' }],
+    };
+    const id = seedDraft({ premise: fromGenerated(noGate) });
+
+    await approvePremise(id, OWNER);
+    await flushMicrotasks();
+
+    expect(state.arcDraftSeeds[0]).toContain('A quiet thread with no known trigger.');
+    expect(state.arcDraftSeeds[0]).not.toContain('fires when:');
+  });
+
+  it('still returns from approval when the background arc-plan draft throws', async () => {
+    const id = seedDraft({ premise: fromGenerated(generated) });
+    state.arcDraftBehavior = 'throw';
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { storyId } = await approvePremise(id, OWNER);
+    await flushMicrotasks();
+
+    expect(state.stories.has(storyId)).toBe(true);
+    expect(state.stashedArcPlans).toHaveLength(0);
+    expect(errorSpy).toHaveBeenCalledWith('starter arc-plan draft failed', expect.any(Object));
+    errorSpy.mockRestore();
   });
 
   it('succeeds with no entities when every member was cut', async () => {

@@ -13,12 +13,14 @@ export function EditSchemaEntityForm({
   entitySchema,
   entityType,
   data,
+  canRoll = false,
 }: {
   storyId: string;
   entityId: string;
   entitySchema: EntitySchema;
   entityType: string;
   data: Record<string, unknown>;
+  canRoll?: boolean;
 }) {
   const boundAction = updateSchemaEntityAction.bind(null, storyId, entityId);
 
@@ -32,6 +34,7 @@ export function EditSchemaEntityForm({
       submitLabel="Save"
       pendingLabel="Saving…"
       errorMessage={(state) => (state.status === 'error' ? state.message : undefined)}
+      canRoll={canRoll}
     />
   );
 }

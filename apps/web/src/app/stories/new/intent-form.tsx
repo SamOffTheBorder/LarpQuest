@@ -7,10 +7,15 @@ import {
   generatePremiseAction,
   type CreateStoryState,
 } from '@/app/stories/new/actions';
+import { startGuidedWorldAction, type GuidedState } from '@/app/stories/new/guided-actions';
+import { PremiseModelGrid } from '@/app/stories/new/premise-model-grid';
+import type { FreeModel } from '@/lib/ai/openrouter-models';
+import type { LocalModel } from '@/lib/ai/ollama-models';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 import { MAX_CAST_SIZE, MIN_CAST_SIZE } from '@/lib/engine/premise-schema';
 import { Button } from '@/components/ui/button';
+import { GenerationProgress } from '@/components/generation-progress';
 import {
   Card,
   CardContent,
@@ -34,7 +39,9 @@ import { Textarea } from '@/components/ui/textarea';
  * Every field here is open text or a number. There is deliberately no genre
  * or media-type picker — the guidance comes from what each field asks and its
  * placeholder, not from a menu of answers, so no genre token ever reaches the
- * engine (CLAUDE.md constraint #1).
+ * engine (CLAUDE.md constraint #1). The universe control IS a picker, but its
+ * options are universe records the GM may pin, not categories — nothing
+ * branches on which one is chosen.
  *
  * Two submit paths share the form: generate a premise, or skip straight to a
  * blank story. Skipping needs a title, so it reveals one rather than
@@ -42,6 +49,13 @@ import { Textarea } from '@/components/ui/textarea';
  */
 
 const initialState: CreateStoryState = { status: 'idle' };
+
+export interface PinnableUniverseOption {
+  id: string;
+  name: string;
+}
+
+const FREEFORM_UNIVERSE = '';
 
 const RATING_LABELS: Record<(typeof CONTENT_RATINGS)[number], string> = {
   everyone: 'Everyone',
@@ -54,9 +68,82 @@ const CHAPTER_FORMAT_LABELS: Record<(typeof CHAPTER_FORMATS)[number], string> = 
   campaign: 'Campaign — choices, checks, status, and options',
 };
 
-export function IntentForm() {
+/**
+ * The universe picker. Options are universe records the GM may pin, plus a
+ * "Freeform" default — never a genre or media-type menu (CLAUDE.md #1).
+ */
+function UniverseField({
+  id,
+  universes,
+}: {
+  id: string;
+  universes: PinnableUniverseOption[];
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        Universe
+      </label>
+      <Select name="universeId" defaultValue={FREEFORM_UNIVERSE}>
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={FREEFORM_UNIVERSE}>Freeform — no universe</SelectItem>
+          {universes.map((universe) => (
+            <SelectItem key={universe.id} value={universe.id}>
+              {universe.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        Pins this story to that universe&apos;s schema and progression model, and writes the premise
+        to sit inside its canon.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The model section, shared by the premise and skip paths. A base preset plus
+ * a per-role override grid — the same surface a story's Model Settings gives,
+ * available before the story exists. On the premise path the `premise` role's
+ * pick writes the premise immediately; on both paths every pick seeds the
+ * created story's `model_config`.
+ */
+function ModelSection({
+  freeModels,
+  localModels,
+}: {
+  freeModels: FreeModel[];
+  localModels: LocalModel[];
+}) {
+  return (
+    <details className="rounded-md border border-border p-3">
+      <summary className="cursor-pointer text-sm font-medium">Model settings</summary>
+      <div className="mt-3">
+        <PremiseModelGrid freeModels={freeModels} localModels={localModels} />
+      </div>
+    </details>
+  );
+}
+
+export function IntentForm({
+  universes = [],
+  freeModels = [],
+  localModels = [],
+}: {
+  universes?: PinnableUniverseOption[];
+  freeModels?: FreeModel[];
+  localModels?: LocalModel[];
+}) {
   const [state, action, pending] = useActionState(generatePremiseAction, initialState);
   const [skipState, skipAction, skipPending] = useActionState(createStoryAction, initialState);
+  const [guidedState, guidedAction, guidedPending] = useActionState(
+    startGuidedWorldAction,
+    { status: 'idle' } as GuidedState,
+  );
   const [showMore, setShowMore] = useState(false);
   const [skipping, setSkipping] = useState(false);
 
@@ -102,16 +189,7 @@ export function IntentForm() {
               </Select>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="skipUniverseId" className="text-sm font-medium">
-                Universe (optional)
-              </label>
-              <Input
-                id="skipUniverseId"
-                name="universeId"
-                placeholder="Universe ID — leave blank for freeform"
-              />
-            </div>
+            <UniverseField id="skipUniverseId" universes={universes} />
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="skipChapterFormat" className="text-sm font-medium">
@@ -131,25 +209,7 @@ export function IntentForm() {
               </Select>
             </div>
 
-            <label htmlFor="useLocalModelPreset" className="flex items-start gap-2 text-sm">
-              <input
-                id="useLocalModelPreset"
-                name="useLocalModelPreset"
-                type="checkbox"
-                className="mt-0.5"
-              />
-              <span>
-                <span className="font-medium">Use local models (Ollama)</span>
-                <span className="block text-xs text-muted-foreground">
-                  By default, StoryForge uses a fast hybrid profile: OpenRouter for narration and
-                  local models for checking and bookkeeping. This checkbox makes all text roles
-                  local instead.
-                  {/*
-                  hosted defaults. Requires Ollama running on this machine — see the local
-                  deployment guide. */}
-                </span>
-              </span>
-            </label>
+            <ModelSection freeModels={freeModels} localModels={localModels} />
 
             {skipState.status === 'error' && (
               <p className="text-sm text-destructive">{skipState.message}</p>
@@ -316,19 +376,25 @@ export function IntentForm() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="universeId" className="text-sm font-medium">
-                  Universe
+                <label htmlFor="sourceText" className="text-sm font-medium">
+                  Source material (optional)
                 </label>
-                <Input
-                  id="universeId"
-                  name="universeId"
-                  placeholder="Universe ID — leave blank for freeform"
+                <Textarea
+                  id="sourceText"
+                  name="sourceText"
+                  rows={3}
+                  maxLength={50000}
+                  placeholder="Paste a wiki page, episode summaries, or your own notes. Only used by &quot;Build the world&quot; — it makes the canon far more accurate than working from the title alone."
                 />
                 <p className="text-xs text-muted-foreground">
-                  Pins this story to that universe&apos;s schema and progression model, and
-                  writes the premise to sit inside its canon.
+                  Leave this blank and the world is researched from its name alone, which works well for
+                  well-known settings.
                 </p>
               </div>
+
+              <UniverseField id="universeId" universes={universes} />
+
+              <ModelSection freeModels={freeModels} localModels={localModels} />
             </div>
           )}
 
@@ -336,14 +402,29 @@ export function IntentForm() {
             <p className="text-sm text-destructive">{state.message}</p>
           )}
 
+          {guidedState.status === 'error' && (
+            <p className="text-sm text-destructive">{guidedState.message}</p>
+          )}
+
+          {pending && <GenerationProgress label="Writing and validating your premise…" />}
+          {guidedPending && <GenerationProgress label="Working out which world this is…" />}
+
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={pending}>
-              {pending ? 'Writing a premise…' : 'Generate premise'}
+            <Button type="submit" formAction={guidedAction} disabled={pending || guidedPending}>
+              {guidedPending ? 'Setting up…' : 'Build the world, then the story'}
+            </Button>
+            <Button type="submit" variant="outline" disabled={pending || guidedPending}>
+              {pending ? 'Writing a premise…' : 'Just write a premise'}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setSkipping(true)}>
               Skip and start blank
             </Button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            <strong>Build the world</strong> researches the setting your pitch names — its rules, factions, and
+            what characters track — then writes the premise inside it. Takes a few minutes.{' '}
+            <strong>Just write a premise</strong> skips straight to the story and invents the world as it goes.
+          </p>
         </form>
       </CardContent>
     </Card>

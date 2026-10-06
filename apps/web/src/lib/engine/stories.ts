@@ -11,7 +11,7 @@ import {
   readChapterFormat,
   type ChapterFormat,
 } from '@/lib/engine/chapter-formats';
-import { readTalkativeness } from '@/lib/engine/turn-modes';
+import { readCombatPause, readResourceRegen, readTalkativeness } from '@/lib/engine/turn-modes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
@@ -36,11 +36,18 @@ export const createStoryInputSchema = z.object({
   universeId: z.string().uuid().nullable().default(null),
   chapterFormat: z.enum(CHAPTER_FORMATS).default('standard'),
   /**
-   * Seeds `model_config` with the local Ollama preset instead of the default
-   * fast hybrid profile. Defaults false so new stories use OpenRouter for
-   * narration and local models for structured checks when available.
+   * Chooses the base preset `model_config` is seeded from: `false` (default)
+   * the fast hybrid profile, `true` the all-local Ollama preset.
    */
   useLocalModelPreset: z.boolean().default(false),
+  /**
+   * Per-role model overrides merged *over* the base preset chosen by
+   * `useLocalModelPreset` (override wins; an absent role keeps the preset's
+   * model). The premise flow passes the overrides the GM set on the creation
+   * screen here, so the story runs on the same models that wrote its premise.
+   * Absent for the plain blank-story path with no grid overrides.
+   */
+  modelConfig: modelConfigSchema.optional(),
 });
 
 export type CreateStoryInput = z.input<typeof createStoryInputSchema>;
@@ -61,6 +68,8 @@ export interface Story extends StorySummary {
   universeVersion: number | null;
   chapterFormat: ChapterFormat;
   talkativeness: number;
+  combatPause: string;
+  resourceRegen: string;
 }
 
 interface StoryRow {
@@ -106,6 +115,8 @@ function toStory(row: StoryRow): Story {
     universeVersion: row.universe_version,
     chapterFormat: readChapterFormat(row.turn_config),
     talkativeness: readTalkativeness(row.turn_config),
+    combatPause: readCombatPause(row.turn_config),
+    resourceRegen: readResourceRegen(row.turn_config),
   };
 }
 
@@ -180,6 +191,33 @@ export async function getStory(storyId: string, userId: string): Promise<Story> 
   return toStory(data);
 }
 
+/** Owner or GM only. Renames a story without changing its generated canon. */
+export async function updateStoryTitle(
+  storyId: string,
+  userId: string,
+  title: string,
+): Promise<Story> {
+  try {
+    await requireRole(storyId, userId, ['owner', 'gm']);
+  } catch (error) {
+    if (error instanceof InsufficientRoleError) throw new StoryNotFoundError(storyId);
+    throw error;
+  }
+
+  const parsed = createStoryInputSchema.shape.title.parse(title);
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('stories')
+    .update({ title: parsed })
+    .eq('id', storyId)
+    .select(STORY_COLUMNS)
+    .maybeSingle();
+
+  if (error !== null) throw new Error(`Failed to update story name: ${error.message}`);
+  if (data === null) throw new StoryNotFoundError(storyId);
+  return toStory(data);
+}
+
 /**
  * Owner or GM only. Replaces the story's model_config wholesale — the caller
  * is expected to have merged with the existing config first if it wants a
@@ -247,9 +285,10 @@ export async function createStory(userId: string, input: CreateStoryInput): Prom
     p_owner_id: userId,
     p_title: parsed.title,
     p_content_rating: parsed.contentRating,
-    p_model_config: toJson(
-      parsed.useLocalModelPreset ? localModelConfig() : fastDefaultModelConfig(),
-    ),
+    p_model_config: toJson({
+      ...(parsed.useLocalModelPreset ? localModelConfig() : fastDefaultModelConfig()),
+      ...(parsed.modelConfig ?? {}),
+    }),
     ...(pin !== null ? { p_universe_id: pin.universeId, p_universe_version: pin.version } : {}),
   });
 

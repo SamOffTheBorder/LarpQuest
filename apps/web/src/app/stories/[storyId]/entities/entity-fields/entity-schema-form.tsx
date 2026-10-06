@@ -28,6 +28,7 @@ export interface EntitySchemaFormProps {
   submitLabel: string;
   pendingLabel: string;
   errorMessage: (state: EntityActionState) => string | undefined;
+  canRoll?: boolean;
 }
 
 export function EntitySchemaForm({
@@ -39,6 +40,7 @@ export function EntitySchemaForm({
   submitLabel,
   pendingLabel,
   errorMessage,
+  canRoll = false,
 }: EntitySchemaFormProps) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const definition = entitySchema.entity_types[entityType];
@@ -57,6 +59,7 @@ export function EntitySchemaForm({
           field={field}
           name={fieldFormName(field.key)}
           defaultValue={data[field.key]}
+          canRoll={canRoll}
         />
       ))}
 

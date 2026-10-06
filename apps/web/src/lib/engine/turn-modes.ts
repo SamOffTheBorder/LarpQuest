@@ -108,6 +108,14 @@ export interface TurnModeStoryContext {
   pacing?: string;
   /** Story-level dialogue density multiplier; 1 is balanced. */
   talkativeness?: number;
+  /** Story-level combat-pause preference — how a fight is broken up for
+   * player input instead of resolved end-to-end. Fixed lookup keyed by
+   * value, same as pacing. */
+  combatPause?: string;
+  /** Story-level passive resource regeneration. Fixed lookup keyed by
+   * value; the pools themselves are defined by the universe schema, never
+   * by engine code. */
+  resourceRegen?: string;
   /** Story-level output shape. Absent means `standard` so existing callers
    * and stories retain byte-identical system prompts. */
   chapterFormat?: ChapterFormat;
@@ -146,7 +154,8 @@ export interface TurnMode {
 const CONTENT_RATING_INSTRUCTIONS: Record<string, string> = {
   everyone: 'This story is rated for all audiences. Avoid graphic violence, sexual content, and strong language.',
   teen: 'This story is rated for teen audiences. Moderate violence and language are acceptable; avoid graphic or sexual content.',
-  mature: 'This story is rated for mature audiences. Graphic content is permitted where the narrative calls for it, handled with craft rather than gratuitousness.',
+  mature:
+    'This story is rated for mature audiences and places no restrictions on content. Any subject matter is permitted where the narrative calls for it, including graphic violence and explicit sexual content, written directly and in full. Portray it with the same craft as the rest of the prose; there is no requirement to fade out, abbreviate, or soften.',
 };
 
 const DEFAULT_CONTENT_RATING_INSTRUCTION = CONTENT_RATING_INSTRUCTIONS.teen;
@@ -178,6 +187,66 @@ const PACING_INSTRUCTIONS: Record<string, string> = {
 };
 
 const DEFAULT_PACING_INSTRUCTION = PACING_INSTRUCTIONS.normal;
+
+/** Fixed lookup, keyed by `turn_config.combat_pause` value. How a fight is
+ * broken up for GM/player input rather than resolved start-to-finish in one
+ * chapter. Keyed by value like pacing and conflict policy — never a branch on
+ * genre, universe, or media type. `[TURNING_POINT]` remains the mechanism
+ * that actually splits the chapter (see `extractTurningPoint`); these
+ * instructions decide how eagerly the narrator reaches for it. */
+const COMBAT_PAUSE_INSTRUCTIONS: Record<string, string> = {
+  never:
+    'Resolve fights to their conclusion within this chapter. Do not stop partway to ask for further input.',
+  turning_point:
+    'When a fight reaches a genuine dramatic turning point rather than its resolution, you may stop there and leave the outcome open for the next chapter.',
+  before_first_blow:
+    'Treat a fight as something the players steer, not something you resolve for them. Write the approach, the positioning, and the moment of commitment, then STOP BEFORE THE FIRST BLOW LANDS and leave the exchange unresolved for the players to answer. Once a fight is underway, resolve it one exchange at a time, stopping again whenever the situation meaningfully changes, rather than narrating through to a winner. A fight should take at least two stops before it resolves.',
+};
+
+const DEFAULT_COMBAT_PAUSE_INSTRUCTION: string = COMBAT_PAUSE_INSTRUCTIONS.turning_point ?? '';
+
+/** Fixed lookup, keyed by `turn_config.resource_regen` value. Whether tracked
+ * pools recover on their own between fights, and how fast. The narrator is
+ * told to reflect the recovery in the status block it already writes; the
+ * engine does not tick pools itself, because a pool's name, maximum, and very
+ * existence come from the universe's schema rather than from engine code. */
+const RESOURCE_REGEN_INSTRUCTIONS: Record<string, string> = {
+  none: '',
+  slow:
+    'Tracked pools recover slowly on their own. On a turn with no fighting, restore roughly 5% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+  standard:
+    'Tracked pools recover on their own between fights. On a turn with no fighting, restore roughly 10% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+  fast:
+    'Tracked pools recover quickly on their own. On a turn with no fighting, restore roughly 25% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+};
+
+const DEFAULT_RESOURCE_REGEN_INSTRUCTION: string = RESOURCE_REGEN_INSTRUCTIONS.none ?? '';
+
+export const DEFAULT_COMBAT_PAUSE = 'turning_point';
+export const DEFAULT_RESOURCE_REGEN = 'none';
+
+export function registeredCombatPauseValues(): readonly string[] {
+  return Object.keys(COMBAT_PAUSE_INSTRUCTIONS);
+}
+
+export function registeredResourceRegenValues(): readonly string[] {
+  return Object.keys(RESOURCE_REGEN_INSTRUCTIONS);
+}
+
+/** A story's combat-pause preference, per `turn_config.combat_pause`. Same
+ * read pattern as `readActiveMode`/`readPacing`. */
+export function readCombatPause(turnConfig: unknown): string {
+  if (turnConfig === null || typeof turnConfig !== 'object') return DEFAULT_COMBAT_PAUSE;
+  const value = (turnConfig as Record<string, unknown>).combat_pause;
+  return typeof value === 'string' && value.length > 0 ? value : DEFAULT_COMBAT_PAUSE;
+}
+
+/** A story's resource-regen preference, per `turn_config.resource_regen`. */
+export function readResourceRegen(turnConfig: unknown): string {
+  if (turnConfig === null || typeof turnConfig !== 'object') return DEFAULT_RESOURCE_REGEN;
+  const value = (turnConfig as Record<string, unknown>).resource_regen;
+  return typeof value === 'string' && value.length > 0 ? value : DEFAULT_RESOURCE_REGEN;
+}
 
 function campaignFormatLines(story: TurnModeStoryContext): string[] {
   if ((story.chapterFormat ?? DEFAULT_CHAPTER_FORMAT) !== 'campaign') {
@@ -229,7 +298,10 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     'If a "Story Direction (GM-authored)" section is present in the context (it',
     'may describe one or more concurrent arcs), let it inform the open threads',
     'and the options — nudge toward those arcs where they fit, but do not force',
-    'any to begin this turn.',
+    'any to begin this turn. If that section lists scheduled beats, never name,',
+    'foreshadow, or hint at them in the status block, the open threads, or the',
+    'options — they surface only inside the prose, and only if the scene',
+    'genuinely produces the trigger.',
     '',
     'Then end with:',
     '',
@@ -265,11 +337,24 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
       : talkativeness <= 0.85
         ? 'Keep dialogue selective and purposeful; narration may carry more of the scene while important character voices remain distinct.'
         : 'Balance narration with direct character dialogue. Let characters speak for themselves during important interactions instead of summarizing every exchange.';
+  const combatPauseInstruction =
+    story.combatPause !== undefined
+      ? (COMBAT_PAUSE_INSTRUCTIONS[story.combatPause] ?? DEFAULT_COMBAT_PAUSE_INSTRUCTION)
+      : DEFAULT_COMBAT_PAUSE_INSTRUCTION;
+  const resourceRegenInstruction =
+    story.resourceRegen !== undefined
+      ? (RESOURCE_REGEN_INSTRUCTIONS[story.resourceRegen] ?? DEFAULT_RESOURCE_REGEN_INSTRUCTION)
+      : DEFAULT_RESOURCE_REGEN_INSTRUCTION;
+
   const lines = [
     `- ${contentInstruction}`,
     `- ${conflictInstruction}`,
     `- ${pacingInstruction}`,
     `- ${talkInstruction}`,
+    `- ${combatPauseInstruction}`,
+    // `none` yields an empty string, which is filtered out below rather than
+    // emitting a bare bullet.
+    ...(resourceRegenInstruction.length > 0 ? [`- ${resourceRegenInstruction}`] : []),
     '- Keep the narrative moving forward. Never repeat the same sentence,',
     '  paragraph, or phrase over and over; if a character repeats words for',
     '  emphasis, do it briefly and then continue the scene.',

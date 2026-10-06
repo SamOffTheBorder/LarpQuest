@@ -7,7 +7,7 @@ import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { withUntrustedPreamble, untrustedSections } from '@/lib/ai/untrusted';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
-import { assertMember, requireRole } from '@/lib/engine/membership';
+import { assertMember, holdsRole, requireRole } from '@/lib/engine/membership';
 import { worldLedgerOperationSchema } from '@/lib/engine/world-advisor-schema';
 import type { WorldAdvisorRequest } from '@/lib/engine/world-advisor';
 import { getStory } from '@/lib/engine/stories';
@@ -117,6 +117,34 @@ export async function applyGmCanonEdit(
 
 // --- Arc plan ---
 
+/** Statuses match the reference campaigns' beat lifecycle (NarutoLarp GM.md). */
+export const BEAT_STATUSES = ['pending', 'armed', 'fired', 'void'] as const;
+export type BeatStatus = (typeof BEAT_STATUSES)[number];
+
+/**
+ * One scheduled beat inside an arc.
+ *
+ * `trigger` is free text describing the narrative condition that fires the
+ * beat ("a cell NPC dies in a fight the PC couldn't reach"). Nothing branches
+ * on its content — it is fed verbatim to the narrator and the `beat_checker`.
+ *
+ * Lifecycle: `pending` → `armed` (only the post-publish beat check) → `fired`
+ * (only an explicit owner/GM confirmation). `void` supersedes a beat without
+ * deleting its text, mirroring the campaigns' struck-through / dead-canon
+ * convention. `locked` marks a beat that fired on real play; a locked beat's
+ * text survives any later AI revision of the plan verbatim.
+ */
+const beatSchema = z.object({
+  summary: z.string().trim().min(1).max(2_000),
+  trigger: z.string().trim().min(1).max(1_000),
+  status: z.enum(BEAT_STATUSES).default('pending'),
+  locked: z.boolean().default(false),
+  /** An append-only audit line for each GM ruling / arming that touched this beat. */
+  revisionNote: z.string().trim().max(1_000).optional(),
+});
+
+export type Beat = z.infer<typeof beatSchema>;
+
 const arcEntrySchema = z.object({
   name: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(2_000),
@@ -133,6 +161,14 @@ const arcEntrySchema = z.object({
   /** A planning hint: names an earlier arc this one is meant to follow. Advisory
    * only — it does not gate `liveArcs` (marking an arc `active` is the signal). */
   startsAfter: z.string().trim().min(1).max(120).optional(),
+  /** `shared` feeds every surface; `gm_private` feeds the narrator and the beat
+   * check but is stripped from member views and all player-facing context. It
+   * does NOT gate `liveArcs` — a private arc still drives the narrator. */
+  visibility: z.enum(['shared', 'gm_private']).default('shared'),
+  /** Ordered scheduled beats. Optional — an arc with no beats behaves exactly
+   * as an arc did before this field existed. A `beats` value that fails
+   * validation degrades to no beats (see `readArcPlan`), never a broken plan. */
+  beats: z.array(beatSchema).max(50).optional(),
 });
 
 export const arcPlanSchema = z
@@ -176,11 +212,37 @@ function turnConfigOf(value: unknown): Record<string, unknown> {
 }
 
 /**
- * The story's arc plan. Member-gated. Never throws — a malformed stored plan
+ * The story's arc plan, with GM-private arcs stripped for anyone who is not
+ * the owner or a GM. Member-gated. Never throws — a malformed stored plan
  * reads as an empty plan, so a bad write can't break the World tab.
+ *
+ * This is the member-facing read. The narrator / beat-check path uses
+ * `getArcPlanForEngine`, which keeps every arc regardless of visibility.
  */
 export async function getArcPlan(storyId: string, userId: string): Promise<ArcPlan> {
   await assertMember(storyId, userId);
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+
+  if (error !== null || data === null) {
+    return [];
+  }
+
+  const plan = readArcPlan(data.turn_config);
+  const privileged = await holdsRole(storyId, userId, ['owner', 'gm']);
+  return privileged ? plan : stripPrivateArcs(plan);
+}
+
+/**
+ * The full arc plan for engine-internal use (context assembly, the post-publish
+ * beat check). Service-role, no member check, GM-private arcs retained. Never
+ * expose this result on a player-facing surface — that is `getArcPlan`'s job.
+ */
+export async function getArcPlanForEngine(storyId: string): Promise<ArcPlan> {
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from('stories')
@@ -201,39 +263,128 @@ export async function getArcPlan(storyId: string, userId: string): Promise<ArcPl
  */
 export async function setArcPlan(storyId: string, userId: string, plan: unknown): Promise<ArcPlan> {
   await requireRole(storyId, userId, ['owner', 'gm']);
-  const parsed = arcPlanSchema.parse(plan);
+  return persistArcPlan(storyId, plan);
+}
 
+/**
+ * Opaque-jsonb accessor for `buildTurnContext`, alongside `readPacing` etc.
+ *
+ * A whole-plan parse failure still yields `[]` (a bad write can't break the
+ * World tab). But a single arc whose `beats` list is malformed degrades to
+ * *that arc with no beats* rather than collapsing the entire plan — the beats
+ * field is advisory structure, and losing every arc because one beat is
+ * wrong-shaped would be a far worse failure than losing one arc's beats.
+ */
+export function readArcPlan(turnConfig: unknown): ArcPlan {
+  const config = turnConfigOf(turnConfig);
+
+  const parsed = arcPlanSchema.safeParse(config.arc_plan);
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  // Retry once with each arc's beats dropped; if that parses, we lost only the
+  // beats on whichever arcs were malformed, not the plan.
+  if (Array.isArray(config.arc_plan)) {
+    const withoutBeats = config.arc_plan.map((arc) =>
+      arc !== null && typeof arc === 'object' && !Array.isArray(arc)
+        ? (() => {
+            const { beats: _dropped, ...rest } = arc as Record<string, unknown>;
+            void _dropped;
+            return rest;
+          })()
+        : arc,
+    );
+    const retried = arcPlanSchema.safeParse(withoutBeats);
+    if (retried.success) {
+      return retried.data;
+    }
+  }
+
+  return [];
+}
+
+export const DEFAULT_TRACK = 'main';
+
+// --- Unconfirmed starter arc-plan draft ---
+//
+// `draftArcPlan` / `reviseArcPlan` normally hand the candidate plan straight to
+// the World-tab editor, which holds it in client state until the GM saves. The
+// one case that needs a server-side stash is the starter plan drafted in the
+// background at premise approval: the GM is being redirected into the new
+// story and won't see the World tab for a while. It lands on
+// `turn_config.arc_plan_draft` — NOT `arc_plan`, so it never feeds `liveArcs`
+// or the narrator — and the World tab pre-loads its draft-review state from it.
+
+/**
+ * Stash an unconfirmed candidate arc plan on the story. Service-role, no role
+ * check (the only caller is premise approval, acting as the story owner it
+ * just created). Overwrites any existing stash. Never touches `arc_plan`.
+ */
+export async function stashArcPlanDraft(storyId: string, plan: unknown): Promise<void> {
+  const parsed = arcPlanSchema.parse(plan);
   const supabase = createServiceRoleClient();
-  const { data: story, error: storyError } = await supabase
+  const { data: story, error: readError } = await supabase
     .from('stories')
     .select('turn_config')
     .eq('id', storyId)
     .single();
-
-  if (storyError !== null) {
-    throw new Error(`Failed to read story turn_config: ${storyError.message}`);
+  if (readError !== null) {
+    throw new Error(`Failed to read story turn_config: ${readError.message}`);
   }
-
   const turnConfig = turnConfigOf(story.turn_config);
-  const { error: updateError } = await supabase
+  const { error: writeError } = await supabase
     .from('stories')
-    .update({ turn_config: toJson({ ...turnConfig, arc_plan: parsed }) })
+    .update({ turn_config: toJson({ ...turnConfig, arc_plan_draft: parsed }) })
     .eq('id', storyId);
-
-  if (updateError !== null) {
-    throw new Error(`Failed to save the arc plan: ${updateError.message}`);
+  if (writeError !== null) {
+    throw new Error(`Failed to stash the arc-plan draft: ${writeError.message}`);
   }
-  return parsed;
 }
 
-/** Opaque-jsonb accessor for `buildTurnContext`, alongside `readPacing` etc. */
-export function readArcPlan(turnConfig: unknown): ArcPlan {
-  const config = turnConfigOf(turnConfig);
-  const parsed = arcPlanSchema.safeParse(config.arc_plan);
-  return parsed.success ? parsed.data : [];
+/** Read the unconfirmed starter draft, if one is waiting. Member-gated. */
+export async function getArcPlanDraft(storyId: string, userId: string): Promise<ArcPlan | null> {
+  await assertMember(storyId, userId);
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+  if (error !== null || data === null) {
+    return null;
+  }
+  const config = turnConfigOf(data.turn_config);
+  const parsed = arcPlanSchema.safeParse(config.arc_plan_draft);
+  return parsed.success && parsed.data.length > 0 ? parsed.data : null;
 }
 
-export const DEFAULT_TRACK = 'main';
+/** Clear the unconfirmed starter draft (GM saved it, or dismissed it). Owner/GM only. */
+export async function clearArcPlanDraft(storyId: string, userId: string): Promise<void> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+  const supabase = createServiceRoleClient();
+  const { data: story, error: readError } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+  if (readError !== null) {
+    throw new Error(`Failed to read story turn_config: ${readError.message}`);
+  }
+  const turnConfig = turnConfigOf(story.turn_config);
+  if (!('arc_plan_draft' in turnConfig)) {
+    return;
+  }
+  const { arc_plan_draft: _removed, ...rest } = turnConfig;
+  void _removed;
+  const { error: writeError } = await supabase
+    .from('stories')
+    .update({ turn_config: toJson(rest) })
+    .eq('id', storyId);
+  if (writeError !== null) {
+    throw new Error(`Failed to clear the arc-plan draft: ${writeError.message}`);
+  }
+}
 
 /**
  * Every arc the GM has marked `active` — all of them, in list order. Story arcs
@@ -253,6 +404,44 @@ export function liveArcs(plan: ArcPlan): ArcEntry[] {
  */
 export function currentArc(plan: ArcPlan): ArcEntry | null {
   return liveArcs(plan)[0] ?? null;
+}
+
+// --- Visibility ---
+//
+// `visibility` is applied at read time (member views) and at context-assembly
+// time (player-facing surfaces), NEVER in `liveArcs` — a `gm_private` arc that
+// is `active` still drives the narrator. Mirrors how `stripGmNotes` splits
+// chapter prose for readers vs. the model.
+
+/** Arcs the GM has marked private. Pure. */
+export function gmPrivateArcs(plan: ArcPlan): ArcEntry[] {
+  return plan.filter((arc) => arc.visibility === 'gm_private');
+}
+
+/** Arcs visible to every member. Pure. */
+export function sharedArcs(plan: ArcPlan): ArcEntry[] {
+  return plan.filter((arc) => arc.visibility !== 'gm_private');
+}
+
+/**
+ * A plan with every `gm_private` arc removed — the member-facing view for a
+ * player or spectator. Single named stripping point, the same discipline
+ * `stripGmNotes` applies to prose.
+ */
+export function stripPrivateArcs(plan: ArcPlan): ArcPlan {
+  return sharedArcs(plan);
+}
+
+/**
+ * The arc direction a player-facing surface (recap, summaries, options) may
+ * see: shared arcs only, and within them only `fired` beats. An `armed` or
+ * `pending` beat is authorial foreknowledge and never reaches a player.
+ */
+export function stripPrivateArcDirection(plan: ArcPlan): ArcPlan {
+  return sharedArcs(plan).map((arc) => ({
+    ...arc,
+    beats: arc.beats?.filter((beat) => beat.status === 'fired'),
+  }));
 }
 
 // --- AI drafting & revision ---
@@ -286,6 +475,12 @@ const ARC_PLANNER_PROMPT = withUntrustedPreamble(
     '  is running.',
     '- startsAfter (optional): the name of an earlier arc in this list this one is',
     '  meant to follow. A planning hint; never point it at a later arc or at itself.',
+    '- visibility (optional): "shared" (default) or "gm_private". Preserve whatever',
+    '  an existing arc already has; do not flip an arc\'s visibility.',
+    '- beats (optional): an ordered list of scheduled beats, each with a summary, a',
+    '  trigger (the narrative condition that fires it), a status, and a locked flag.',
+    '  Preserve every existing beat. NEVER alter the summary, trigger, status, or',
+    '  locked flag of a beat whose "locked" is true — reproduce it exactly.',
     '',
     'Do not invent established canon, change the world ledger, or alter any',
     'published chapter. Keep the plan to at most a handful of arcs.',
@@ -391,8 +586,39 @@ export async function draftArcPlan(
 }
 
 /**
+ * Restore every `locked` beat from `before` into `revised` verbatim, matched
+ * by arc name + beat trigger. This is the second half of the lock mechanism:
+ * the prompt tells the model not to touch a locked beat, and this guarantees
+ * it even if the model rewrites one anyway — the same belt-and-braces the
+ * premise pin uses.
+ */
+function restoreLockedBeats(before: ArcPlan, revised: ArcPlan): ArcPlan {
+  const lockedByArc = new Map<string, Beat[]>();
+  for (const arc of before) {
+    const locked = (arc.beats ?? []).filter((beat) => beat.locked);
+    if (locked.length > 0) {
+      lockedByArc.set(arc.name, locked);
+    }
+  }
+  if (lockedByArc.size === 0) {
+    return revised;
+  }
+
+  return revised.map((arc) => {
+    const locked = lockedByArc.get(arc.name);
+    if (locked === undefined) {
+      return arc;
+    }
+    const lockedTriggers = new Set(locked.map((beat) => beat.trigger));
+    const kept = (arc.beats ?? []).filter((beat) => !lockedTriggers.has(beat.trigger));
+    return { ...arc, beats: [...locked, ...kept] };
+  });
+}
+
+/**
  * Revise the existing arc plan with the model per a free-text instruction.
  * Owner/GM only. Returns the parsed revised plan for review — NOT persisted.
+ * Any `locked` beat in the current plan is restored verbatim afterward.
  */
 export async function reviseArcPlan(
   storyId: string,
@@ -405,6 +631,8 @@ export async function reviseArcPlan(
     throw new Error('Give a revision instruction between 1 and 1,000 characters.');
   }
 
+  const before = await getArcPlanForEngine(storyId);
+
   const context = await buildArcPlannerContext(storyId, userId);
   const ask = untrustedSections([
     {
@@ -413,5 +641,183 @@ export async function reviseArcPlan(
     },
   ]);
 
-  return runArcPlannerCall(storyId, userId, `${context}\n\n${ask}`);
+  const revised = await runArcPlannerCall(storyId, userId, `${context}\n\n${ask}`);
+  return restoreLockedBeats(before, revised);
+}
+
+// --- Beat lifecycle writers ---
+//
+// pending → armed  (only `armBeat`, called by the post-publish beat check)
+// armed   → fired  (only `fireBeat`, an explicit owner/GM confirmation)
+// any     → void   (`voidBeat`, an owner/GM supersede — text is retained)
+//
+// All owner/GM-only. Each appends a timestamped line to the beat's
+// `revisionNote` rather than overwriting it, so the ruling trail survives.
+
+/** A beat address inside a story's plan. */
+export interface BeatRef {
+  arcName: string;
+  beatIndex: number;
+}
+
+function appendRevisionNote(existing: string | undefined, line: string): string {
+  const stamped = `[${new Date().toISOString()}] ${line}`;
+  const next = existing === undefined || existing.length === 0 ? stamped : `${existing}\n${stamped}`;
+  // Keep within the schema cap, dropping the oldest lines first.
+  return next.length <= 1_000 ? next : next.slice(next.length - 1_000);
+}
+
+async function mutateBeat(
+  storyId: string,
+  userId: string,
+  ref: BeatRef,
+  mutate: (beat: Beat) => Beat,
+): Promise<ArcPlan> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+
+  const plan = await getArcPlanForEngine(storyId);
+  const arcIndex = plan.findIndex((arc) => arc.name === ref.arcName);
+  if (arcIndex === -1) {
+    throw new Error(`No arc named "${ref.arcName}" in this story's plan.`);
+  }
+  const arc = plan[arcIndex]!;
+  const beats = arc.beats ?? [];
+  if (ref.beatIndex < 0 || ref.beatIndex >= beats.length) {
+    throw new Error(`No beat at index ${ref.beatIndex} on arc "${ref.arcName}".`);
+  }
+
+  const nextBeats = beats.map((beat, index) => (index === ref.beatIndex ? mutate(beat) : beat));
+  const nextPlan: ArcPlan = plan.map((entry, index) =>
+    index === arcIndex ? { ...entry, beats: nextBeats } : entry,
+  );
+
+  // Persist through the same validated write `setArcPlan` uses, but skip its
+  // role check (already done) — write directly.
+  return persistArcPlan(storyId, nextPlan);
+}
+
+/** Shared write path for `setArcPlan` and the beat writers. Assumes the caller checked the role. */
+async function persistArcPlan(storyId: string, plan: unknown): Promise<ArcPlan> {
+  const parsed = arcPlanSchema.parse(plan);
+  const supabase = createServiceRoleClient();
+  const { data: story, error: storyError } = await supabase
+    .from('stories')
+    .select('turn_config')
+    .eq('id', storyId)
+    .single();
+  if (storyError !== null) {
+    throw new Error(`Failed to read story turn_config: ${storyError.message}`);
+  }
+  const turnConfig = turnConfigOf(story.turn_config);
+  const { error: updateError } = await supabase
+    .from('stories')
+    .update({ turn_config: toJson({ ...turnConfig, arc_plan: parsed }) })
+    .eq('id', storyId);
+  if (updateError !== null) {
+    throw new Error(`Failed to save the arc plan: ${updateError.message}`);
+  }
+  return parsed;
+}
+
+/**
+ * Move a `pending` beat to `armed`. Called by the post-publish beat check when
+ * the beat's trigger condition holds. A no-op mutation is applied to a beat
+ * that is already past `pending` (idempotent re-arm).
+ */
+export async function armBeat(
+  storyId: string,
+  userId: string,
+  ref: BeatRef,
+  note: string,
+): Promise<ArcPlan> {
+  return mutateBeat(storyId, userId, ref, (beat) =>
+    beat.status === 'pending'
+      ? { ...beat, status: 'armed', revisionNote: appendRevisionNote(beat.revisionNote, note) }
+      : beat,
+  );
+}
+
+/**
+ * Confirm an `armed` beat as `fired`. Owner/GM only. `locked` marks a beat
+ * that ran on real play so later AI revision preserves it verbatim.
+ */
+export async function fireBeat(
+  storyId: string,
+  userId: string,
+  ref: BeatRef,
+  options: { locked?: boolean; note?: string } = {},
+): Promise<ArcPlan> {
+  return mutateBeat(storyId, userId, ref, (beat) => ({
+    ...beat,
+    status: 'fired',
+    locked: options.locked ?? beat.locked,
+    revisionNote: appendRevisionNote(beat.revisionNote, options.note ?? 'Confirmed fired by GM.'),
+  }));
+}
+
+/**
+ * Supersede a beat: status `void`, text retained. Owner/GM only. Mirrors the
+ * campaigns' struck-through / dead-canon convention — a compensating state,
+ * not a delete.
+ */
+export async function voidBeat(
+  storyId: string,
+  userId: string,
+  ref: BeatRef,
+  reason: string,
+): Promise<ArcPlan> {
+  return mutateBeat(storyId, userId, ref, (beat) => ({
+    ...beat,
+    status: 'void',
+    revisionNote: appendRevisionNote(beat.revisionNote, `Voided: ${reason}`),
+  }));
+}
+
+/**
+ * Ensure a `gm_private` arc tracked under `arcName` exists and append one
+ * `armed` beat to it. Used by the character generator to schedule an
+ * awakening condition. Owner/GM only. Idempotent on the arc; the beat is
+ * always appended (the caller decides whether to call it).
+ */
+export async function addPrivateArmedBeat(
+  storyId: string,
+  userId: string,
+  arcName: string,
+  beat: { summary: string; trigger: string; note?: string },
+): Promise<ArcPlan> {
+  await requireRole(storyId, userId, ['owner', 'gm']);
+
+  const plan = await getArcPlanForEngine(storyId);
+  const newBeat: Beat = {
+    summary: beat.summary,
+    trigger: beat.trigger,
+    status: 'armed',
+    locked: false,
+    revisionNote: appendRevisionNote(undefined, beat.note ?? 'Scheduled at character creation.'),
+  };
+
+  const existingIndex = plan.findIndex((arc) => arc.name === arcName);
+  if (existingIndex !== -1) {
+    const arc = plan[existingIndex]!;
+    const nextPlan: ArcPlan = plan.map((entry, index) =>
+      index === existingIndex ? { ...entry, beats: [...(arc.beats ?? []), newBeat] } : entry,
+    );
+    return persistArcPlan(storyId, nextPlan);
+  }
+
+  const nextPlan: ArcPlan = [
+    ...plan,
+    {
+      name: arcName,
+      summary: `${arcName}'s scheduled progression.`,
+      characters: [arcName],
+      kind: 'plot',
+      chaptersAway: 0,
+      active: true,
+      track: arcName,
+      visibility: 'gm_private',
+      beats: [newBeat],
+    },
+  ];
+  return persistArcPlan(storyId, nextPlan);
 }
