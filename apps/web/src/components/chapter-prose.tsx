@@ -43,6 +43,7 @@ function ProseBlock({ markdown, className }: { markdown: string; className?: str
   }
   return (
     <div
+      data-search-prose=""
       className={[NARRATIVE_CLASSES, className ?? ''].join(' ').trim()}
       dangerouslySetInnerHTML={{ __html: renderNarrativeMarkdown(markdown) }}
     />

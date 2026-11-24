@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   usageRecords: [] as unknown[],
   callBehavior: 'pass' as 'pass' | 'flag' | 'block' | 'throw',
   lastCall: null as { systemPrompt: string; userPrompt: string } | null,
+  transportError: null as Error | null,
 }));
 
 vi.mock('server-only', () => ({}));
@@ -37,9 +38,10 @@ vi.mock('@/lib/ai/gateway', () => ({
   ) => {
     state.lastCall = { systemPrompt: args.systemPrompt, userPrompt: args.userPrompt };
     await deps.usage.record({ attempt: 'moderation' });
+    if (state.transportError) throw state.transportError;
 
     if (state.callBehavior === 'throw') {
-      throw new FakeStructuredOutputError('unparseable output after retry');
+      throw new FakeStructuredOutputError('GM_SECRET_SENTINEL: unparseable provider output');
     }
 
     const verdict = state.callBehavior;
@@ -83,6 +85,7 @@ beforeEach(() => {
   state.usageRecords = [];
   state.callBehavior = 'pass';
   state.lastCall = null;
+  state.transportError = null;
 });
 
 const usage = {
@@ -117,6 +120,7 @@ describe('moderateTurnSubmissions', () => {
     expect(result.verdict).toBe('flag');
     expect(result.degraded).toBe(true);
     expect(result.reason).toContain('failed after retry');
+    expect(result.reason).not.toContain('GM_SECRET_SENTINEL');
   });
 
   it('records usage for every attempt, including the failing one', async () => {
@@ -130,6 +134,12 @@ describe('moderateTurnSubmissions', () => {
     const result = await moderateTurnSubmissions('turn-1', 'teen', null, 'story-1', usage);
     expect(result).toEqual({ verdict: 'pass', reason: 'No submissions to moderate.', degraded: false });
     expect(state.usageRecords).toHaveLength(0);
+  });
+
+  it.each(['transport', 'auth', 'timeout', 'budget'])('propagates %s failure without manufacturing a completed outcome', async (kind) => {
+    const cause = new Error(`${kind} failure`);
+    state.transportError = cause;
+    await expect(moderateTurnSubmissions('turn-1', 'teen', null, 'story-1', usage)).rejects.toBe(cause);
   });
 });
 

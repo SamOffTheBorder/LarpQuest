@@ -1,3 +1,4 @@
+import { filterExperimentalModelOptions } from '@/lib/ai/roles';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import { isLikelyUncensoredModel } from '@/lib/ai/model-labels';
 
@@ -16,6 +17,7 @@ function suggestedOpenRouterTasks(modelId: string): string {
 }
 
 export function FreeModelRoleGuide({ freeModels = [] }: { freeModels?: readonly FreeModel[] }) {
+  freeModels = filterExperimentalModelOptions(freeModels);
   return (
     <section className="rounded-md border border-border bg-muted/20 p-3">
       <h3 className="text-sm font-semibold">Free model guide</h3>

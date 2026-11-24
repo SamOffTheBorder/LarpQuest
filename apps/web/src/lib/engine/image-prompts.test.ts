@@ -9,6 +9,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const state = vi.hoisted(() => ({
+  story: {} as Record<string, unknown>,
+  images: new Map<string, Record<string, unknown>>(),
+  rendered: [] as string[],
+  echoInput: false,
+  realTextGateway: false,
+  usageEntries: [] as { payer: unknown[]; entry: unknown }[],
+  entityReads: 0,
+  textRoles: [] as string[],
+  payerCalls: [] as unknown[][],
+  keyUsers: [] as string[],
+  apiKey: 'test-key',
   queue: new Map<string, Record<string, unknown>>(),
   chapters: new Map<string, Record<string, unknown>>(),
   entities: new Map<string, Record<string, unknown>>(),
@@ -19,8 +30,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock('server-only', () => ({}));
 
+vi.mock('@/lib/engine/membership', () => ({ requireRole: vi.fn(async () => 'owner') }));
+
 vi.mock('@/lib/ai/api-key', () => ({
   resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
+  resolveUserApiKey: async (userId: string) => { state.keyUsers.push(userId); return { key: state.apiKey, source: 'owner' }; },
   resolvePlatformApiKey: () => ({ key: 'test-key', source: 'platform' }),
 }));
 
@@ -30,7 +44,18 @@ vi.mock('@/lib/env', () => ({
 }));
 
 vi.mock('@/lib/ai/usage', () => ({
-  createUsageRecorder: () => ({ record: async () => {} }),
+  createUsageRecorder: (...args: unknown[]) => { state.payerCalls.push(['usage', ...args]); return { record: async (entry: unknown) => { state.usageEntries.push({ payer: args, entry }); } }; },
+}));
+
+vi.mock('@/lib/ai/spend', () => ({
+  createBudgetGuard: (...args: unknown[]) => { state.payerCalls.push(['budget', ...args]); return { assertWithinBudget: async () => {} }; },
+}));
+
+vi.mock('@/lib/ai/media-gateway', () => ({
+  generateImage: async (_deps: unknown, args: { prompt: string }) => {
+    state.rendered.push(args.prompt);
+    return { imageBytes: new Uint8Array([1]), contentType: 'image/png' };
+  },
 }));
 
 vi.mock('@/lib/ai/gateway', async () => {
@@ -38,19 +63,26 @@ vi.mock('@/lib/ai/gateway', async () => {
 
   return {
     ...actual,
-    callStructured: async (_deps: unknown, args: { userPrompt: string }) => {
+    callStructured: async (_deps: import('@/lib/ai/gateway').GatewayDeps, args: { userPrompt: string; role: string }) => {
+      if (state.realTextGateway) {
+        return actual.callStructured({ ..._deps, timeoutMs: 1000, fetchImpl: vi.fn().mockImplementation(async () => new Response(JSON.stringify({
+          choices: [{ message: { content: '{"prompts":[]}' } }],
+          usage: { prompt_tokens: 9, completion_tokens: 2, cost: 0.02 },
+        }))) }, args as never);
+      }
       state.capturedPrompts.push(args.userPrompt);
+      state.textRoles.push(args.role);
 
       if (state.illustratorBehavior === 'throw') {
         throw new Error('illustrator call failed');
       }
 
       if (state.illustratorBehavior === 'malformed') {
-        throw new actual.StructuredOutputError('illustrator', 2, 'not json', new Error('bad'));
+        throw new actual.StructuredOutputError('summarizer', 2, 'not json', new Error('bad'));
       }
 
       return {
-        data: { prompts: ['A lone figure stands atop a rain-slicked rooftop at dusk.'] },
+        data: { prompts: [state.echoInput ? args.userPrompt : 'A lone figure stands atop a rain-slicked rooftop at dusk.'] },
         resolvedModel: 'm',
         usedFallbackModel: false,
       };
@@ -69,7 +101,20 @@ vi.mock('@/lib/supabase/server', () => {
         builder._filters[column] = value;
         return builder;
       },
+      insert(values: Record<string, unknown>) {
+        const id = `image-${state.images.size}`;
+        state.images.set(id, { id, ...values });
+        return { select: () => ({ single: async () => ({ data: { id }, error: null }) }) };
+      },
+      in() { return builder; },
       update(values: Record<string, unknown>) {
+        if (table === 'chapter_images') {
+          return { eq: (_column: string, id: string) => {
+            const updated = { ...state.images.get(id), ...values };
+            state.images.set(id, updated);
+            return { select: () => ({ single: async () => ({ data: updated, error: null }) }) };
+          } };
+        }
         if (table === 'chapters') {
           state.chapterWrites.push(values);
         }
@@ -101,13 +146,15 @@ vi.mock('@/lib/supabase/server', () => {
         }
 
         if (table === 'stories') {
-          return { data: { model_config: null }, error: null };
+          return { data: state.story, error: null };
         }
 
+        if (table === 'chapter_images') return { data: state.images.get(builder._filters.id as string), error: null };
         return { data: null, error: null };
       },
       then(resolve: (v: { data: unknown[]; error: null }) => void) {
         if (table === 'entities') {
+          state.entityReads += 1;
           resolve({ data: [...state.entities.values()], error: null });
           return;
         }
@@ -122,6 +169,7 @@ vi.mock('@/lib/supabase/server', () => {
   return {
     createServiceRoleClient: () => ({
       from,
+      storage: { from: () => ({ upload: async () => ({ error: null }) }) },
       async rpc(name: string) {
         if (name === 'claim_image_prompt_job') {
           const job = [...state.queue.values()].find((row) => row.status === 'queued');
@@ -144,6 +192,17 @@ const STORY = 'story-1';
 const JOB = 'job-1';
 
 beforeEach(() => {
+  state.story = { model_config: null, owner_id: 'owner-1', turn_config: { media: { illustration: true } } };
+  state.images.clear();
+  state.rendered.length = 0;
+  state.echoInput = false;
+  state.realTextGateway = false;
+  state.usageEntries.length = 0;
+  state.entityReads = 0;
+  state.textRoles.length = 0;
+  state.payerCalls.length = 0;
+  state.keyUsers.length = 0;
+  state.apiKey = 'test-key';
   state.queue.clear();
   state.chapters.clear();
   state.entities.clear();
@@ -220,7 +279,7 @@ describe('image prompt worker', () => {
 
     state.illustratorBehavior = 'malformed';
 
-    await expect(runOneImagePromptGeneration()).rejects.toThrow(/unparseable/);
+    await expect(runOneImagePromptGeneration()).rejects.toThrow(/failed validation/);
 
     const chapter = state.chapters.get(CHAPTER);
     expect(chapter?.image_prompts).toBeNull();
@@ -303,5 +362,247 @@ describe('image prompt generation is genre-agnostic', () => {
 
     // Same code path produced both — no branch keyed on either shape.
     expect(state.capturedPrompts).toHaveLength(2);
+  });
+});
+
+
+describe('image prompt privacy and payer boundary', () => {
+  it('excludes GM/private/unknown-field sentinels from intercepted text, stored and rendered prompts', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER),
+      prose: "**GM note on this chapter's shape:** SECRET_NOTE\n\nThe gate opens." });
+    state.entities.set('entity-1', { ...state.entities.get('entity-1'),
+      data: { gm_secret: 'SECRET_FIELD', canon: 'PRIVATE_CANON', description: 'UNKNOWN_FIELD' } });
+    state.entities.set('foreign', { id: 'foreign', story_id: 'other', name: 'FOREIGN_ENTITY', type: 'character' });
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER), entity_ids: ['entity-1', 'foreign'] });
+    // Echoing the whole text input makes any input leak observable downstream.
+    state.echoInput = true;
+    await runOneImagePromptGeneration();
+    expect(state.capturedPrompts).toHaveLength(1);
+    expect(state.rendered).toHaveLength(1);
+    for (const value of [state.capturedPrompts, state.chapters.get(CHAPTER)?.image_prompts,
+      [...state.images.values()].map((image) => image.prompt), state.rendered]) {
+      expect(JSON.stringify(value)).not.toMatch(/SECRET_NOTE|SECRET_FIELD|PRIVATE_CANON|UNKNOWN_FIELD|FOREIGN_ENTITY/);
+      expect(JSON.stringify(value)).toContain('The gate opens.');
+    }
+    expect(state.capturedPrompts[0]).toContain('Kestrel');
+  });
+
+  it('empty touched ids do not send any entities to the text call', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER), entity_ids: [] });
+    await runOneImagePromptGeneration();
+    expect(state.capturedPrompts[0]).not.toContain('Kestrel');
+    expect(state.entityReads).toBe(0);
+  });
+
+  it('declares summarizer and uses the current owner key, usage and budget for text and render', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.story.owner_id = 'new-owner';
+    await runOneImagePromptGeneration();
+    expect(state.textRoles).toEqual(['summarizer']);
+    expect(state.keyUsers).toEqual(['new-owner', 'new-owner']);
+    expect(state.payerCalls).toEqual([
+      ['usage', STORY, 'new-owner'], ['budget', STORY, 'new-owner'],
+      ['usage', STORY, 'new-owner'], ['budget', STORY, 'new-owner'],
+    ]);
+  });
+
+  it('refuses text and render when the story owner is missing', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.story.owner_id = null;
+    await expect(runOneImagePromptGeneration()).rejects.toThrow(/requires a story owner/);
+    expect(state.capturedPrompts).toEqual([]);
+    expect(state.rendered).toEqual([]);
+    expect(state.keyUsers).toEqual([]);
+  });
+
+  it('makes no text or render call when illustration is disabled', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.story.turn_config = {};
+    state.chapters.get(CHAPTER)!.image_prompts = ['existing prompt'];
+    expect(await runOneImagePromptGeneration()).toMatchObject({ skipped: true });
+    expect(state.chapters.get(CHAPTER)!.image_prompts).toEqual(['existing prompt']);
+    expect(state.chapterWrites).toEqual([]);
+    expect(state.capturedPrompts).toEqual([]);
+    expect(state.rendered).toEqual([]);
+  });
+});
+
+describe('hidden chapters', () => {
+  it('makes no model call for a hidden chapter and settles the queue item as complete (skipped)', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.chapters.get(CHAPTER)!.hidden_at = '2026-11-23T00:00:00Z';
+    expect(await runOneImagePromptGeneration()).toMatchObject({ claimed: true, skipped: true });
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+    expect(state.capturedPrompts).toEqual([]);
+    expect(state.textRoles).toEqual([]);
+    expect(state.keyUsers).toEqual([]);
+    expect(state.rendered).toEqual([]);
+    expect(state.images.size).toBe(0);
+    expect(state.chapterWrites).toEqual([]);
+    expect(state.chapters.get(CHAPTER)?.published_at).toBe('2026-08-13T00:00:00Z');
+  });
+
+  it('still processes a visible chapter (hidden_at null) as before', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.chapters.get(CHAPTER)!.hidden_at = null;
+    expect(await runOneImagePromptGeneration()).toMatchObject({ claimed: true, promptCount: 1 });
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+    expect(state.capturedPrompts).toHaveLength(1);
+    expect(state.rendered).toHaveLength(1);
+  });
+
+  it('manual regeneration of a hidden chapter sends nothing out', async () => {
+    const { regenerateChapterImages } = await import('./chapter-illustration');
+    state.chapters.get(CHAPTER)!.hidden_at = '2026-11-23T00:00:00Z';
+    await regenerateChapterImages(CHAPTER, 'owner-1');
+    expect(state.capturedPrompts).toEqual([]);
+    expect(state.rendered).toEqual([]);
+    expect(state.images.size).toBe(0);
+  });
+
+  it('does not send the prompt to the image route when the chapter is hidden after prompt writing', async () => {
+    const { generatePrompts } = await import('./image-prompts');
+    const { queueChapterIllustration } = await import('./chapter-illustration');
+    const prompts = (await generatePrompts(CHAPTER, STORY))!;
+    expect(state.capturedPrompts).toHaveLength(1);
+    state.chapters.get(CHAPTER)!.hidden_at = '2026-11-23T00:00:00Z';
+    await queueChapterIllustration(CHAPTER, STORY, prompts);
+    expect(state.rendered).toEqual([]);
+    expect([...state.images.values()]).toEqual([expect.objectContaining({ status: 'failed', error: expect.stringMatching(/hidden/) })]);
+  });
+});
+
+
+describe('image text per-attempt usage', () => {
+  it('records the owner and summarizer usage on both billed malformed-output attempts', async () => {
+    const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+    state.realTextGateway = true;
+    state.story.model_config = { summarizer: 'custom/text-model' };
+    await expect(runOneImagePromptGeneration()).rejects.toMatchObject({ role: 'summarizer', attempts: 2 });
+    expect(state.usageEntries).toEqual([1, 2].map(() => ({
+      payer: [STORY, 'owner-1'],
+      entry: { role: 'summarizer', model: 'custom/text-model', promptTokens: 9, completionTokens: 2,
+        costUsd: 0.02, succeeded: false, usedFallbackModel: false },
+    })));
+    expect(state.chapters.get(CHAPTER)?.image_prompts).toBeNull();
+    expect(state.rendered).toEqual([]);
+  });
+});
+
+it('regenerates through the real projected pipeline instead of sending or copying stored legacy prompts', async () => {
+  const { regenerateChapterImages } = await import('./chapter-illustration');
+  state.echoInput = true;
+  state.chapters.get(CHAPTER)!.prose = '**GM note:** SYNTHETIC_SECRET\n\nA public scene.';
+  state.chapters.get(CHAPTER)!.image_prompts = ['The masked visitor is secretly LEGACY_SECRET.'];
+  await regenerateChapterImages(CHAPTER, 'owner-1');
+  expect(state.capturedPrompts).toHaveLength(1);
+  expect(state.rendered).toHaveLength(1);
+  expect(state.images.size).toBe(1);
+  const outputs = JSON.stringify([state.capturedPrompts, state.rendered, [...state.images.values()],
+    state.chapters.get(CHAPTER)!.image_prompts]);
+  expect(outputs).toContain('A public scene.');
+  expect(outputs).not.toContain('SYNTHETIC_SECRET');
+  expect(outputs).not.toContain('LEGACY_SECRET');
+});
+
+
+it('refuses image text dispatch with a missing API key', async () => {
+  const { runOneImagePromptGeneration } = await import('@/lib/engine/image-prompts');
+  state.apiKey = '';
+  await expect(runOneImagePromptGeneration()).rejects.toThrow(/requires an API key/);
+  expect(state.capturedPrompts).toEqual([]);
+  expect(state.rendered).toEqual([]);
+});
+
+
+describe('fresh prompt proof issuance and single dispatch', () => {
+  it('does not expose a way to certify legacy strings through the exported surface', async () => {
+    const context = await import('./image-context');
+    const promptsApi = await import('./image-prompts');
+    const { queueChapterIllustration } = await import('./chapter-illustration');
+    const legacy = ['LEGACY_UNMARKED_SECRET copied from an old stored prompt'];
+    // Exercise the reviewer's exported mint if it ever reappears.
+    const mint = (context as unknown as Record<string, unknown>).projectGeneratedImagePrompts;
+    if (typeof mint === 'function') {
+      const proof = mint(CHAPTER, 'story-1', legacy);
+      await queueChapterIllustration(CHAPTER, 'story-1', proof);
+      await queueChapterIllustration(CHAPTER, 'story-1', proof);
+    }
+    expect(context).not.toHaveProperty('projectGeneratedImagePrompts');
+    expect(promptsApi).not.toHaveProperty('projectGeneratedImagePrompts');
+    expect(Object.keys(promptsApi).sort()).toEqual(['IMAGE_PROMPT_SYSTEM_PROMPT', 'buildImagePromptUserPrompt',
+      'consumeProjectedPromptProvenance', 'generatePrompts', 'imagePromptResultSchema', 'runOneImagePromptGeneration']);
+    expect(promptsApi.consumeProjectedPromptProvenance(CHAPTER, 'story-1', legacy)).toBe(false);
+    expect(state.rendered).toEqual([]);
+    expect(state.images.size).toBe(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(queueChapterIllustration(CHAPTER, 'story-1', legacy)).rejects.toThrow(/provenance/);
+      await expect(queueChapterIllustration(CHAPTER, 'story-1', legacy)).rejects.toThrow(/provenance/);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(state.rendered).toEqual([]);
+      expect(state.images.size).toBe(0);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('issues proof only after fresh projected generation and consumes it on the first dispatch', async () => {
+    const { generatePrompts } = await import('./image-prompts');
+    const { queueChapterIllustration, generateChapterImage } = await import('./chapter-illustration');
+    const legacy = ['LEGACY_UNMARKED_SECRET'];
+    const prompts = await Reflect.apply(generatePrompts, undefined, [CHAPTER, 'story-1', legacy]);
+    expect(state.capturedPrompts).toHaveLength(1);
+    expect(Object.isFrozen(prompts)).toBe(true);
+    expect(prompts).not.toEqual(legacy);
+    await queueChapterIllustration(CHAPTER, 'story-1', prompts);
+    expect(state.rendered).toHaveLength(1);
+    expect(state.images.size).toBe(1);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(queueChapterIllustration(CHAPTER, 'story-1', prompts)).rejects.toThrow(/provenance.*consumed/i);
+      expect(warn).toHaveBeenCalledWith('chapter illustration refused', expect.objectContaining({
+        chapterId: CHAPTER, storyId: 'story-1', reason: expect.stringMatching(/consumed/),
+      }));
+      expect(state.rendered).toHaveLength(1);
+      expect(state.images.size).toBe(1);
+      const imageId = [...state.images.keys()][0]!;
+      const retry = await generateChapterImage(imageId);
+      expect(retry.status).toBe('failed');
+      expect(retry.error).toMatch(/provenance/);
+      expect(state.rendered).toHaveLength(1);
+      expect(state.capturedPrompts).toHaveLength(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('allows only one of two concurrent dispatches of a fresh batch', async () => {
+    const { generatePrompts } = await import('./image-prompts');
+    const { queueChapterIllustration } = await import('./chapter-illustration');
+    const prompts = (await generatePrompts(CHAPTER, 'story-1'))!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const attempts = await Promise.allSettled([queueChapterIllustration(CHAPTER, 'story-1', prompts),
+        queueChapterIllustration(CHAPTER, 'story-1', prompts)]);
+      expect(attempts.map((attempt) => attempt.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(state.rendered).toHaveLength(1);
+      expect(state.images.size).toBe(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('binds generated proof to its chapter/story and refuses copied arrays', async () => {
+    const { generatePrompts } = await import('./image-prompts');
+    const { queueChapterIllustration } = await import('./chapter-illustration');
+    const prompts = (await generatePrompts(CHAPTER, 'story-1'))!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(queueChapterIllustration('other-chapter', 'story-1', prompts)).rejects.toThrow(/provenance/);
+      await expect(queueChapterIllustration(CHAPTER, 'other-story', prompts)).rejects.toThrow(/provenance/);
+      await expect(queueChapterIllustration(CHAPTER, 'story-1', [...prompts])).rejects.toThrow(/provenance/);
+      expect(state.rendered).toEqual([]);
+      expect(state.images.size).toBe(0);
+      await queueChapterIllustration(CHAPTER, 'story-1', prompts);
+      expect(state.rendered).toHaveLength(1);
+    } finally { warn.mockRestore(); }
   });
 });

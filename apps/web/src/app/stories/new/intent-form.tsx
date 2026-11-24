@@ -11,6 +11,9 @@ import { startGuidedWorldAction, type GuidedState } from '@/app/stories/new/guid
 import { PremiseModelGrid } from '@/app/stories/new/premise-model-grid';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
+import type { SubscriptionChoice } from '@/lib/ai/roles';
+
+type InitialPreset = { modelPreset: 'local' | 'hosted' | 'claude'; subscriptionChoice?: SubscriptionChoice }; 
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 import { MAX_CAST_SIZE, MIN_CAST_SIZE } from '@/lib/engine/premise-schema';
@@ -115,15 +118,19 @@ function UniverseField({
 function ModelSection({
   freeModels,
   localModels,
+  preset,
+  onPresetChange,
 }: {
   freeModels: FreeModel[];
   localModels: LocalModel[];
+  preset: InitialPreset;
+  onPresetChange: (preset: InitialPreset) => void;
 }) {
   return (
     <details className="rounded-md border border-border p-3">
       <summary className="cursor-pointer text-sm font-medium">Model settings</summary>
       <div className="mt-3">
-        <PremiseModelGrid freeModels={freeModels} localModels={localModels} />
+        <PremiseModelGrid freeModels={freeModels} localModels={localModels} preset={preset} onPresetChange={onPresetChange} />
       </div>
     </details>
   );
@@ -133,10 +140,12 @@ export function IntentForm({
   universes = [],
   freeModels = [],
   localModels = [],
+  initialPreset,
 }: {
   universes?: PinnableUniverseOption[];
   freeModels?: FreeModel[];
   localModels?: LocalModel[];
+  initialPreset?: InitialPreset | undefined;
 }) {
   const [state, action, pending] = useActionState(generatePremiseAction, initialState);
   const [skipState, skipAction, skipPending] = useActionState(createStoryAction, initialState);
@@ -145,6 +154,9 @@ export function IntentForm({
     { status: 'idle' } as GuidedState,
   );
   const [showMore, setShowMore] = useState(false);
+  const [selection, setSelection] = useState<{ preset: InitialPreset; changed: boolean }>({ preset: initialPreset ?? { modelPreset: 'local' }, changed: false });
+  const preset = selection.preset;
+  const setPreset = (next: InitialPreset) => setSelection({ preset: next, changed: true });
   const [skipping, setSkipping] = useState(false);
 
   if (skipping) {
@@ -209,7 +221,7 @@ export function IntentForm({
               </Select>
             </div>
 
-            <ModelSection freeModels={freeModels} localModels={localModels} />
+            <ModelSection freeModels={freeModels} localModels={localModels} preset={preset} onPresetChange={setPreset} />
 
             {skipState.status === 'error' && (
               <p className="text-sm text-destructive">{skipState.message}</p>
@@ -306,6 +318,16 @@ export function IntentForm({
             {showMore ? '▾' : '▸'} More options
           </button>
 
+          {!showMore && (initialPreset || selection.changed) && <>
+            <input type="hidden" name="modelPreset" value={preset.modelPreset} />
+            {preset.modelPreset === 'local' && <input type="hidden" name="useLocalModelPreset" value="on" />}
+            {preset.modelPreset === 'claude' && <>
+              <input type="hidden" name="subscriptionPreset" value="on" />
+              <input type="hidden" name="subscriptionModel" value={preset.subscriptionChoice?.model ?? ''} />
+              <input type="hidden" name="subscriptionEffort" value={preset.subscriptionChoice?.effort ?? ''} />
+            </>}
+          </>}
+          {showMore && (initialPreset || selection.changed) && <input type="hidden" name="modelPreset" value={preset.modelPreset} />}
           {showMore && (
             <div className="flex flex-col gap-3 border-l pl-3">
               <div className="flex flex-col gap-1.5">
@@ -394,7 +416,7 @@ export function IntentForm({
 
               <UniverseField id="universeId" universes={universes} />
 
-              <ModelSection freeModels={freeModels} localModels={localModels} />
+              <ModelSection freeModels={freeModels} localModels={localModels} preset={preset} onPresetChange={setPreset} />
             </div>
           )}
 

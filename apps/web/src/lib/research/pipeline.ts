@@ -3,7 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 
 import { callStructured, StructuredOutputError, type BudgetGuard, type UsageRecorder } from '@/lib/ai/gateway';
-import { localModelConfig } from '@/lib/ai/roles';
+import { resolveCreationPreset, type SubscriptionChoice } from '@/lib/ai/roles';
 import { resolvePlatformApiKey } from '@/lib/ai/api-key';
 import type { ScopingResult } from '@/lib/research/schemas';
 import type { ResearchStage } from '@/lib/research/schemas';
@@ -33,7 +33,8 @@ export interface RunStageArgs<T> {
   budget: BudgetGuard;
   /** Which preset this draft runs on. Absent means local — see
    * `draftInputSchema.modelPreset`. */
-  modelPreset?: 'local' | 'hosted' | undefined;
+  modelPreset?: 'local' | 'hosted' | 'claude' | undefined;
+  subscriptionChoice?: SubscriptionChoice | undefined;
 }
 
 export async function runStage<T>(args: RunStageArgs<T>): Promise<StageOutcome<T>> {
@@ -49,7 +50,7 @@ export async function runStage<T>(args: RunStageArgs<T>): Promise<StageOutcome<T
         // researcher role's paid default. Defaulting to local matters because
         // that default is the most expensive model in the table and the
         // pipeline runs eight stages.
-        modelConfig: args.modelPreset === 'hosted' ? null : localModelConfig(),
+        modelConfig: resolveCreationPreset(args.modelPreset, args.subscriptionChoice),
         systemPrompt: args.systemPrompt,
         userPrompt: args.userPrompt,
         schema: args.schema,

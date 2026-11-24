@@ -12,9 +12,18 @@ const state = vi.hoisted(() => ({
   stories: new Map<string, Record<string, unknown>>(),
   members: new Map<string, Record<string, unknown>>(),
   universeVersions: new Map<string, Record<string, unknown>>(),
+  universeReadable: true,
+  guidedInput: null as Record<string, unknown> | null,
+  resolutionCalls: [] as Record<string, unknown>[],
+  resolutionError: null as string | null,
 }));
 
 vi.mock('server-only', () => ({}));
+vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
+vi.mock('@/lib/auth', () => ({ requireUser: async () => ({ id: 'owner-1' }) }));
+vi.mock('@/lib/rate-limit', () => ({ assertWithinRateLimit: async () => {}, RateLimitExceededError: class extends Error {} }));
+vi.mock('@/lib/ai/world-pitch-call', () => ({ readWorldPitch: async () => ({ pitch: { universeName: 'Guided world' } }) }));
+vi.mock('@/lib/research/drafts', () => ({ createDraft: async (_owner: string, input: Record<string, unknown>) => { state.guidedInput = input; return { id: 'draft-1' }; } }));
 
 // universes.ts (imported transitively for the pinned-universe cases below)
 // now imports the AI gateway for canon-bible compression, which reads
@@ -101,6 +110,16 @@ vi.mock('@/lib/supabase/server', () => {
     createServiceRoleClient: () => ({
       from,
       async rpc(name: string, args: Record<string, unknown>) {
+        if (name === 'set_story_resolution') {
+          state.resolutionCalls.push(args);
+          const story = state.stories.get(args.p_story_id as string);
+          const role = state.members.get(`${args.p_story_id}:${args.p_actor_id}`)?.role;
+          const code = state.resolutionError ?? (!story ? 'DR404' : role !== 'owner' && role !== 'gm' ? 'DR403' : story.universe_id ? 'DR409' : null);
+          if (code) return { data: null, error: { code, message: 'SECRET SQL DATABASE DETAILS' } };
+          story!.resolution_model = args.p_model;
+          story!.resolution_config = args.p_config;
+          return { data: story, error: null };
+        }
         if (name === 'create_story') {
           const id = `story-${state.stories.size + 1}`;
           const row = {
@@ -137,17 +156,27 @@ vi.mock('@/lib/supabase/server', () => {
         return { data: null, error: null };
       },
     }),
-    createClient: async () => ({}),
+    createClient: async () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.universeReadable ? { id: UNIVERSE } : null, error: null }) }) }) }) }),
   };
 });
 
 const OWNER = 'owner-1';
 const UNIVERSE = '11111111-1111-4111-8111-111111111111';
+// HEAD preset snapshots in MODEL_ROLES order, including fallback flags.
+const headStrict = 'ollama/huihui_ai/dolphin3-abliterated:8b-llama3.1-q4_K_M';
+const headText = 'ollama/huihui_ai/qwen3-abliterated:14b-q4_K_M';
+const headFastModels = [headStrict, 'anthropic/claude-haiku-4.5', 'anthropic/claude-haiku-4.5', 'openrouter/free', 'openrouter/free', 'openrouter/free', 'openrouter/free', headStrict, headText, headText, headStrict, 'openai/text-embedding-3-small', headStrict, 'google/gemini-2.5-flash-image', 'kling-v2.1', headText];
+const headLocalModels = [headStrict, headStrict, headStrict, headStrict, headStrict, headStrict, headText, headStrict, headText, headText, headStrict, 'openai/text-embedding-3-small', headText, 'google/gemini-2.5-flash-image', 'kling-v2.1', headText];
+const headFallbacks = [false, false, false, false, false, false, false, false, false, false, false, true, false, true, true, false];
 
 beforeEach(() => {
+  state.universeReadable = true;
   state.stories.clear();
   state.members.clear();
   state.universeVersions.clear();
+  state.guidedInput = null;
+  state.resolutionCalls = [];
+  state.resolutionError = null;
 
   state.universeVersions.set(`${UNIVERSE}-v1`, {
     universe_id: UNIVERSE,
@@ -160,6 +189,34 @@ beforeEach(() => {
 });
 
 describe('createStory without a universe', () => {
+  it.each([{}, { model: 'opus' as const, effort: 'high' as const }])('saves the subscription preset with overrides: %o', async (subscriptionChoice) => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const { claudeSubscriptionModelConfig } = await import('@/lib/ai/roles');
+    const expected = claudeSubscriptionModelConfig(subscriptionChoice.model ? { model: subscriptionChoice.model, effort: subscriptionChoice.effort } : undefined);
+    const story = await createStory(OWNER, { title: 'Subscription', contentRating: 'teen', subscriptionChoice, modelConfig: { narrator: 'custom/narrator' } });
+    expect(story.modelConfig).toEqual({ ...expected, narrator: 'custom/narrator' });
+    expect(story.modelConfig.embedder).toBeUndefined();
+    expect(story.modelConfig.illustrator).toBeUndefined();
+    expect(story.modelConfig.videographer).toBeUndefined();
+  });
+
+  it.each([false, true])('keeps the legacy preset snapshot when creating a story (local=%s)', async (useLocalModelPreset) => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const { MODEL_ROLES, resolveModel } = await import('@/lib/ai/roles');
+    const story = await createStory(OWNER, { title: 'Snapshot', contentRating: 'teen', useLocalModelPreset });
+    const resolved = MODEL_ROLES.map((role) => resolveModel(role, story.modelConfig));
+    expect(resolved.map((item) => item.model)).toEqual(useLocalModelPreset ? headLocalModels : headFastModels);
+    expect(resolved.map((item) => item.usedFallback)).toEqual(headFallbacks);
+  });
+
+  it('persists tiers above preset models and below explicit overrides', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const { resolveModel } = await import('@/lib/ai/roles');
+    const story = await createStory(OWNER, { title: 'Tier', contentRating: 'teen', useLocalModelPreset: true,
+      modelConfig: { tiers: { judge: 'custom/judge' }, validator: 'custom/validator' } });
+    expect(resolveModel('moderator', story.modelConfig).model).toBe('custom/judge');
+    expect(resolveModel('validator', story.modelConfig).model).toBe('custom/validator');
+  });
   it('leaves universeId/universeVersion null', async () => {
     const { createStory } = await import('@/lib/engine/stories');
 
@@ -226,6 +283,22 @@ describe('createStory without a universe', () => {
 });
 
 describe('createStory with a universe', () => {
+  it.each(['local', 'hosted'] as const)('preserves the guided %s preset and the later story defaults', async (preset) => {
+    const { startGuidedWorldAction } = await import('@/app/stories/new/guided-actions');
+    const { createStory } = await import('@/lib/engine/stories');
+    const { MODEL_ROLES, resolveModel } = await import('@/lib/ai/roles');
+    const form = new FormData();
+    form.set('pitch', 'A guided world');
+    form.set('modelPreset', preset);
+    form.set('tier.writer', 'ignored/tier');
+    await expect(startGuidedWorldAction({ status: 'idle' }, form)).rejects.toThrow('redirect:/universes/draft-1/review');
+    expect(state.guidedInput).toEqual({ name: 'Guided world', modelPreset: preset });
+    // Publishing the draft creates this pinned universe; the separate story form uses its normal preset.
+    const story = await createStory(OWNER, { title: 'Guided story', contentRating: 'teen', universeId: UNIVERSE, useLocalModelPreset: false });
+    const resolved = MODEL_ROLES.map((role) => resolveModel(role, story.modelConfig));
+    expect(resolved.map((item) => item.model)).toEqual(headFastModels);
+    expect(resolved.map((item) => item.usedFallback)).toEqual(headFallbacks);
+  });
   it('pins the latest published version at creation time', async () => {
     const { createStory } = await import('@/lib/engine/stories');
 
@@ -287,5 +360,65 @@ describe('upgradeStoryUniverseVersion', () => {
     const upgraded = await upgradeStoryUniverseVersion(story.id, OWNER, 2);
 
     expect(upgraded.universeVersion).toBe(2);
+  });
+});
+
+it('F1 refuses an unreadable source before creating a story or owner membership', async () => {
+  const { createStory } = await import('./stories');
+  state.universeReadable = false;
+  await expect(createStory(OWNER, { title: 'Attack', contentRating: 'teen', universeId: UNIVERSE })).rejects.toMatchObject({ name: 'UniverseNotFoundError' });
+  expect(state.stories.size).toBe(0);
+  expect(state.members.size).toBe(0);
+});
+
+describe('standalone dice settings', () => {
+  it('exports the exact hidden audience values accepted by the schema', async () => {
+    const { DICE_HIDDEN_AUDIENCES, diceHiddenAudienceSchema } = await import('./stories');
+    expect(diceHiddenAudienceSchema.options).toEqual(DICE_HIDDEN_AUDIENCES);
+    for (const value of DICE_HIDDEN_AUDIENCES) expect(diceHiddenAudienceSchema.safeParse(value).success).toBe(true);
+    expect(diceHiddenAudienceSchema.safeParse('other').success).toBe(false);
+  });
+  const config = { checks: { force: { entityType: 'hero', fieldKey: 'power', scale: 1, offset: 0 } } };
+  async function setup() {
+    const api = await import('./stories');
+    const story = await api.createStory(OWNER, { title: 'Dice', contentRating: 'teen' });
+    return { api, id: story.id };
+  }
+  it('validates through the registry before calling the settings RPC', async () => {
+    const { api, id } = await setup();
+    for (const [model, value] of [['unknown', {}], ['single_die', {}], ['none', { extra: true }], [null, {}]] as const) {
+      await expect(api.setStoryResolution(id, OWNER, model, value)).rejects.toMatchObject({ code: 'invalid' });
+    }
+    expect(state.resolutionCalls).toHaveLength(0);
+    await api.setStoryResolution(id, OWNER, 'single_die', config);
+    expect(state.resolutionCalls[0]).toMatchObject({ p_actor_id: OWNER, p_model: 'single_die', p_config: { sides: 20, checks: config.checks } });
+    expect(await api.getStoryDiceSettings(id, OWNER)).toMatchObject({ model: 'single_die', hiddenAudience: 'gm_only', readOnly: false });
+    await api.setStoryResolution(id, OWNER, null, null);
+    expect(await api.getStoryDiceSettings(id, OWNER)).toMatchObject({ model: 'none', config: {} });
+  });
+  it('maps pinned-story and active-turn refusals without database text', async () => {
+    const { api, id } = await setup();
+    state.stories.get(id)!.universe_id = UNIVERSE;
+    await expect(api.setStoryResolution(id, OWNER, 'none', {})).rejects.toMatchObject({ code: 'conflict' });
+    state.stories.get(id)!.universe_version = 1;
+    expect(await api.getStoryDiceSettings(id, OWNER)).toMatchObject({ model: 'none', readOnly: true });
+    state.stories.get(id)!.universe_id = null; state.resolutionError = 'DR409';
+    const error = await api.setStoryResolution(id, OWNER, 'none', {}).catch(error => error);
+    expect(error.code).toBe('conflict'); expect(error.message).not.toContain('SECRET');
+  });
+  it.each(['owner', 'gm'])('allows %s to merge the future hidden audience without changing other settings', async role => {
+    const { api, id } = await setup(); state.members.set(`${id}:${OWNER}`, { role });
+    const row = state.stories.get(id)!; row.turn_config = { active_mode: 'sequential', dice: { futureKey: 7 } };
+    await api.setStoryDiceHiddenAudience(id, OWNER, 'all_members');
+    expect(state.stories.get(id)!.turn_config).toEqual({ active_mode: 'sequential', dice: { futureKey: 7, hiddenAudience: 'all_members' } });
+    expect(await api.getStoryDiceSettings(id, OWNER)).toMatchObject({ hiddenAudience: 'all_members' });
+  });
+  it.each(['player', 'spectator', null])('rejects %s writes and invalid audience values', async role => {
+    const { api, id } = await setup();
+    if (role) state.members.set(`${id}:${OWNER}`, { role }); else state.members.clear();
+    await expect(api.setStoryDiceHiddenAudience(id, OWNER, 'all_members')).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(api.setStoryResolution(id, OWNER, 'none', {})).rejects.toMatchObject({ code: 'forbidden' });
+    expect(state.stories.get(id)!.turn_config).toEqual({});
+    await expect(api.setStoryDiceHiddenAudience(id, OWNER, 'everyone')).rejects.toMatchObject({ code: 'invalid' });
   });
 });

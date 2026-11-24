@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   violations: [] as { rule_id: string; violated: boolean; description: string; entity_id?: string; capability_id?: string }[],
   canonExceptionRows: [] as Record<string, unknown>[],
   usageRecords: [] as { role: string; succeeded: boolean }[],
+  violatedIds: null as string[] | null,
+  namedCapability: null as string | null,
+  schemas: [] as { schema: { safeParse: (v: unknown) => { success: boolean } }; ids: string[] }[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -35,8 +38,18 @@ vi.mock('@/lib/ai/usage', () => ({
 
 vi.mock('@/lib/ai/gateway', () => ({
   StructuredOutputError: class FakeStructuredOutputError extends Error {},
-  callStructured: async (deps: { usage: { record: (entry: Record<string, unknown>) => Promise<void> } }) => {
+  callStructured: async (deps: { usage: { record: (entry: Record<string, unknown>) => Promise<void> } }, options: { userPrompt: string; schema: { parse: (v: unknown) => unknown } }) => {
     await deps.usage.record({ role: 'validator', model: 'm', promptTokens: 0, completionTokens: 0, costUsd: 0, succeeded: true, usedFallbackModel: false });
+    if (state.violatedIds) {
+      // Answer exactly as a model would: one entry per unique rule id listed in the prompt, parsed through the call's own schema.
+      const ids = [...new Set([...options.userPrompt.matchAll(/^- id: (.+)$/gm)].map((m) => m[1]!))];
+      const compact = options.userPrompt.indexOf('severity:') === -1;
+      const entries = ids.map((id) => compact
+        ? { rule_id: id, violated: state.violatedIds!.includes(id), reason_code: state.violatedIds!.includes(id) ? 'contradiction' : 'no_violation', entity_id: null, capability_id: state.violatedIds!.includes(id) ? state.namedCapability : null }
+        : { rule_id: id, violated: state.violatedIds!.includes(id), description: 'd', ...(state.namedCapability && state.violatedIds!.includes(id) ? { capability_id: state.namedCapability } : {}) });
+      state.schemas.push({ schema: options.schema as never, ids });
+      return { data: options.schema.parse({ violations: entries }), resolvedModel: 'm', usedFallbackModel: false };
+    }
     return {
       data: { violations: state.violations },
       resolvedModel: 'm',
@@ -67,6 +80,9 @@ beforeEach(() => {
   state.violations = [];
   state.canonExceptionRows = [];
   state.usageRecords = [];
+  state.violatedIds = null;
+  state.namedCapability = null;
+  state.schemas = [];
 });
 
 const baseArgs = {
@@ -81,6 +97,70 @@ const baseArgs = {
 };
 
 describe('runValidation', () => {
+  it('uses rule severity and exceptions with compact responses across the retry limit', async () => {
+    state.violations = [{ rule_id: 'standard.dead_entity_acts', violated: true, reason_code: 'contradiction', entity_id: null, capability_id: null }] as unknown as typeof state.violations;
+    const modelConfig = { passes: { validator: 'compact' as const } };
+    for (const [attemptCount, action] of [[1, 'retry'], [2, 'retry'], [3, 'fail']] as const) {
+      const outcome = await runValidation({ ...baseArgs, modelConfig, attemptCount });
+      expect(outcome.action).toBe(action);
+      expect(outcome.flags[0]?.severity).toBe('block');
+    }
+    const suppressed = await runValidation({ ...baseArgs, modelConfig, attemptCount: 1, canonExceptions: [{ ruleId: 'standard.dead_entity_acts', entityId: null, capabilityId: null }] });
+    expect(suppressed.action).toBe('publish');
+  });
+  it('compact validates a batch with a duplicated rule id and yields the same flags as standard', async () => {
+    // A research rule reusing a standard id, and a private rule plus the private batch's added canon rule sharing an id.
+    const researchRules = [
+      { id: 'standard.dead_entity_acts', source: 'user' as const, severity: 'log' as const, check: 'Research duplicate' },
+      { id: 'standard.canon_contradiction', source: 'user' as const, severity: 'warn' as const, visibility: 'gm' as const, check: 'Private canon' },
+    ];
+    state.violatedIds = ['standard.dead_entity_acts', 'standard.canon_contradiction'];
+    const standard = await runValidation({ ...baseArgs, researchRules, attemptCount: 1, privateCanonText: 'PRIV' });
+    const compact = await runValidation({ ...baseArgs, researchRules, attemptCount: 1, privateCanonText: 'PRIV', modelConfig: { passes: { validator: 'compact' as const } } });
+    const shape = (flags: typeof standard.flags) => flags.map((f) => ({ ruleId: f.ruleId, severity: f.severity, visibility: f.visibility }));
+    expect(shape(compact.flags)).toEqual(shape(standard.flags));
+    expect(compact.flags.length).toBeGreaterThan(0);
+    // Duplicate ids resolve as under standard: evaluateRules keeps the last rule with that id, so the research rule supplies the severity.
+    expect(compact.flags.find((f) => f.ruleId === 'standard.dead_entity_acts')?.severity).toBe('log');
+  });
+  describe('capability attribution under compact', () => {
+    const entitySchema = { entity_types: { character: { label: 'Character', fields: [{ key: 'powers', label: 'Powers', type: 'capability_list' }, { key: 'rank', label: 'Rank', type: 'string' }] } } } as never;
+    const entity = { id: 'e1', type: 'character', name: 'Ann', status: 'active', data: { powers: [{ id: 'cap1', name: 'Fire', status: 'available' }, { name: 'no id', status: 'x' }], rank: 'cap-not-a-capability' } };
+    const exception = [{ ruleId: 'standard.dead_entity_acts', entityId: null, capabilityId: 'cap1' }];
+    const run = (passes: 'compact' | undefined, extra: object = {}) => runValidation({ ...baseArgs, attemptCount: 1, entities: [entity], canonExceptions: exception, entitySchema, ...(passes ? { modelConfig: { passes: { validator: passes } } } : {}), ...extra } as never);
+    it('suppresses a capability-scoped exception exactly as standard does', async () => {
+      state.violatedIds = ['standard.dead_entity_acts']; state.namedCapability = 'cap1';
+      const standard = await run(undefined);
+      const compact = await run('compact');
+      expect(standard.action).toBe('publish'); expect(standard.flags).toEqual([]);
+      expect(compact.action).toBe('publish'); expect(compact.flags).toEqual([]);
+    });
+    // Whether call `i`'s schema accepts a full answer in which the first rule is violated and names `cap`.
+    const accepts = (i: number, cap: string | null) => {
+      const { schema, ids } = state.schemas[i]!;
+      return schema.safeParse({ violations: ids.map((id, n) => n === 0
+        ? { rule_id: id, violated: true, reason_code: 'contradiction', entity_id: null, capability_id: cap }
+        : { rule_id: id, violated: false, reason_code: 'no_violation', entity_id: null, capability_id: null }) }).success;
+    };
+    it('accepts a capability id present in the call entities and rejects one that is not', async () => {
+      state.violatedIds = []; await run('compact');
+      expect(accepts(0, 'cap1')).toBe(true);
+      expect(accepts(0, 'foreign')).toBe(false);
+    });
+    it('does not throw for an unknown entity type or a malformed capability value, and stays null-only without a schema', async () => {
+      const odd = [{ ...entity, id: 'e2', type: 'ghost' }, { ...entity, id: 'e3', data: { powers: 'oops' } }, { ...entity, id: 'e4', data: {} }];
+      state.violatedIds = []; await run('compact', { entities: odd });
+      expect(accepts(0, 'cap1')).toBe(false); expect(accepts(0, null)).toBe(true);
+      state.schemas = []; await run('compact', { entitySchema: undefined });
+      expect(accepts(0, 'cap1')).toBe(false); expect(accepts(0, null)).toBe(true);
+    });
+    it('builds each call set from that call entities only (both audience calls get the same entities today, so a private-only entity cannot arise yet)', async () => {
+      const gm = { id: 'private', source: 'user' as const, severity: 'warn' as const, visibility: 'gm' as const, check: 'Secret' };
+      state.violatedIds = []; await run('compact', { researchRules: [gm], privateCanonText: 'P' });
+      expect(state.schemas).toHaveLength(2);
+      expect([accepts(0, 'cap1'), accepts(1, 'cap1')]).toEqual([true, true]);
+    });
+  });
   it('publishes when no violations are reported', async () => {
     state.violations = [];
 

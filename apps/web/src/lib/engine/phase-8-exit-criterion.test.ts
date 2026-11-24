@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * all without illustration's own failure ever touching the prompt job that
  * triggered it, and without either touching the chapter's publication
  * fields. Also covers the disabled-illustration path composing correctly
- * (prompts still succeed; no image is queued).
+ * (no text call or image is queued).
  */
 
 const state = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ const state = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 
 vi.mock('@/lib/ai/api-key', () => ({
-  resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
+  resolveUserApiKey: async () => ({ key: 'test-key', source: 'platform' }),
   resolvePlatformApiKey: () => ({ key: 'test-key', source: 'platform' }),
 }));
 
@@ -218,16 +218,16 @@ beforeEach(() => {
     turn_id: 'turn-1',
     image_prompts: null,
   });
-  state.stories.set(STORY, { id: STORY, turn_config: {}, model_config: null });
+  state.stories.set(STORY, { id: STORY, owner_id: 'owner-1', turn_config: {}, model_config: null });
   state.imagePromptQueue.set(JOB, { id: JOB, chapter_id: CHAPTER, story_id: STORY, status: 'queued' });
 });
 
 describe('Phase 8: prompt generation composes with illustration', () => {
-  it('with illustration disabled, prompts are written and no image is queued', async () => {
+  it('with illustration disabled, prompt generation is skipped and no image is queued', async () => {
     const outcome = await runOneImagePromptGeneration();
 
     expect(outcome.claimed).toBe(true);
-    expect(state.chapters.get(CHAPTER)?.image_prompts).toEqual(['A hero silhouetted against a burning skyline.']);
+    expect(state.chapters.get(CHAPTER)?.image_prompts).toBeNull();
     expect(state.chapterImages.size).toBe(0);
   });
 

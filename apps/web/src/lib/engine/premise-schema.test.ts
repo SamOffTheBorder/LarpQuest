@@ -97,6 +97,16 @@ describe('premiseInputSchema', () => {
 });
 
 describe('readCreationModelConfig', () => {
+  it('keeps tier choices above all-free preset entries and explicit overrides above both', async () => {
+    const { readCreationModelConfig } = await import('@/lib/engine/premise-schema');
+    const fields: Record<string, string> = {
+      'tier.judge': 'custom/judge', 'preset.moderator': 'openrouter/free',
+      'preset.narrator': 'openrouter/free', 'model.validator': 'custom/validator',
+    };
+    expect(readCreationModelConfig((name) => fields[name] ?? null)).toEqual({
+      validator: 'custom/validator', narrator: 'openrouter/free', tiers: { judge: 'custom/judge' },
+    });
+  });
   it('collects model.<role> fields, trims them, and skips blanks', async () => {
     const { readCreationModelConfig } = await import('@/lib/engine/premise-schema');
     const fields: Record<string, string> = {

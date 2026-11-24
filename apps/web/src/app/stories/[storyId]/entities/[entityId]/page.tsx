@@ -9,7 +9,7 @@ import { getStory } from '@/lib/engine/stories';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { listFreeModels } from '@/lib/ai/openrouter-models';
 import { listLocalModels } from '@/lib/ai/ollama-models';
-import { resolveModel } from '@/lib/ai/roles';
+import { previewModel } from '@/lib/ai/roles';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EditFieldForm } from '@/app/stories/[storyId]/entities/[entityId]/edit-field-form';
@@ -80,7 +80,7 @@ export default async function EntityPage({
       </Card>
 
       {entity.type.trim().toLowerCase() === 'character' && (
-        <Card><CardHeader><CardTitle className="text-base">Build this character</CardTitle></CardHeader><CardContent className="flex flex-col gap-4"><CharacterStoryPreset entitySchema={universeVersion?.entitySchema ?? null} entityType={entity.type} /><CharacterAiAssistant storyId={storyId} entityId={entityId} freeModels={freeModels} localModels={localModels} effectiveModel={resolveModel('character_designer', story.modelConfig).model} savedDraft={entity.data.character_draft} /></CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-base">Build this character</CardTitle></CardHeader><CardContent className="flex flex-col gap-4"><CharacterStoryPreset entitySchema={universeVersion?.entitySchema ?? null} entityType={entity.type} />{previewModel('character_designer', story.modelConfig).message && <p role="alert">{previewModel('character_designer', story.modelConfig).message}</p>}<CharacterAiAssistant storyId={storyId} entityId={entityId} freeModels={freeModels} localModels={localModels} effectiveModel={previewModel('character_designer', story.modelConfig).model} savedDraft={entity.data.character_draft} /></CardContent></Card>
       )}
 
       <Card>

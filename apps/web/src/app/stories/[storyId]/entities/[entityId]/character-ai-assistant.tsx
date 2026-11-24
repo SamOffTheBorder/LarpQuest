@@ -10,6 +10,7 @@ import {
 } from '@/app/stories/[storyId]/entities/actions';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { filterExperimentalModelOptions } from '@/lib/ai/roles';
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
 
@@ -33,6 +34,8 @@ export function CharacterAiAssistant({
   effectiveModel: string;
   savedDraft: unknown;
 }) {
+  freeModels = filterExperimentalModelOptions(freeModels);
+  localModels = filterExperimentalModelOptions(localModels);
   const [model, setModel] = useState(effectiveModel);
   const [state, action, pending] = useActionState(draftCharacterWithAiAction.bind(null, storyId, entityId), initialState);
   const [saving, startSaving] = useTransition();

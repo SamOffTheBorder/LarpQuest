@@ -1,3 +1,5 @@
+import { stripPrivateSections } from './private-content';
+
 /**
  * Character-sheet parser (campaign-import capability, design D1).
  *
@@ -118,33 +120,6 @@ function findAllH2Sections(body: string, headingPattern: RegExp): { heading: str
     const end = idx + 1 < headingIndices.length ? headingIndices[idx + 1]!.lineIndex : nextH2 === -1 ? lines.length : nextH2;
     return { heading: entry.heading, content: lines.slice(entry.lineIndex + 1, end).join('\n').trim() };
   });
-}
-
-/** Remove explicitly private sections without flattening the public sheet. */
-function stripPrivateSections(body: string): string {
-  const visible: string[] = [];
-  let privateSection = false;
-
-  for (const line of body.split('\n')) {
-    if (/^##\s+/.test(line)) {
-      privateSection = /gm-private|awakening condition/i.test(line);
-    }
-    if (!privateSection) {
-      visible.push(line);
-    }
-  }
-
-  return visible
-    .map((line) => {
-      // A few public relationship/current-state lines carry a trailing
-      // `GM-private: ...` annotation. Keep the public portion of that line
-      // while dropping the annotation as well as dedicated private sections.
-      const marker = /gm-private\b/i.exec(line);
-      return marker === null ? line : line.slice(0, marker.index).trimEnd();
-    })
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function firstSection(body: string, headingPattern: RegExp): string | null {
@@ -283,7 +258,7 @@ export function parseCharacterSheet(rawMarkdown: string): CharacterSheetParseRes
   // a trailing '\r' left on each line silently breaks those anchors, so
   // normalize once up front rather than re-deriving this per helper.
   const markdown = rawMarkdown.replace(/\r\n/g, '\n');
-  const visibleMarkdown = stripPrivateSections(markdown);
+  const visibleMarkdown = stripPrivateSections(markdown, true).markdown;
   const issues: CharacterSheetParseIssue[] = [];
 
   const titleMatch = /^#\s+(.+)$/m.exec(markdown);

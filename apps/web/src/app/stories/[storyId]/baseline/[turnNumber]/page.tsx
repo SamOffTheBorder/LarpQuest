@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { requireUser } from '@/lib/auth';
 import { generateBaseline } from '@/lib/engine/baseline';
+import { InsufficientRoleError } from '@/lib/engine/membership';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -42,6 +43,7 @@ export default async function BaselineComparisonPage({
   try {
     comparison = await generateBaseline(storyId, user.id, turnNumber);
   } catch (error) {
+    if (error instanceof InsufficientRoleError) notFound();
     const message = error instanceof Error ? error.message : 'Failed to generate baseline.';
     return (
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6">

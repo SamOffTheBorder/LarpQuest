@@ -2,10 +2,14 @@ export const VOICE_LAB_MODE_KEY = 'storyforge.voice-lab-render-mode';
 
 export type VoiceLabRenderMode = 'off' | 'manual' | 'auto';
 
+/** Decision D4: manual by default when the browser has no stored choice. */
+export const DEFAULT_VOICE_LAB_RENDER_MODE: VoiceLabRenderMode = 'manual';
+
 export function getVoiceLabRenderMode(): VoiceLabRenderMode {
-  if (typeof window === 'undefined') return 'off';
-  const value = window.localStorage.getItem(VOICE_LAB_MODE_KEY);
-  return value === 'manual' || value === 'auto' ? value : 'off';
+  if (typeof window === 'undefined') return DEFAULT_VOICE_LAB_RENDER_MODE;
+  let value: string | null = null;
+  try { value = window.localStorage.getItem(VOICE_LAB_MODE_KEY); } catch { /* storage blocked: use the default */ }
+  return value === 'off' || value === 'manual' || value === 'auto' ? value : DEFAULT_VOICE_LAB_RENDER_MODE;
 }
 
 export function setVoiceLabRenderMode(mode: VoiceLabRenderMode): void {
@@ -52,7 +56,7 @@ async function responseError(response: Response, fallback: string): Promise<Erro
 export async function syncVoiceLabStory(storyId: string): Promise<void> {
   let snapshotResponse: Response;
   try {
-    snapshotResponse = await fetch(`/api/stories/${encodeURIComponent(storyId)}/voice-lab/snapshot`, { cache: 'no-store' });
+    snapshotResponse = await fetch(`/api/stories/${encodeURIComponent(storyId)}/voice-lab/snapshot`, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
   } catch {
     throw new Error('Voice Lab is unavailable. Start the Voice Lab launcher, then try again.');
   }
@@ -114,4 +118,56 @@ export async function getVoiceLabRenderStatus(jobId: string): Promise<VoiceLabRe
   const response = await fetch(`http://localhost:8000/storyforge-render/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
   if (!response.ok) throw new Error('Voice Lab render status unavailable.');
   return response.json() as Promise<VoiceLabRenderJob>;
+}
+
+export const VOICE_LAB_READY_MESSAGE = 'storyforge:voice-lab-ready';
+export const VOICE_LAB_REFRESH_MESSAGE = 'storyforge:voice-lab-refresh';
+
+/** True only for a ready message from the embedded Voice Lab origin, from the expected frame window, for this story. */
+export function isVoiceLabReadyMessage(
+  event: { origin: string; source: unknown; data: unknown },
+  expected: { origin: string; source: unknown; storyId: string },
+): boolean {
+  if (event.origin !== expected.origin || event.source == null || event.source !== expected.source) return false;
+  const data = event.data as { type?: unknown; storyId?: unknown } | null;
+  return !!data && data.type === VOICE_LAB_READY_MESSAGE && data.storyId === expected.storyId;
+}
+
+/** Tell the embedded frame to reload its roster. Never uses a wildcard target origin. */
+export function postVoiceLabRefresh(
+  target: { postMessage: (message: unknown, targetOrigin: string) => void } | null | undefined,
+  origin: string,
+  storyId: string,
+): boolean {
+  if (!target || !origin || origin === '*') return false;
+  target.postMessage({ type: VOICE_LAB_REFRESH_MESSAGE, storyId }, origin);
+  return true;
+}
+
+export const VOICE_LAB_PAUSE_MESSAGE = 'storyforge:voice-lab-pause';
+
+/** Tell the embedded frame to pause any playing audio (the host is being hidden). Never uses a wildcard target origin. */
+export function postVoiceLabPause(
+  target: { postMessage: (message: unknown, targetOrigin: string) => void } | null | undefined,
+  origin: string,
+  storyId: string,
+): boolean {
+  if (!target || !origin || origin === '*') return false;
+  target.postMessage({ type: VOICE_LAB_PAUSE_MESSAGE, storyId }, origin);
+  return true;
+}
+
+/**
+ * Decides whether a ready message should trigger a refresh. At most one refresh per gate (one gate per iframe load),
+ * and only once the roster is synced, so a refresh can never lead to another ready-driven refresh.
+ */
+export function createReadyRefreshGate(): { onReady: (synced: boolean) => boolean } {
+  let used = false;
+  return {
+    onReady(synced: boolean): boolean {
+      if (used || !synced) return false;
+      used = true;
+      return true;
+    },
+  };
 }

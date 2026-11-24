@@ -2,18 +2,23 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { fastDefaultModelConfig, localModelConfig, modelConfigSchema, type ModelConfig } from '@/lib/ai/roles';
+import { fastDefaultModelConfig, resolveCreationPreset, subscriptionChoiceSchema, mergeModelPreset, modelConfigSchema, type ModelConfig } from '@/lib/ai/roles';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { isMember, isOwner, requireRole, InsufficientRoleError } from '@/lib/engine/membership';
-import { getLatestUniverseVersion } from '@/lib/engine/universes';
+import { UniverseNotFoundError, getLatestUniverseVersion } from '@/lib/engine/universes';
 import {
   CHAPTER_FORMATS,
   readChapterFormat,
   type ChapterFormat,
 } from '@/lib/engine/chapter-formats';
 import { readCombatPause, readResourceRegen, readTalkativeness } from '@/lib/engine/turn-modes';
-import { createServiceRoleClient } from '@/lib/supabase/server';
+import { createClient, createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
+import { diceServiceError, DiceServiceError, getDiceResolutionSettings } from './dice';
+import { resolveResolutionModel } from './resolution-models';
+
+export const DICE_HIDDEN_AUDIENCES = ['gm_only', 'all_members'] as const;
+export const diceHiddenAudienceSchema = z.enum(DICE_HIDDEN_AUDIENCES);
 
 /**
  * Story lifecycle: creation, listing, archive/restore.
@@ -40,6 +45,7 @@ export const createStoryInputSchema = z.object({
    * the fast hybrid profile, `true` the all-local Ollama preset.
    */
   useLocalModelPreset: z.boolean().default(false),
+  subscriptionChoice: subscriptionChoiceSchema.optional(),
   /**
    * Per-role model overrides merged *over* the base preset chosen by
    * `useLocalModelPreset` (override wins; an absent role keeps the preset's
@@ -48,7 +54,7 @@ export const createStoryInputSchema = z.object({
    * Absent for the plain blank-story path with no grid overrides.
    */
   modelConfig: modelConfigSchema.optional(),
-});
+}).refine((input) => !(input.useLocalModelPreset && input.subscriptionChoice), { message: 'Choose either the local or Claude subscription preset.' });
 
 export type CreateStoryInput = z.input<typeof createStoryInputSchema>;
 
@@ -69,6 +75,8 @@ export interface Story extends StorySummary {
   chapterFormat: ChapterFormat;
   talkativeness: number;
   combatPause: string;
+  /** stories.turn_config.media.illustration */
+  illustrationEnabled: boolean;
   resourceRegen: string;
 }
 
@@ -116,6 +124,7 @@ function toStory(row: StoryRow): Story {
     chapterFormat: readChapterFormat(row.turn_config),
     talkativeness: readTalkativeness(row.turn_config),
     combatPause: readCombatPause(row.turn_config),
+    illustrationEnabled: readIllustrationEnabled(row.turn_config),
     resourceRegen: readResourceRegen(row.turn_config),
   };
 }
@@ -274,6 +283,14 @@ export async function updateStoryModelConfig(
 export async function createStory(userId: string, input: CreateStoryInput): Promise<Story> {
   const parsed = createStoryInputSchema.parse(input);
 
+  if (parsed.universeId !== null) {
+    // Use the existing owner/public/member RLS policy before any service-role pin.
+    const session = await createClient();
+    const { data, error } = await session.from('universes').select('id').eq('id', parsed.universeId).maybeSingle();
+    if (error) throw new Error(`Failed to read universe access: ${error.message}`);
+    if (data === null) throw new UniverseNotFoundError(parsed.universeId);
+  }
+
   const pin =
     parsed.universeId !== null
       ? await getLatestUniverseVersion(parsed.universeId)
@@ -285,10 +302,10 @@ export async function createStory(userId: string, input: CreateStoryInput): Prom
     p_owner_id: userId,
     p_title: parsed.title,
     p_content_rating: parsed.contentRating,
-    p_model_config: toJson({
-      ...(parsed.useLocalModelPreset ? localModelConfig() : fastDefaultModelConfig()),
-      ...(parsed.modelConfig ?? {}),
-    }),
+    p_model_config: toJson(mergeModelPreset(
+      resolveCreationPreset(parsed.subscriptionChoice ? 'claude' : parsed.useLocalModelPreset ? 'local' : 'hosted', parsed.subscriptionChoice) ?? fastDefaultModelConfig(),
+      parsed.modelConfig ?? {},
+    )),
     ...(pin !== null ? { p_universe_id: pin.universeId, p_universe_version: pin.version } : {}),
   });
 
@@ -408,4 +425,52 @@ async function setStoryStatus(
   }
 
   return toStory(data);
+}
+
+/** Effective pinned/standalone settings; existing receipts retain their audience. */
+export async function getStoryDiceSettings(storyId: string, actorId: string) {
+  try {
+    const resolution = await getDiceResolutionSettings(storyId, actorId);
+    const { data, error } = await createServiceRoleClient().from('stories').select('turn_config').eq('id', storyId).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new DiceServiceError('not_found');
+    const config = z.object({ dice: z.object({ hiddenAudience: z.unknown().optional() }).passthrough().optional() }).passthrough().safeParse(data.turn_config ?? {});
+    return { ...resolution, hiddenAudience: config.success && config.data.dice?.hiddenAudience === 'all_members' ? 'all_members' as const : 'gm_only' as const };
+  } catch (error) { throw diceServiceError(error); }
+}
+
+/** The database atomically checks role, pin and live-turn state. Null clears. */
+export async function setStoryResolution(storyId: string, actorId: string, model: string | null, config: unknown): Promise<void> {
+  try {
+    if (model === null && config !== null) throw new DiceServiceError('invalid');
+    const resolution = model === null ? null : resolveResolutionModel(model, config);
+    const { error } = await createServiceRoleClient().rpc('set_story_resolution', {
+      p_story_id: storyId, p_actor_id: actorId, p_model: resolution?.name ?? null,
+      p_config: resolution ? toJson(resolution.config) : null,
+    });
+    if (error) throw error;
+  } catch (error) { throw diceServiceError(error); }
+}
+
+/** Merges the existing settings path; applies only to rolls recorded later. */
+export async function setStoryDiceHiddenAudience(storyId: string, actorId: string, audience: string): Promise<void> {
+  try {
+    const parsed = diceHiddenAudienceSchema.parse(audience);
+    try { await requireRole(storyId, actorId, ['owner', 'gm']); }
+    catch (error) { if (error instanceof InsufficientRoleError) throw new DiceServiceError('forbidden'); throw error; }
+    const db = createServiceRoleClient();
+    const { data, error } = await db.from('stories').select('turn_config').eq('id', storyId).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new DiceServiceError('not_found');
+    const current = z.record(z.string(), z.unknown()).parse(data.turn_config ?? {});
+    const dice = z.record(z.string(), z.unknown()).parse(current.dice ?? {});
+    const result = await db.from('stories').update({ turn_config: toJson({ ...current, dice: { ...dice, hiddenAudience: parsed } }) }).eq('id', storyId);
+    if (result.error) throw result.error;
+  } catch (error) { throw diceServiceError(error); }
+}
+
+function readIllustrationEnabled(turnConfig: unknown): boolean {
+  if (turnConfig === null || typeof turnConfig !== 'object') return false;
+  const media = (turnConfig as Record<string, unknown>).media;
+  return media !== null && typeof media === 'object' && (media as Record<string, unknown>).illustration === true;
 }

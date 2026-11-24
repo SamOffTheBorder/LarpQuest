@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   apiKeys: [] as FakeRow[],
   stories: [] as { id: string; owner_id: string }[],
   members: [] as { story_id: string; user_id: string; role: string }[],
+  failTable: null as string | null,
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -66,6 +67,7 @@ vi.mock('@/lib/supabase/server', () => ({
         },
         _delete: false,
         maybeSingle() {
+          if (state.failTable === table) return Promise.resolve({ data: null, error: { message: 'private database detail' } });
           const rows = builder._rows();
           return Promise.resolve({ data: rows[0] ?? null, error: null });
         },
@@ -95,6 +97,7 @@ vi.mock('@/lib/supabase/server', () => ({
 
 const { encryptSecret } = await import('@/lib/crypto');
 const { resolveStoryApiKey, getUserApiKey, saveUserApiKey } = await import('@/lib/ai/api-key');
+const env = await import('@/lib/env');
 
 function keyRow(ownerId: string, plaintext: string): FakeRow {
   return {
@@ -108,12 +111,22 @@ function keyRow(ownerId: string, plaintext: string): FakeRow {
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   state.apiKeys = [];
   state.stories = [{ id: 'story-1', owner_id: 'owner-1' }];
   state.members = [{ story_id: 'story-1', user_id: 'gm-1', role: 'gm' }];
+  state.failTable = null;
 });
 
 describe('resolveStoryApiKey', () => {
+  it.each([['stories', 'Failed to look up story owner.'], ['story_members', 'Failed to look up story GM.']])('throws a fixed error when %s lookup fails', async (table, message) => {
+    const currentEnv = env.serverEnv();
+    vi.spyOn(env, 'serverEnv').mockReturnValue({ ...currentEnv, OPENROUTER_API_KEY: undefined });
+    state.members = [];
+    state.apiKeys = [keyRow('owner-1', 'owner-secret')];
+    state.failTable = table;
+    await expect(resolveStoryApiKey('story-1')).rejects.toThrow(message);
+  });
   it('uses the GM key when present', async () => {
     state.apiKeys = [keyRow('gm-1', 'gm-secret'), keyRow('owner-1', 'owner-secret')];
     const resolved = await resolveStoryApiKey('story-1');

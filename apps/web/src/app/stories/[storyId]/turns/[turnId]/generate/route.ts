@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { requireUserForApi } from '@/lib/auth';
 import { ModelUnavailableError } from '@/lib/ai/gateway';
-import { generateTurn, lockTurn, retryTurn, TurnStateError } from '@/lib/engine/turns';
+import { generateTurn, getTurn, lockTurn, recoverStaleGeneration, retryTurn, TurnStateError } from '@/lib/engine/turns';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 
 /**
@@ -65,12 +65,16 @@ export async function POST(
       }
 
       try {
-        if (mode === 'lock') {
+        const turn = await getTurn(turnId, user.id);
+        const recovered = turn.status === 'locked';
+        if (recovered) {
+          await recoverStaleGeneration(turnId, user.id);
+        } else if (mode === 'lock') {
           await lockTurn(turnId, user.id);
           send({ type: 'locked' });
         }
 
-        const run = mode === 'retry' ? retryTurn : generateTurn;
+        const run = mode === 'retry' || recovered ? retryTurn : generateTurn;
         send({ type: 'started' });
 
         const result = await run(turnId, user.id, (accumulated) => {

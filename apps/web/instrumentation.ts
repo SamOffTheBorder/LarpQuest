@@ -1,5 +1,7 @@
 import type { Instrumentation } from 'next';
 
+import { scrubSentry } from './src/lib/sentry-scrub';
+
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('./sentry.server.config');
@@ -13,5 +15,8 @@ export async function register() {
 export const onRequestError: Instrumentation.onRequestError = async (...args) => {
   if (!process.env.SENTRY_DSN) return;
   const Sentry = await import('@sentry/nextjs');
-  Sentry.captureRequestError(...args);
+  Sentry.withScope((scope) => {
+    scope.addEventProcessor(scrubSentry);
+    Sentry.captureRequestError(...args);
+  });
 };

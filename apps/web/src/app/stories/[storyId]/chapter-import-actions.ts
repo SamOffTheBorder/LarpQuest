@@ -40,5 +40,6 @@ export async function addChapterAction(
   }
 
   revalidatePath(`/stories/${storyId}`);
-  redirect(`/stories/${storyId}#chapter-${chapter.turnNumber}`);
+  revalidatePath(`/stories/${storyId}/chapters`);
+  redirect(`/stories/${storyId}/chapters#chapter-${chapter.turnNumber}`);
 }

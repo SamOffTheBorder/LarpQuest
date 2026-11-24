@@ -24,7 +24,9 @@ import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 import { isOwner } from '@/lib/engine/membership';
 import { createUniverse } from '@/lib/engine/universes';
-import { createStory } from '@/lib/engine/stories';
+import { createUsageRecorder } from '@/lib/ai/usage';
+import { createBudgetGuard } from '@/lib/ai/spend';
+import { getStory } from '@/lib/engine/stories';
 import { setChapterFormat } from '@/lib/engine/mode-switching';
 import { createEntity, type Entity } from '@/lib/engine/entities';
 import { applyDiffs, type Diff } from '@/lib/engine/diff';
@@ -42,7 +44,8 @@ import { mapStatusRowToFieldUpdates } from './status-row-mapper';
 import { DEFAULT_CONTEXT_POLICY } from '@/lib/memory/schemas';
 import type { CampaignImageAsset } from './campaign-folder';
 import { syncCampaignSupplementalContent } from './campaign-supplemental';
-import { extractEntityBlocks, normalizeEntityName, type ParsedEntityBlock } from './entity-block-parser';
+import { entityTypeForSource, extractEntityBlocks, mergeEntityBlocks, normalizeEntityName, type ParsedEntityBlock } from './entity-block-parser';
+export { ENTITY_TYPE_BY_SOURCE_DIR, entityTypeForSource } from './entity-block-parser';
 import { buildEntityDataValidator } from '@/lib/engine/schema';
 
 export class NotOwnerError extends Error {
@@ -66,6 +69,26 @@ export class MissingCampaignRulesError extends Error {
   }
 }
 
+/** Repeat before pinning; these separate reads do not provide transactional exclusion. */
+export async function assertUnusedCampaignTarget(ownerId: string, storyId: string): Promise<void> {
+  if (!(await isOwner(storyId, ownerId))) throw new NotOwnerError(storyId);
+  const db = createServiceRoleClient();
+  const { data, error } = await db.from('stories').select('owner_id,universe_id,universe_first_pinned_at,current_turn').eq('id', storyId).maybeSingle();
+  if (error || !data) throw new Error('Failed to check target story.');
+  if (data.owner_id !== ownerId) throw new NotOwnerError(storyId);
+  if (data.universe_id != null) throw new Error('Target story already has a universe pin (first_universe_pin_refused).');
+  if (data.universe_first_pinned_at != null) throw new Error('Target story was previously pinned.');
+  if (data.current_turn != null && data.current_turn !== 0) throw new Error('Target story has a nonzero current_turn.');
+  for (const table of ['chapters', 'entities', 'turns'] as const) {
+    const result = await db.from(table).select('id').eq('story_id', storyId).limit(1);
+    if (result.error || result.data === null) throw new Error(`Failed to check target ${table}.`);
+    if (result.data.length) {
+      if (table === 'chapters') throw new AlreadyImportedError(storyId);
+      throw new Error(`Target story already has ${table}.`);
+    }
+  }
+}
+
 export interface ImportConflict {
   chapterNumber: number;
   characterName: string;
@@ -79,11 +102,18 @@ export interface ImportResult {
   universeId: string;
   universeVersion: number;
   entityIds: Record<string, string>;
+  entitiesCreated: number;
   chaptersCreated: number;
   diffsApplied: number;
   conflicts: ImportConflict[];
   sourceDocumentsSynced: number;
   imageAssetsSynced: number;
+}
+
+export interface CampaignImportProgress {
+  phase: string;
+  universeId?: string;
+  universeVersion?: number;
 }
 
 export interface CampaignFolderContents {
@@ -94,6 +124,8 @@ export interface CampaignFolderContents {
   entitySources?: Record<string, string>;
   /** Already-read Markdown files beneath `rules/`, keyed by normalized relative path. */
   rulesFiles?: Record<string, string>;
+  /** Optional root canon-exceptions.md; these are campaign rules, not suppression overrides. */
+  canonExceptions?: string;
   /** Every original Markdown document, keyed by campaign-root-relative path. */
   sourceDocuments?: Record<string, string>;
   /** Original image assets, preserved in private StoryForge storage. */
@@ -173,20 +205,6 @@ export function buildChapterDiffs(
   return { diffs, unresolvedRows };
 }
 
-export const ENTITY_TYPE_BY_SOURCE_DIR: Record<string, 'character' | 'faction' | 'location'> = {
-  'entities/npcs/': 'character',
-  'entities/factions.md': 'faction',
-  'entities/locations.md': 'location',
-};
-
-export function entityTypeForSource(sourcePath: string): 'character' | 'faction' | 'location' {
-  const match = Object.entries(ENTITY_TYPE_BY_SOURCE_DIR)
-    .filter(([prefix]) => sourcePath.replaceAll('\\', '/').startsWith(prefix))
-    .sort(([left], [right]) => right.length - left.length)[0];
-  if (match === undefined) throw new Error(`Unsupported entity source path: ${sourcePath}`);
-  return match[1];
-}
-
 export function entityBlockToData(block: ParsedEntityBlock, type: 'character' | 'faction' | 'location'): EntityData {
   const data: EntityData = { description: block.description };
   if (type === 'character' && block.identity !== undefined) {
@@ -217,47 +235,41 @@ export async function importCampaign(
   ownerId: string,
   targetStoryId: string,
   contents: CampaignFolderContents,
+  onProgress?: (progress: CampaignImportProgress) => void,
 ): Promise<ImportResult> {
-  if (!(await isOwner(targetStoryId, ownerId))) {
-    throw new NotOwnerError(targetStoryId);
-  }
-
+  onProgress?.({ phase: 'target eligibility' });
+  await assertUnusedCampaignTarget(ownerId, targetStoryId);
   const supabase = createServiceRoleClient();
-  const { data: existingChapters, error: existingChaptersError } = await supabase
-    .from('chapters')
-    .select('id')
-    .eq('story_id', targetStoryId)
-    .limit(1);
-
-  if (existingChaptersError !== null) {
-    throw new Error(`Failed to check for existing chapters: ${existingChaptersError.message}`);
-  }
-
-  if (existingChapters !== null && existingChapters.length > 0) {
-    throw new AlreadyImportedError(targetStoryId);
-  }
 
   // 1. Universe + version (spec: "Universe and version created from campaign rules").
   const rulesFiles = contents.rulesFiles ?? {};
   if (Object.values(rulesFiles).every((content) => content.trim().length === 0)) {
     throw new MissingCampaignRulesError();
   }
-  const canonBible = buildCampaignCanonBible(rulesFiles);
-  const validationRules = buildCampaignValidationRules(rulesFiles);
+  const canonExceptions = contents.canonExceptions ?? contents.sourceDocuments?.['canon-exceptions.md'];
+  const canonBible = buildCampaignCanonBible({ ...rulesFiles, ...(canonExceptions ? { 'canon-exceptions.md': canonExceptions } : {}) });
+  const validationRules = buildCampaignValidationRules(rulesFiles, canonExceptions);
+  const story = await getStory(targetStoryId, ownerId);
+  onProgress?.({ phase: 'universe creation' });
   const universeVersion = await createUniverse(ownerId, {
     name: 'NarutoLarp',
     entitySchema: buildNarutoLarpEntitySchema(),
     progressionModel: NARUTOLARP_PROGRESSION_MODEL,
     progressionConfig: buildNarutoLarpProgressionConfig(),
     canonBible,
+    ...(canonExceptions ? { privateCanonBible: { source_documents: { 'canon-exceptions.md': canonExceptions } } } : {}),
     validationRules,
     contextPolicy: { ...DEFAULT_CONTEXT_POLICY, canon_compression: 'rules_only' },
-  });
+  }, createUsageRecorder(targetStoryId, ownerId), createBudgetGuard(targetStoryId, ownerId), story.modelConfig);
 
-  await pinStoryToUniverse(targetStoryId, universeVersion.universeId, universeVersion.version);
+  onProgress?.({ phase: 'target eligibility before pin', universeId: universeVersion.universeId, universeVersion: universeVersion.version });
+  await assertUnusedCampaignTarget(ownerId, targetStoryId);
+  onProgress?.({ phase: 'pin', universeId: universeVersion.universeId, universeVersion: universeVersion.version });
+  await pinStoryToUniverse(targetStoryId, ownerId, universeVersion.universeId, universeVersion.version);
   await setChapterFormat(targetStoryId, ownerId, 'campaign');
 
   // 2. Parse and seed entities from character sheets (spec: "Entities seeded from character sheets").
+  onProgress?.({ phase: 'entities', universeId: universeVersion.universeId, universeVersion: universeVersion.version });
   const sheets: ParsedCharacterSheet[] = [];
   for (const markdown of Object.values(contents.characterSheets)) {
     const { sheet } = parseCharacterSheet(markdown);
@@ -268,6 +280,7 @@ export async function importCampaign(
 
   const state: ReplayState = { dataByEntityId: new Map(), entityIdByName: new Map() };
   const entityIds: Record<string, string> = {};
+  let entitiesCreated = 0;
 
   for (const sheet of sheets) {
     const data = toEntityData(sheet);
@@ -277,6 +290,7 @@ export async function importCampaign(
       data,
       controlledBy: null,
     });
+    entitiesCreated += 1;
     state.dataByEntityId.set(entity.id, entity.data);
     state.entityIdByName.set(sheet.name, entity.id);
     entityIds[sheet.name] = entity.id;
@@ -286,26 +300,10 @@ export async function importCampaign(
   const parsedBlocks = Object.entries(entitySources)
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([path, markdown]) => extractEntityBlocks(markdown, path).entities);
-  const blockByName = new Map<string, ParsedEntityBlock>();
-  for (const block of parsedBlocks) {
-    const key = normalizeEntityName(block.name);
-    const previous = blockByName.get(key);
-    if (previous === undefined) {
-      blockByName.set(key, block);
-    } else {
-      const preferred = block.identity !== undefined || block.description.length > previous.description.length ? block : previous;
-      blockByName.set(key, {
-        ...preferred,
-        identity: { ...previous.identity, ...block.identity },
-        description: preferred.description || previous.description,
-      });
-    }
-  }
-
-  for (const block of blockByName.values()) {
+  for (const block of mergeEntityBlocks(parsedBlocks).entities) {
     const key = normalizeEntityName(block.name);
     if ([...state.entityIdByName.keys()].some((name) => normalizeEntityName(name) === key)) continue;
-    const type = entityTypeForSource(block.sourcePath);
+    const type = block.type ?? entityTypeForSource(block.sourcePath);
     const data = entityBlockToData(block, type);
     const validation = buildEntityDataValidator(buildNarutoLarpEntitySchema(), type).safeParse(data);
     if (!validation.success) {
@@ -317,6 +315,7 @@ export async function importCampaign(
       data,
       controlledBy: null,
     });
+    entitiesCreated += 1;
     state.dataByEntityId.set(entity.id, entity.data);
     state.entityIdByName.set(block.name, entity.id);
     entityIds[block.name] = entity.id;
@@ -328,10 +327,12 @@ export async function importCampaign(
   // replayed chronologically, not bulk-loaded"), backfill chapters rows
   // (spec: "Chapters backfilled in chronological order").
   const { chapters } = parseChapterTranscript(contents.transcript);
+  onProgress?.({ phase: 'chapters and replay', universeId: universeVersion.universeId, universeVersion: universeVersion.version });
   const orderedChapters = [...chapters].sort((a, b) => a.number - b.number);
 
   let diffsApplied = 0;
   const conflicts: ImportConflict[] = [];
+  let highestImportedTurn = story.currentTurn ?? 0;
 
   for (const chapter of orderedChapters) {
     // The chapter row is created BEFORE its diffs are applied — not just as
@@ -345,6 +346,13 @@ export async function importCampaign(
     // ledger far less useful than a live-generated diff's, which always
     // carries one. Reordering costs nothing: the chapter's `prose` needs no
     // diff-application result to be written.
+    // Direct backfill bypasses publication RPC bookkeeping. Cover the intended
+    // number before insertion, even if insertion or replay fails, so a new turn cannot collide with it.
+    highestImportedTurn = Math.max(highestImportedTurn, chapter.number);
+    const { error: turnError } = await supabase.from('stories')
+      .update({ current_turn: highestImportedTurn }).eq('id', targetStoryId);
+    if (turnError !== null) throw new Error(`Failed to advance imported turn counter: ${turnError.message}`);
+
     const { data: insertedChapter, error: chapterError } = await supabase
       .from('chapters')
       .insert({
@@ -406,12 +414,19 @@ export async function importCampaign(
         }
       }
     }
+
+    // The deterministic replay already performed extraction. Memory remains
+    // untouched: scheduling it could trigger paid embeddings in local mode.
+    const { error: extractionError } = await supabase.from('chapters')
+      .update({ extraction_status: 'complete' }).eq('id', insertedChapter.id);
+    if (extractionError !== null) throw new Error(`Failed to complete imported chapter ${chapter.number}: ${extractionError.message}`);
   }
 
-  // Preserve the raw campaign material after normalized content is in place.
+  // Preserve the filtered campaign material after normalized content is in place.
   // This happens last so a failed parse/import cannot leave a partial archive
   // presented as a complete migration. Re-running it is safe and upserts all
   // rows/objects for a completed campaign.
+  onProgress?.({ phase: 'supplemental content', universeId: universeVersion.universeId, universeVersion: universeVersion.version });
   const supplemental = await syncCampaignSupplementalContent(ownerId, targetStoryId, {
     sourceDocuments: contents.sourceDocuments ?? {},
     imageAssets: contents.imageAssets ?? [],
@@ -423,6 +438,7 @@ export async function importCampaign(
     universeId: universeVersion.universeId,
     universeVersion: universeVersion.version,
     entityIds,
+    entitiesCreated,
     chaptersCreated: orderedChapters.length,
     diffsApplied,
     conflicts,
@@ -430,12 +446,12 @@ export async function importCampaign(
   };
 }
 
-async function pinStoryToUniverse(storyId: string, universeId: string, universeVersion: number): Promise<void> {
+export async function pinStoryToUniverse(storyId: string, ownerId: string, universeId: string, universeVersion: number): Promise<void> {
   const supabase = createServiceRoleClient();
-  const { error } = await supabase
-    .from('stories')
-    .update({ universe_id: universeId, universe_version: universeVersion })
-    .eq('id', storyId);
+  const { error } = await supabase.rpc('pin_first_universe_for_story', {
+    p_story_id: storyId, p_owner_id: ownerId,
+    p_universe_id: universeId, p_version: universeVersion,
+  });
 
   if (error !== null) {
     throw new Error(`Failed to pin story to imported universe: ${error.message}`);

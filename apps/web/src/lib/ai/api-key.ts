@@ -138,7 +138,7 @@ export async function resolveStoryApiKey(
 ): Promise<{ key: string; source: ApiKeySource }> {
   const supabase = createServiceRoleClient();
 
-  const [{ data: story }, { data: gmMember }] = await Promise.all([
+  const [{ data: story, error: storyError }, { data: gmMember, error: gmError }] = await Promise.all([
     supabase.from('stories').select('owner_id').eq('id', storyId).maybeSingle(),
     supabase
       .from('story_members')
@@ -148,6 +148,9 @@ export async function resolveStoryApiKey(
       .limit(1)
       .maybeSingle(),
   ]);
+
+  if (storyError) throw new Error('Failed to look up story owner.');
+  if (gmError) throw new Error('Failed to look up story GM.');
 
   const candidates: { userId: string; source: ApiKeySource }[] = [];
   if (gmMember?.user_id != null) {

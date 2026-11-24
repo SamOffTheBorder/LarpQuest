@@ -1,6 +1,6 @@
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
-import type { ModelConfig } from '@/lib/ai/roles';
+import { filterExperimentalModelOptions, type ModelConfig } from '@/lib/ai/roles';
 
 /**
  * A quick, low-cost routing profile for stories that do not need the default
@@ -48,9 +48,9 @@ export function buildFastFreeModelConfig(
   freeModels: readonly FreeModel[],
   localModels: readonly LocalModel[],
 ): ModelConfig {
-  const hosted = chooseFreeModel(freeModels);
-  const localBookkeeping = chooseLocalModel(localModels, ['qwen', 'llama', 'mistral']);
-  const localStrict = chooseLocalModel(localModels, ['dolphin', 'qwen', 'llama', 'mistral']);
+  const hosted = chooseFreeModel(filterExperimentalModelOptions(freeModels));
+  const localBookkeeping = chooseLocalModel(filterExperimentalModelOptions(localModels), ['qwen', 'llama', 'mistral']);
+  const localStrict = chooseLocalModel(filterExperimentalModelOptions(localModels), ['dolphin', 'qwen', 'llama', 'mistral']);
   const bookkeeping = localBookkeeping ?? hosted;
   const strict = localStrict ?? hosted;
 
@@ -59,18 +59,21 @@ export function buildFastFreeModelConfig(
     arc_planner: strict,
     beat_checker: strict,
     premise: hosted,
+    character_designer: hosted,
+    world_builder: hosted,
     narrator: hosted,
     validator: strict,
     extractor: bookkeeping,
     summarizer: bookkeeping,
+    voice_caster: bookkeeping,
     gatekeeper: strict,
     moderator: strict,
   };
 }
 
 export function describeFastFreeModelConfig(config: ModelConfig): string {
-  const localRoles = ['validator', 'extractor', 'summarizer', 'gatekeeper', 'moderator']
-    .filter((role) => config[role as keyof ModelConfig]?.startsWith('ollama/'));
+  const localRoles = (['validator', 'extractor', 'summarizer', 'voice_caster', 'gatekeeper', 'moderator'] as const)
+    .filter((role) => config[role]?.startsWith('ollama/'));
 
   return localRoles.length > 0
     ? `Fast profile applied. Narration uses a free OpenRouter model; ${localRoles.length} consistency/data role${localRoles.length === 1 ? '' : 's'} use Ollama locally.`

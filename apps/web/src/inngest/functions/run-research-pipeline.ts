@@ -96,6 +96,7 @@ async function executeStage(
     usage: spend.usage,
     budget: spend.budget,
     modelPreset: input.modelPreset,
+        subscriptionChoice: input.subscriptionChoice,
   });
 
   await markJob(

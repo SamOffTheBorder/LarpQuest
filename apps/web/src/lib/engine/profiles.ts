@@ -48,6 +48,54 @@ export async function getProfile(userId: string): Promise<Profile | null> {
   return data === null ? null : { id: data.id, username: data.username };
 }
 
+export class ProfileRequiredError extends Error {
+  constructor() {
+    super('Choose a username first, then creator features can be switched on.');
+    this.name = 'ProfileRequiredError';
+  }
+}
+
+/** The account's own creator switch. No profile row means off. */
+export async function getCreatorEnabled(userId: string): Promise<boolean> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('creator_enabled')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error !== null) {
+    throw new Error(`Failed to read creator capability: ${error.message}`);
+  }
+
+  return data?.creator_enabled === true;
+}
+
+/**
+ * Switch the signed-in user's own creator capability. The id is the only
+ * target, so no caller can name another account. An account with no profile
+ * row is refused: no row or username is invented here.
+ */
+export async function setCreatorEnabled(userId: string, enabled: boolean): Promise<boolean> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ creator_enabled: enabled })
+    .eq('id', userId)
+    .select('creator_enabled')
+    .maybeSingle();
+
+  if (error !== null) {
+    throw new Error(`Failed to set creator capability: ${error.message}`);
+  }
+
+  if (data === null) {
+    throw new ProfileRequiredError();
+  }
+
+  return data.creator_enabled;
+}
+
 /**
  * Create or change the caller's username. Upsert rather than insert-then-update
  * so first-time set and later rename are the same call.

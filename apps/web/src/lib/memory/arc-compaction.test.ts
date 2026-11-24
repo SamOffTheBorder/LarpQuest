@@ -49,12 +49,16 @@ describe('shouldCompactArc', () => {
 const state = vi.hoisted(() => ({
   summarizerBehavior: 'succeed' as 'succeed' | 'throw',
   inserted: [] as Record<string, unknown>[],
+  keyLookupFails: false,
 }));
 
 vi.mock('server-only', () => ({}));
 
 vi.mock('@/lib/ai/api-key', () => ({
-  resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
+  resolveStoryApiKey: async () => {
+    if (state.keyLookupFails) throw new Error('key lookup failed');
+    return { key: 'test-key', source: 'platform' };
+  },
   resolvePlatformApiKey: () => ({ key: 'test-key', source: 'platform' }),
 }));
 
@@ -111,6 +115,14 @@ function recorder() {
 }
 
 describe('generateArcSummary', () => {
+  it('returns a failed arc outcome without inserting when the key lookup throws', async () => {
+    state.keyLookupFails = true;
+    state.inserted.length = 0;
+    try {
+      await expect(generateArcSummary({ storyId: 'story-1', fromChapter: 50, toChapter: 61, chapterSummaries: [], modelConfig: null, retrievalBias: 'precedent', usage: recorder(), budget: allowAllBudget })).resolves.toEqual({ status: 'failed', error: 'key lookup failed' });
+      expect(state.inserted).toHaveLength(0);
+    } finally { state.keyLookupFails = false; }
+  });
   it('writes an arc_summaries row for the given chapter range, built from chapter summaries not prose', async () => {
     state.summarizerBehavior = 'succeed';
     state.inserted.length = 0;

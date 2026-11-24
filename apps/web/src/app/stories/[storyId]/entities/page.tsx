@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { requireUser } from '@/lib/auth';
@@ -7,10 +6,8 @@ import { listMembers } from '@/lib/engine/membership';
 import { fallbackName } from '@/lib/engine/profiles';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { getUniverseVersion } from '@/lib/engine/universes';
-import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { AssignControl } from '@/app/stories/[storyId]/entities/assign-control';
+import { mergeTypeOptions } from '@/app/stories/[storyId]/entities/entity-filter';
+import { EntityBrowser } from '@/app/stories/[storyId]/entities/entity-browser';
 import { EntityCreationPicker } from '@/app/stories/[storyId]/entities/entity-creation-picker';
 
 export default async function EntitiesPage({
@@ -55,50 +52,41 @@ export default async function EntitiesPage({
       ? await getUniverseVersion(story.universeId, story.universeVersion)
       : null;
 
+  const typeOptions = mergeTypeOptions(
+    universeVersion !== null
+      ? Object.entries(universeVersion.entitySchema.entity_types).map(([value, definition]) => ({
+          value,
+          label: definition.label,
+        }))
+      : [],
+    entities,
+  );
+
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-8">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-xl font-semibold sm:text-2xl">Entities</h1>
-        <Link href={`/stories/${storyId}`} className={buttonVariants({ variant: 'outline' })}>
-          Back to story
-        </Link>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold sm:text-2xl">Cast</h1>
+        <EntityCreationPicker
+          storyId={storyId}
+          entitySchema={universeVersion?.entitySchema ?? null}
+          canRoll={canAssign}
+        />
       </div>
 
-      <EntityCreationPicker
+      <EntityBrowser
         storyId={storyId}
-        entitySchema={universeVersion?.entitySchema ?? null}
-        canRoll={canAssign}
+        entities={entities.map((entity) => ({
+          id: entity.id,
+          type: entity.type,
+          name: entity.name,
+          status: entity.status,
+          controlledBy: entity.controlledBy,
+        }))}
+        typeOptions={typeOptions}
+        currentUserId={user.id}
+        members={assignable}
+        canAssign={canAssign}
       />
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {entities.length === 0 ? (
-          <p className="text-muted-foreground">No entities yet.</p>
-        ) : (
-          entities.map((entity) => (
-            <Link key={entity.id} href={`/stories/${storyId}/entities/${entity.id}`} className="h-full">
-              <Card className="transition-colors hover:bg-muted/50">
-                <CardHeader className="flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <CardTitle>{entity.name}</CardTitle>
-                    <p className="text-sm text-muted-foreground">{entity.type}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {entity.status !== 'active' && <Badge variant="secondary">{entity.status}</Badge>}
-                    <AssignControl
-                      storyId={storyId}
-                      entityId={entity.id}
-                      controlledBy={entity.controlledBy}
-                      currentUserId={user.id}
-                      members={assignable}
-                      canAssign={canAssign}
-                    />
-                  </div>
-                </CardHeader>
-              </Card>
-            </Link>
-          ))
-        )}
-      </div>
     </main>
   );
 }

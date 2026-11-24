@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/supabase/server', () => ({ createServiceRoleClient: vi.fn() }));
+vi.mock('@/lib/engine/membership', () => ({ assertMember: vi.fn() }));
+
+import { buildChapterImageViews, imagesStartOpen, type ChapterImageRow } from './chapter-images-data';
+
+const row = (over: Partial<ChapterImageRow>): ChapterImageRow => ({
+  id: 'i1', chapter_id: 'c1', status: 'complete', storage_path: 'p/1.png', error: null, created_at: '2026-01-01T00:00:00Z', ...over,
+});
+
+describe('buildChapterImageViews', () => {
+  it('gives no url for a chapter the member cannot read', () => {
+    const views = buildChapterImageViews(['c1'], [row({}), row({ id: 'i2', chapter_id: 'hidden', storage_path: 'p/2.png' })], new Map([['p/1.png', 'u1'], ['p/2.png', 'u2']]), false);
+    expect(views.get('c1')?.[0]?.url).toBe('u1');
+    expect(views.has('hidden')).toBe(false);
+    expect(JSON.stringify([...views])).not.toContain('u2');
+  });
+
+  it('shows queued and failed states, errors only to managers', () => {
+    const rows = [row({ id: 'q', status: 'queued', storage_path: null }), row({ id: 'f', status: 'failed', storage_path: null, error: 'bridge down', created_at: '2026-01-02T00:00:00Z' })];
+    const member = buildChapterImageViews(['c1'], rows, new Map(), false).get('c1');
+    const gm = buildChapterImageViews(['c1'], rows, new Map(), true).get('c1');
+    expect(member?.map((v) => v.status)).toEqual(['queued', 'failed']);
+    expect(member?.[1]?.error).toBeNull();
+    expect(gm?.[1]?.error).toBe('bridge down');
+  });
+
+  it('hides a failed attempt once a later one succeeded, without dropping rows otherwise', () => {
+    const views = buildChapterImageViews(['c1'], [row({ id: 'old', status: 'failed', storage_path: null }), row({ id: 'new', created_at: '2026-02-01T00:00:00Z' })], new Map([['p/1.png', 'u']]), true);
+    expect(views.get('c1')?.map((v) => v.id)).toEqual(['new']);
+  });
+});
+
+describe('imagesStartOpen', () => {
+  it('opens only the newest chapter', () => {
+    expect(imagesStartOpen('c2', 'c2')).toBe(true);
+    expect(imagesStartOpen('c1', 'c2')).toBe(false);
+    expect(imagesStartOpen('c1', null)).toBe(false);
+  });
+});

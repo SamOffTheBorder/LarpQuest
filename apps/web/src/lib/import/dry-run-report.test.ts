@@ -73,6 +73,18 @@ describe('buildDryRunReport', () => {
     });
     expect(report.characterSheets.map((e) => e.fileName)).toEqual(['alpha.md', 'zeta.md']);
   });
+
+  it('reports unique reference entities with the write-path types and section-rule inventory', () => {
+    const report = buildDryRunReport(CLEAN_TRANSCRIPT, {}, {
+      'entities/npcs/allies.md': '| Name | Role |\n|---|---|\n| **The Azure Four / Five** | Guards |',
+      'entities/npcs/cells.md': '| Name | Role |\n|---|---|\n| **The Azure Four / Five** | Guards |',
+    }, { 'rules.md': '## Turn\nChoose.\n## Cost\nPay.' }, '### #1 — Departure\nKeep it.');
+    expect(report.nonCharacterEntities).toEqual([
+      { name: 'The Azure Four / Five', type: 'faction', sourcePath: 'entities/npcs/allies.md' },
+    ]);
+    expect(report.rules).toHaveLength(3);
+    expect(formatDryRunReport(report)).toContain('Campaign rules: 3');
+  });
 });
 
 describe('formatDryRunReport', () => {

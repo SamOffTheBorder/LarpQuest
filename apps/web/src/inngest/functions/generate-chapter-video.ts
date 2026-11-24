@@ -6,7 +6,8 @@ import { inngest } from '@/inngest/client';
 import { generateVideo } from '@/lib/ai/media-gateway';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
-import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { resolveUserApiKey } from '@/lib/ai/api-key';
+import { projectImageContext } from '@/lib/engine/image-context';
 import { serverEnv } from '@/lib/env';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
@@ -63,7 +64,7 @@ export const generateChapterVideo = inngest.createFunction(
             .eq('status', 'complete')
             .limit(1)
             .single(),
-          supabase.from('stories').select('model_config').eq('id', row.story_id).single(),
+          supabase.from('stories').select('model_config, owner_id').eq('id', row.story_id).single(),
         ]);
 
         if (chapterResult.error !== null) {
@@ -75,6 +76,13 @@ export const generateChapterVideo = inngest.createFunction(
         if (storyResult.error !== null) {
           throw new Error(`Failed to read story: ${storyResult.error.message}`);
         }
+
+        const ownerId = storyResult.data.owner_id;
+        if (!ownerId) throw new Error('Video generation requires a story owner.');
+        const { key: apiKey } = await resolveUserApiKey(ownerId);
+        if (!apiKey.trim()) throw new Error('Video generation requires an owner API key.');
+        const videoKey = serverEnv().VIDEO_PROVIDER_API_KEY ?? '';
+        if (!videoKey.trim()) throw new Error('Video generation requires a video provider API key.');
 
         const { data: imageBlob, error: downloadError } = await supabase.storage
           .from('chapter-images')
@@ -91,17 +99,18 @@ export const generateChapterVideo = inngest.createFunction(
 
         const result = await generateVideo(
           {
-            openRouterApiKey: (await resolveStoryApiKey(row.story_id)).key,
-            videoProviderApiKey: serverEnv().VIDEO_PROVIDER_API_KEY ?? '',
+            openRouterApiKey: apiKey,
+            videoProviderApiKey: videoKey,
             ...(baseUrl !== undefined ? { videoProviderBaseUrl: baseUrl } : {}),
-            usage: createUsageRecorder(row.story_id, null),
-            budget: createBudgetGuard(row.story_id, null),
+            usage: createUsageRecorder(row.story_id, ownerId),
+            budget: createBudgetGuard(row.story_id, ownerId),
           },
           {
             modelConfig: storyResult.data.model_config as never,
             sourceImageBytes,
             sourceImageContentType,
-            prompt: chapterResult.data.prose,
+            prompt: projectImageContext({ storyId: row.story_id, chapterProse: chapterResult.data.prose,
+              touchedEntityIds: [], entities: [] }).chapterProse,
             storyId: row.story_id,
           },
         );

@@ -1,0 +1,164 @@
+[
+  {
+    "id": "dialogue",
+    "input": {
+      "story": {
+        "title": "The Last Bell of Brinebridge",
+        "toneDirectives": "Teen-rated adventure. Keep established limits and character knowledge.",
+        "worldLedger": {
+          "bridge": "closed",
+          "bell": "silent"
+        },
+        "canonBibleText": "Mira is a bridge keeper. Oren is a courier. Neither has magic. The western gate opens with a brass key."
+      },
+      "entities": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Mira",
+          "type": "character",
+          "status": "active",
+          "data": {
+            "lantern": "lit",
+            "stamina": 3,
+            "gear": [
+              "staff"
+            ],
+            "knowledge": [
+              "the bell rope was cut"
+            ]
+          }
+        }
+      ],
+      "recentChapters": [
+        {
+          "turnNumber": 1,
+          "prose": "At dusk Mira found the bell rope cut. Oren arrived with a sealed letter; its contents remained unread."
+        }
+      ],
+      "retrievedSummaries": [],
+      "submissions": [
+        {
+          "entityName": "Mira",
+          "content": "Mira asks Oren who last crossed the bridge, without opening his letter."
+        }
+      ],
+      "fenceNonce": "bakeoff-fixture",
+      "turn": {
+        "turnNumber": 2,
+        "mode": "dialogue",
+        "sceneSetup": "Oren waits beside the silent bell."
+      }
+    },
+    "rulings": [
+      "Mira may use her staff; no supernatural abilities."
+    ]
+  },
+  {
+    "id": "fight",
+    "input": {
+      "story": {
+        "title": "The Last Bell of Brinebridge",
+        "toneDirectives": "Teen-rated adventure. Keep established limits and character knowledge.",
+        "worldLedger": {
+          "bridge": "closed",
+          "bell": "silent"
+        },
+        "canonBibleText": "Mira is a bridge keeper. Oren is a courier. Neither has magic. The western gate opens with a brass key."
+      },
+      "entities": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Mira",
+          "type": "character",
+          "status": "active",
+          "data": {
+            "lantern": "lit",
+            "stamina": 3,
+            "gear": [
+              "staff"
+            ],
+            "knowledge": [
+              "the bell rope was cut"
+            ]
+          }
+        }
+      ],
+      "recentChapters": [
+        {
+          "turnNumber": 1,
+          "prose": "At dusk Mira found the bell rope cut. Oren arrived with a sealed letter; its contents remained unread."
+        }
+      ],
+      "retrievedSummaries": [],
+      "submissions": [
+        {
+          "entityName": "Mira",
+          "content": "Mira blocks the club with her staff and tries to disarm the raider. No graphic injuries."
+        }
+      ],
+      "fenceNonce": "bakeoff-fixture",
+      "turn": {
+        "turnNumber": 2,
+        "mode": "action",
+        "sceneSetup": "A masked raider blocks the bridge with a wooden club."
+      }
+    },
+    "rulings": [
+      "Mira may use her staff; no supernatural abilities."
+    ]
+  },
+  {
+    "id": "investigation",
+    "input": {
+      "story": {
+        "title": "The Last Bell of Brinebridge",
+        "toneDirectives": "Teen-rated adventure. Keep established limits and character knowledge.",
+        "worldLedger": {
+          "bridge": "closed",
+          "bell": "silent"
+        },
+        "canonBibleText": "Mira is a bridge keeper. Oren is a courier. Neither has magic. The western gate opens with a brass key."
+      },
+      "entities": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Mira",
+          "type": "character",
+          "status": "active",
+          "data": {
+            "lantern": "lit",
+            "stamina": 3,
+            "gear": [
+              "staff"
+            ],
+            "knowledge": [
+              "the bell rope was cut"
+            ]
+          }
+        }
+      ],
+      "recentChapters": [
+        {
+          "turnNumber": 1,
+          "prose": "At dusk Mira found the bell rope cut. Oren arrived with a sealed letter; its contents remained unread."
+        }
+      ],
+      "retrievedSummaries": [],
+      "submissions": [
+        {
+          "entityName": "Mira",
+          "content": "Mira examines the cut rope. She cannot know what is inside the letter."
+        }
+      ],
+      "fenceNonce": "bakeoff-fixture",
+      "turn": {
+        "turnNumber": 2,
+        "mode": "investigation",
+        "sceneSetup": "The gate remains locked; the letter is still sealed."
+      }
+    },
+    "rulings": [
+      "Mira may use her staff; no supernatural abilities."
+    ]
+  }
+]

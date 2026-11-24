@@ -3,7 +3,7 @@ import 'server-only';
 import { resolveUserApiKey } from '@/lib/ai/api-key';
 import { callStructured, StructuredOutputError } from '@/lib/ai/gateway';
 import { buildPremisePrompt, buildRegeneratePrompt, premiseSystemPrompt } from '@/lib/ai/premise-prompt';
-import { fastDefaultModelConfig, localModelConfig } from '@/lib/ai/roles';
+import { fastDefaultModelConfig, resolveCreationPreset, mergeModelPreset } from '@/lib/ai/roles';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { createEntity } from '@/lib/engine/entities';
@@ -157,8 +157,8 @@ export async function checkCastAgainstSchema(
  * (constraint #6); no model string is named at the call site.
  */
 export function premiseModelConfig(input: PremiseInput) {
-  const base = input.useLocalModelPreset ? localModelConfig() : fastDefaultModelConfig();
-  return { ...base, ...input.modelConfig };
+  const base = resolveCreationPreset(input.subscriptionChoice ? 'claude' : input.useLocalModelPreset ? 'local' : 'hosted', input.subscriptionChoice) ?? fastDefaultModelConfig();
+  return mergeModelPreset(base, input.modelConfig);
 }
 
 async function callPremiseModel(
@@ -486,6 +486,7 @@ export async function approvePremise(draftId: string, userId: string): Promise<A
     // the story runs on the same models from turn 1. `createStory` merges the
     // overrides over the preset exactly as `premiseModelConfig` does.
     useLocalModelPreset: draft.input.useLocalModelPreset,
+    ...(draft.input.subscriptionChoice ? { subscriptionChoice: draft.input.subscriptionChoice } : {}),
     ...(Object.keys(draft.input.modelConfig).length > 0
       ? { modelConfig: draft.input.modelConfig }
       : {}),

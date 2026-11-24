@@ -57,14 +57,14 @@ function formatSummaryText(summary: {
 }
 
 export async function generateChapterMemory(args: GenerateChapterMemoryArgs): Promise<MemoryOutcome> {
-  const deps = {
-    apiKey: (await resolveStoryApiKey(args.storyId)).key,
-    usage: args.usage,
-    budget: args.budget,
-  };
-
+  let deps: { apiKey: string; usage: UsageRecorder; budget: BudgetGuard };
   let summaryText: string;
   try {
+    deps = {
+      apiKey: (await resolveStoryApiKey(args.storyId)).key,
+      usage: args.usage,
+      budget: args.budget,
+    };
     const result = await callStructured(deps, {
       role: 'summarizer',
       modelConfig: args.modelConfig,

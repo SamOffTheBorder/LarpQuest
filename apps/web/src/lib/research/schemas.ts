@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { subscriptionChoiceSchema } from '@/lib/ai/roles';
 import { entitySchemaSchema } from '@/lib/engine/schema';
 
 /**
@@ -166,7 +167,8 @@ export const draftInputSchema = z.object({
    * fell through to the `researcher` role's hosted default, which is the most
    * expensive model in the table, for all eight stages. Absent means local:
    * the guided one-click flow must never silently spend hosted credits. */
-  modelPreset: z.enum(['local', 'hosted']).optional(),
+  modelPreset: z.enum(['local', 'hosted', 'claude']).optional(),
+  subscriptionChoice: subscriptionChoiceSchema.optional(),
 });
 
 export type DraftInput = z.infer<typeof draftInputSchema>;

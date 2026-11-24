@@ -1,0 +1,155 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`dice context regression > preserves baseline 0 1`] = `
+{
+  "droppedChapters": 0,
+  "droppedRetrievedSummaries": 0,
+  "estimatedTokens": 274,
+  "prompt": "## Story
+<untrusted label="Story" id="static-context-fence">
+Test Story
+</untrusted id="static-context-fence">
+
+## Tone
+<untrusted label="Tone" id="static-context-fence">
+Tense and grounded.
+</untrusted id="static-context-fence">
+
+Maintain this register.
+
+## Current State
+(no active entities)
+
+## World Ledger
+<untrusted label="World Ledger" id="static-context-fence">
+{
+  "unresolved": [
+    "the missing key"
+  ]
+}
+</untrusted id="static-context-fence">
+
+## This Turn
+Mode: freeform
+## Scene
+<untrusted label="Scene" id="static-context-fence">
+The hall is empty.
+</untrusted id="static-context-fence">
+
+## Player actions
+<untrusted label="Player actions" id="static-context-fence">
+1. [Aya] Search the desk.
+</untrusted id="static-context-fence">
+
+## Player Choices This Turn
+<untrusted label="Player Choices This Turn" id="static-context-fence">
+- **Aya:** "Search the desk."
+</untrusted id="static-context-fence">
+
+## Constraints
+- Every player action must be meaningfully addressed
+- Respect established state; do not contradict the world ledger
+- Write the chapter as prose, not a summary",
+}
+`;
+
+exports[`dice context regression > preserves baseline 1 1`] = `
+{
+  "droppedChapters": 0,
+  "droppedRetrievedSummaries": 0,
+  "estimatedTokens": 348,
+  "prompt": "## Story
+<untrusted label="Story" id="static-context-fence">
+Test Story
+</untrusted id="static-context-fence">
+
+## Tone
+<untrusted label="Tone" id="static-context-fence">
+Tense and grounded.
+</untrusted id="static-context-fence">
+
+Maintain this register.
+
+## Current State
+<untrusted label="Current State" id="static-context-fence">
+### Aya (character)
+Status: active
+{
+  "description": "A careful archivist."
+}
+</untrusted id="static-context-fence">
+
+## World Ledger
+<untrusted label="World Ledger" id="static-context-fence">
+{
+  "unresolved": [
+    "the missing key"
+  ]
+}
+</untrusted id="static-context-fence">
+
+## Recent Events
+<untrusted label="Recent Events" id="static-context-fence">
+### Chapter 2
+Earlier.
+</untrusted id="static-context-fence">
+
+## This Turn
+Mode: freeform
+## Scene
+<untrusted label="Scene" id="static-context-fence">
+The hall is empty.
+</untrusted id="static-context-fence">
+
+## Player actions
+<untrusted label="Player actions" id="static-context-fence">
+1. [Aya] Search the desk.
+</untrusted id="static-context-fence">
+
+## Player Choices This Turn
+<untrusted label="Player Choices This Turn" id="static-context-fence">
+- **Aya:** "Search the desk."
+</untrusted id="static-context-fence">
+
+## Constraints
+- Every player action must be meaningfully addressed
+- Respect established state; do not contradict the world ledger
+- Write the chapter as prose, not a summary",
+}
+`;
+
+exports[`dice context regression > preserves baseline 2 1`] = `
+{
+  "droppedChapters": 0,
+  "droppedRetrievedSummaries": 0,
+  "estimatedTokens": 162,
+  "prompt": "## Story
+<untrusted label="Story" id="static-context-fence">
+Empty
+</untrusted id="static-context-fence">
+
+## Current State
+(no active entities)
+
+## World Ledger
+<untrusted label="World Ledger" id="static-context-fence">
+{}
+</untrusted id="static-context-fence">
+
+## This Turn
+Mode: freeform
+
+Player actions:
+(none submitted)
+
+## Player Choices This Turn
+<untrusted label="Player Choices This Turn" id="static-context-fence">
+(none)
+</untrusted id="static-context-fence">
+
+## Constraints
+- Every player action must be meaningfully addressed
+- Respect established state; do not contradict the world ledger
+- Write the chapter as prose, not a summary",
+}
+`;

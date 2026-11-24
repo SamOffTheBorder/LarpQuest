@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { createStoryInputSchema, createStory } from '@/lib/engine/stories';
 import { generatePremise } from '@/lib/engine/premise';
 import { createPremiseDraft } from '@/lib/engine/premise-drafts';
-import { premiseInputSchema, readCreationModelConfig } from '@/lib/engine/premise-schema';
+import { premiseInputSchema, readCreationModelConfig, readSubscriptionChoice } from '@/lib/engine/premise-schema';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 
 export type CreateStoryState = {
@@ -45,6 +45,7 @@ export async function createStoryAction(
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
     chapterFormat: formData.get('chapterFormat') ?? undefined,
     useLocalModelPreset: formData.get('useLocalModelPreset') === 'on',
+    subscriptionChoice: readSubscriptionChoice(formData),
     // `createStory` merges these over the base preset; an empty map is a no-op.
     ...(Object.keys(overrides).length > 0 ? { modelConfig: overrides } : {}),
   });
@@ -98,6 +99,7 @@ export async function generatePremiseAction(
     universeId: typeof universeId === 'string' && universeId.length > 0 ? universeId : null,
     chapterFormat: formData.get('chapterFormat') ?? undefined,
     useLocalModelPreset: formData.get('useLocalModelPreset') === 'on',
+    subscriptionChoice: readSubscriptionChoice(formData),
     modelConfig: readCreationModelConfig((name) => formData.get(name)),
   });
 

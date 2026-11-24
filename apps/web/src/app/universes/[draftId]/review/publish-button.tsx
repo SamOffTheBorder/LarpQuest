@@ -23,7 +23,7 @@ export function PublishButton({ draftId }: { draftId: string }) {
     return (
       <div className="flex flex-col items-end gap-1">
         <p className="text-sm text-muted-foreground">Universe published.</p>
-        <Link href="/stories/new" className={buttonVariants({ variant: 'default' })}>
+        <Link href={`/stories/new?researchDraftId=${encodeURIComponent(draftId)}`} className={buttonVariants({ variant: 'default' })}>
           Start a story
         </Link>
       </div>

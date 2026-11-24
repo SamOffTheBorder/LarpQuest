@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { listDiceDataForAccountExport } from '@/lib/engine/dice';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -18,6 +19,7 @@ import { createServiceRoleClient } from '@/lib/supabase/server';
  */
 
 export interface AccountExport {
+  dice: Awaited<ReturnType<typeof listDiceDataForAccountExport>>;
   exportedAt: string;
   userId: string;
   profile: { username: string } | null;
@@ -116,6 +118,7 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
   }
 
   return {
+    dice: await listDiceDataForAccountExport(userId),
     exportedAt: new Date().toISOString(),
     userId,
     profile: profileResult.data !== null ? { username: profileResult.data.username } : null,

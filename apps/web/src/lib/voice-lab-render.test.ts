@@ -2,9 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getVoiceLabRenderMode,
+  postVoiceLabPause,
   setVoiceLabRenderMode,
   startVoiceLabRender,
 } from './voice-lab-render';
+
+describe('postVoiceLabPause', () => {
+  it('posts a story-scoped pause to the exact origin and refuses a wildcard or missing target', () => {
+    const postMessage = vi.fn();
+    expect(postVoiceLabPause({ postMessage }, 'http://localhost:5173', 's1')).toBe(true);
+    expect(postMessage).toHaveBeenCalledWith({ type: 'storyforge:voice-lab-pause', storyId: 's1' }, 'http://localhost:5173');
+    expect(postVoiceLabPause({ postMessage }, '*', 's1')).toBe(false);
+    expect(postVoiceLabPause(null, 'http://localhost:5173', 's1')).toBe(false);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+});
 
 const storage = new Map<string, string>();
 
@@ -22,10 +34,17 @@ beforeEach(() => {
 });
 
 describe('Voice Lab local bridge', () => {
-  it('defaults to off and persists a GM browser choice locally', () => {
-    expect(getVoiceLabRenderMode()).toBe('off');
+  it('defaults to manual and persists a GM browser choice locally', () => {
+    expect(getVoiceLabRenderMode()).toBe('manual');
     setVoiceLabRenderMode('auto');
     expect(getVoiceLabRenderMode()).toBe('auto');
+    setVoiceLabRenderMode('off');
+    expect(getVoiceLabRenderMode()).toBe('off');
+  });
+
+  it('falls back to manual for an unknown stored value', () => {
+    storage.set('storyforge.voice-lab-render-mode', 'garbage');
+    expect(getVoiceLabRenderMode()).toBe('manual');
   });
 
   it('submits a manual render to the loopback sidecar', async () => {

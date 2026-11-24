@@ -15,6 +15,7 @@ export interface CampaignFolderImportContents {
   characterSheets: Record<string, string>;
   entitySources: Record<string, string>;
   rulesFiles: Record<string, string>;
+  canonExceptions?: string;
   /** Every Markdown source, including GM notes and audit/state documents. */
   sourceDocuments: Record<string, string>;
   /** Every supported image anywhere in the campaign directory. */
@@ -88,11 +89,19 @@ export function readCampaignFolder(campaignFolder: string): CampaignFolderImport
     ),
   );
 
+  // Preserve the required rules directory check while reusing the bytes
+  // already collected above, rather than reading the same files twice.
+  readdirSync(join(campaignFolder, 'rules'));
+  const rulesFiles = Object.fromEntries(Object.entries(sourceDocuments)
+    .filter(([path]) => path.startsWith('rules/'))
+    .map(([path, content]) => [path.slice('rules/'.length), content]));
+
   return {
     transcript,
     characterSheets,
     entitySources,
-    rulesFiles: readCampaignRuleFiles(campaignFolder),
+    rulesFiles,
+    ...(sourceDocuments['canon-exceptions.md'] === undefined ? {} : { canonExceptions: sourceDocuments['canon-exceptions.md'] }),
     sourceDocuments,
     imageAssets,
   };

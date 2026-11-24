@@ -29,9 +29,36 @@ const FILES: Record<LegalDocument, string> = {
 
 const LEGAL_DIR = path.join(process.cwd(), '..', '..', 'legal');
 
+/**
+ * On Cloudflare Workers there is no filesystem to read legal/ from. The
+ * Cloudflare build (scripts/cf-copy-legal.mjs) copies the drafts into the
+ * static assets under /legal/, and they are read back through the ASSETS
+ * binding. Vercel and local runs never reach this path: readFile succeeds.
+ */
+const CLOUDFLARE_CONTEXT = Symbol.for('__cloudflare-context__');
+
+type AssetsBinding = { fetch(request: Request): Promise<Response> };
+
+async function readLegalFileFromAssets(document: LegalDocument): Promise<string | null> {
+  const context = (globalThis as Record<symbol, unknown>)[CLOUDFLARE_CONTEXT] as
+    | { env?: { ASSETS?: AssetsBinding } }
+    | undefined;
+  const assets = context?.env?.ASSETS;
+  if (assets === undefined) return null;
+
+  const response = await assets.fetch(new Request(`https://assets.invalid/legal/${FILES[document]}`));
+  return response.ok ? response.text() : null;
+}
+
 async function readLegalFile(document: LegalDocument): Promise<string> {
   const filePath = path.join(LEGAL_DIR, FILES[document]);
-  return readFile(filePath, 'utf8');
+  try {
+    return await readFile(filePath, 'utf8');
+  } catch (error) {
+    const fromAssets = await readLegalFileFromAssets(document);
+    if (fromAssets === null) throw error;
+    return fromAssets;
+  }
 }
 
 export function versionOf(content: string): string {

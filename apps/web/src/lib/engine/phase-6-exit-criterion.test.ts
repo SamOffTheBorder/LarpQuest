@@ -123,7 +123,11 @@ vi.mock('@/lib/supabase/server', () => {
     return builder;
   }
 
-  return { createServiceRoleClient: () => ({ from }) };
+  return { createServiceRoleClient: () => ({ from, rpc: async (_name: string, args: Record<string, unknown>) => {
+    const verdict = args.p_verdict as Record<string, unknown>;
+    await from('proposals').insert({ story_id: args.p_story_id, entity_id: args.p_entity_id, proposal: args.p_proposal, ...verdict });
+    return { data: { verdict, source: args.p_source }, error: null };
+  } }) };
 });
 
 const { evaluateProposal } = await import('@/lib/engine/gatekeeper');
@@ -153,6 +157,8 @@ describe('Phase 6 exit criterion: a player proposing an unearned power gets a re
     // 1. Player proposes something their character hasn't earned.
     const { verdict, suppressed } = await evaluateProposal({
       storyId: STORY,
+      turnId: 'turn-1',
+      submissionId: 'sub-1',
       entityId: YUJI,
       proposal: 'I unlock Domain Expansion.',
       progressionModel: 'ability_unlock',
@@ -202,6 +208,8 @@ describe('Phase 6 exit criterion: a player proposing an unearned power gets a re
 
     const { verdict: secondVerdict, suppressed: secondSuppressed } = await evaluateProposal({
       storyId: STORY,
+      turnId: 'turn-1',
+      submissionId: 'sub-1',
       entityId: YUJI,
       proposal: 'I unlock Domain Expansion again.',
       progressionModel: 'ability_unlock',

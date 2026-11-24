@@ -1,63 +1,76 @@
-/**
- * CLI entry point for the campaign importer's real write path (task 6.1).
- *
- * Run with: `npx tsx --require ./scripts/server-only-shim.cjs scripts/run-import.ts <owner-user-id> [campaign-folder]`
- * (from `apps/web`; `<campaign-folder>` defaults to `../../NarutoLarp`).
- *
- * Unlike `dry-run-import.ts`, this creates a real story (owned by
- * `<owner-user-id>`) and then writes a universe, entities, chapters, and
- * entity_history into it via `importCampaign` — meant to run against a
- * local Supabase stack, never a hosted one, for exactly this one-time
- * backfill.
+﻿/** Usage: run-import.ts <owner-user-id> [campaign-folder] [existing-story-id]
+ * [--config <path>] [--allow-remote] [--model-preset local|hosted|claude]
+ * [--claude-model <name>] [--claude-effort <level>].
  */
-
 import { join, resolve } from 'node:path';
+import { clientEnv } from '../src/lib/env';
 import { createStory } from '../src/lib/engine/stories';
+import { setCombatPause, setResourceRegen } from '../src/lib/engine/mode-switching';
 import { importCampaign } from '../src/lib/import/campaign-importer';
-import { readCampaignFolder } from '../src/lib/import/campaign-folder';
+import { importConfiguredCampaign } from '../src/lib/import/campaign-importer-configured';
+import { assertCampaignWriteReady, assertSupabaseLocality, campaignStoryInput, formatCampaignWriteCounts, formatConfiguredCampaignWriteCounts, parseCampaignCli, selectCampaignImporter } from '../src/lib/import/campaign-cli';
+import { preflightCampaign } from '../src/lib/import/campaign-preflight';
+
+let phase = 'arguments';
+let knownStoryId: string | undefined;
+let knownUniverseId: string | undefined;
+let knownUniverseVersion: number | undefined;
 
 async function main(): Promise<void> {
-  const ownerId = process.argv[2];
-  if (ownerId === undefined) {
-    console.error('Usage: npx tsx scripts/run-import.ts <owner-user-id> [campaign-folder]');
-    process.exitCode = 1;
-    return;
+  const args = parseCampaignCli(process.argv.slice(2), 'write');
+  phase = 'locality';
+  assertSupabaseLocality(clientEnv.NEXT_PUBLIC_SUPABASE_URL, args.allowRemote);
+  phase = 'preflight';
+  const folder = resolve(args.campaignFolder ?? join(__dirname, '..', '..', '..', 'NarutoLarp'));
+  const plan = preflightCampaign(folder, args.configPath ? { configPath: args.configPath } : {});
+  assertCampaignWriteReady(plan);
+  let storyId = args.storyId;
+  knownStoryId = storyId;
+  if (storyId === undefined) {
+    phase = 'story creation';
+    const story = await createStory(args.ownerId!, campaignStoryInput(args, plan));
+    storyId = story.id;
+    knownStoryId = storyId;
+    if (plan.config) {
+      phase = 'story defaults';
+      await setCombatPause(storyId, args.ownerId!, plan.config.storyDefaults.combatPause);
+      await setResourceRegen(storyId, args.ownerId!, plan.config.storyDefaults.resourceRegen);
+    }
+    console.log(`Created story ${story.id} ("${story.title}") owned by ${args.ownerId}.`);
+  } else console.log(`Importing into existing story ${storyId}.`);
+  const onProgress = (progress: { phase: string; universeId?: string; universeVersion?: number }): void => {
+    phase = progress.phase;
+    knownUniverseId = progress.universeId;
+    knownUniverseVersion = progress.universeVersion;
+  };
+  if (selectCampaignImporter(plan) === 'configured') {
+    const result = await importConfiguredCampaign(args.ownerId!, storyId, plan, onProgress);
+    console.log(`Universe ${result.universeId} v${result.universeVersion}`);
+    console.log(`Entities: ${Object.keys(result.entityIds).length}`);
+    for (const [name, id] of Object.entries(result.entityIds)) console.log(`  ${name} -> ${id}`);
+    console.log(formatConfiguredCampaignWriteCounts(result, !args.storyId));
+  } else {
+    const result = await importCampaign(args.ownerId!, storyId, plan.contents, onProgress);
+    console.log(`Universe ${result.universeId} v${result.universeVersion}`);
+    console.log(`Entities: ${Object.keys(result.entityIds).length}`);
+    for (const [name, id] of Object.entries(result.entityIds)) console.log(`  ${name} -> ${id}`);
+    console.log(`Chapters created: ${result.chaptersCreated}`);
+    console.log(`Diffs applied: ${result.diffsApplied}`);
+    console.log(`Source documents preserved: ${result.sourceDocumentsSynced}`);
+    console.log(`Image assets uploaded: ${result.imageAssetsSynced}`);
+    console.log(formatCampaignWriteCounts(result, !args.storyId));
+    console.log(`Conflicts: ${result.conflicts.length}`);
+    for (const conflict of result.conflicts) console.log(`  [ch. ${conflict.chapterNumber}] ${conflict.characterName}.${conflict.field}: expected ${JSON.stringify(conflict.expected)}, actual ${JSON.stringify(conflict.actual)}`);
   }
-
-  const campaignFolder = resolve(process.argv[3] ?? join(__dirname, '..', '..', '..', 'NarutoLarp'));
-  const contents = readCampaignFolder(campaignFolder);
-
-  const story = await createStory(ownerId, {
-    title: 'NarutoLarp',
-    contentRating: 'mature',
-    universeId: null,
-    chapterFormat: 'campaign',
-    useLocalModelPreset: true,
-  });
-
-  console.log(`Created story ${story.id} ("${story.title}") owned by ${ownerId}.`);
-
-  const result = await importCampaign(ownerId, story.id, contents);
-
-  console.log(`Universe ${result.universeId} v${result.universeVersion}`);
-  console.log(`Entities: ${Object.keys(result.entityIds).length}`);
-  for (const [name, id] of Object.entries(result.entityIds)) {
-    console.log(`  ${name} -> ${id}`);
-  }
-  console.log(`Chapters created: ${result.chaptersCreated}`);
-  console.log(`Diffs applied: ${result.diffsApplied}`);
-  console.log(`Source documents preserved: ${result.sourceDocumentsSynced}`);
-  console.log(`Image assets uploaded: ${result.imageAssetsSynced}`);
-  console.log(`Conflicts: ${result.conflicts.length}`);
-  for (const conflict of result.conflicts) {
-    console.log(
-      `  [ch. ${conflict.chapterNumber}] ${conflict.characterName}.${conflict.field}: expected ${JSON.stringify(conflict.expected)}, actual ${JSON.stringify(conflict.actual)}`,
-    );
-  }
-  console.log(`\nStory id: ${story.id}`);
+  console.log(`\nStory id: ${storyId}`);
 }
-
 main().catch((error: unknown) => {
-  console.error(error);
+  // Error details may include credentials, source text, or model prompts.
+  const message = error instanceof Error ? error.message : '';
+  const safeMessage = phase === 'target eligibility' || phase === 'entity validation' || phase === 'target eligibility before pin' || phase === 'locality'
+    || (phase === 'preflight' && /^(config:|sources[.:]|ruleSeverity:|transcript:|configured_audience_not_ready)/.test(message))
+    ? (message || 'failed') : 'failed';
+  console.error(`Import failed during ${phase}: ${safeMessage}`);
+  console.error(`Story id: ${knownStoryId ?? 'unknown'}; universe id: ${knownUniverseId ?? 'unknown'}; universe version: ${knownUniverseVersion ?? 'unknown'}; partial write counts: unknown`);
   process.exitCode = 1;
 });

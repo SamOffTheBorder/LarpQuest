@@ -17,12 +17,18 @@ const state = vi.hoisted(() => ({
   chapterWrites: [] as Record<string, unknown>[],
   arcSummaryInserts: [] as Record<string, unknown>[],
   summarizerBehavior: 'succeed' as 'succeed' | 'throw',
+  keyLookups: 0,
+  failKeyLookupAt: 0,
 }));
 
 vi.mock('server-only', () => ({}));
 
 vi.mock('@/lib/ai/api-key', () => ({
-  resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
+  resolveStoryApiKey: async () => {
+    state.keyLookups++;
+    if (state.keyLookups === state.failKeyLookupAt) throw new Error('key lookup failed');
+    return { key: 'test-key', source: 'platform' };
+  },
   resolvePlatformApiKey: () => ({ key: 'test-key', source: 'platform' }),
 }));
 
@@ -192,6 +198,8 @@ beforeEach(() => {
   state.chapterWrites.length = 0;
   state.arcSummaryInserts.length = 0;
   state.summarizerBehavior = 'succeed';
+  state.keyLookups = 0;
+  state.failKeyLookupAt = 0;
 
   state.chapters.set(CHAPTER, {
     id: CHAPTER,
@@ -216,6 +224,18 @@ beforeEach(() => {
 });
 
 describe('memory worker', () => {
+  it('keeps chapter memory and queue complete when arc key lookup fails', async () => {
+    state.stories.set(STORY, { ...state.stories.get(STORY), current_turn: 61 });
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER), turn_number: 61 });
+    state.failKeyLookupAt = 2;
+    const { runOneMemoryJob } = await import('@/lib/engine/memory-worker');
+    const outcome = await runOneMemoryJob();
+    expect(state.keyLookups).toBe(2);
+    expect(outcome).toMatchObject({ claimed: true, memoryStatus: 'complete', arcCompacted: false });
+    expect(state.chapters.get(CHAPTER)).toMatchObject({ memory_status: 'complete', summary: 'x', embedding: '[0.1,0.2]', published_at: '2026-08-13T00:00:00Z' });
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+    expect(state.arcSummaryInserts).toHaveLength(0);
+  });
   it('generates memory and marks the chapter memory-complete on success', async () => {
     const { runOneMemoryJob } = await import('@/lib/engine/memory-worker');
 

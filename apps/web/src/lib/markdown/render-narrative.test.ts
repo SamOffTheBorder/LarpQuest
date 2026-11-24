@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { renderNarrativeMarkdown } from './render-narrative';
 
 describe('renderNarrativeMarkdown', () => {
+  it('renders rule GFM tables and ordered lists', () => {
+    const html = renderNarrativeMarkdown('## Costs\n\n| Action | Cost |\n|---|---|\n| **Move** | 2 |\n\n1. Choose\n2. Resolve');
+    expect(html).toContain('<table>');
+    expect(html).toContain('<th>Action</th>');
+    expect(html).toContain('<strong>Move</strong>');
+    expect(html).toContain('<ol>');
+    expect(html).toContain('<li>Resolve</li>');
+  });
   it('renders headings, bold, lists, blockquotes and scene breaks', () => {
     const html = renderNarrativeMarkdown(
       [

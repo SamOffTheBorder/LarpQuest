@@ -53,7 +53,7 @@ const MODERATOR_INSTRUCTIONS = [
  * outright. It therefore gets both the standing data/instruction separation and
  * the influence-attempt clause above.
  */
-const MODERATOR_SYSTEM_PROMPT = withUntrustedPreamble(MODERATOR_INSTRUCTIONS);
+export const MODERATOR_SYSTEM_PROMPT = withUntrustedPreamble(MODERATOR_INSTRUCTIONS);
 
 export interface ModerationOutcome extends ModerationResult {
   /** True when the model call itself failed and this outcome is the fail-open default. */
@@ -65,6 +65,16 @@ const FAIL_OPEN_OUTCOME = (reason: string): ModerationOutcome => ({
   reason,
   degraded: true,
 });
+
+export function buildModerationPrompt(contentRating: string, submissions: readonly { content: string }[]): string {
+  return untrustedSections([
+    { heading: 'Content rating', trusted: contentRating },
+    ...submissions.map((row, index) => ({
+      heading: `Submission ${index + 1}`,
+      untrusted: row.content,
+    })),
+  ]);
+}
 
 export async function moderateTurnSubmissions(
   turnId: string,
@@ -89,13 +99,7 @@ export async function moderateTurnSubmissions(
     return { verdict: 'pass', reason: 'No submissions to moderate.', degraded: false };
   }
 
-  const userPrompt = untrustedSections([
-    { heading: 'Content rating', trusted: contentRating },
-    ...submissions.map((row, index) => ({
-      heading: `Submission ${index + 1}`,
-      untrusted: row.content,
-    })),
-  ]);
+  const userPrompt = buildModerationPrompt(contentRating, submissions);
 
   try {
     const result = await callStructured(
@@ -113,7 +117,7 @@ export async function moderateTurnSubmissions(
     return { ...result.data, degraded: false };
   } catch (cause) {
     if (cause instanceof StructuredOutputError) {
-      return FAIL_OPEN_OUTCOME(`Moderator call failed after retry: ${cause.message}`);
+      return FAIL_OPEN_OUTCOME('Moderator call failed after retry; flagged for review.');
     }
 
     throw cause;

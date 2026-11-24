@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 
+import { isModelAllowedForRole, ExperimentalModelRoleError } from '@/lib/ai/roles';
 import { proposeSchemaEdit, type SchemaProposal } from '@/lib/ai/schema-editor-call';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { createBudgetGuard } from '@/lib/ai/spend';
@@ -77,6 +78,10 @@ export async function proposeSchemaEditAction(
 
   if (typeof request !== 'string' || request.trim().length === 0) {
     return { status: 'error', message: 'Describe the change you want to make.' };
+  }
+
+  if (typeof requestedModel === 'string' && !isModelAllowedForRole(requestedModel, 'world_builder')) {
+    return { status: 'error', message: new ExperimentalModelRoleError('world_builder').message };
   }
 
   try {

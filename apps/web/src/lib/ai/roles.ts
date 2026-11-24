@@ -27,9 +27,69 @@ export const MODEL_ROLES = [
   'moderator',
   'illustrator',
   'videographer',
+  'voice_caster',
 ] as const;
 
 export type ModelRole = (typeof MODEL_ROLES)[number];
+
+export const MODEL_TIER_ROLES = {
+  writer: ['narrator'],
+  judge: ['moderator', 'gatekeeper', 'validator', 'beat_checker'],
+  bookkeeper: ['extractor', 'summarizer', 'voice_caster'],
+  author: ['premise', 'character_designer', 'world_builder', 'arc_planner', 'researcher'],
+  artist: ['illustrator'],
+} as const satisfies Record<string, readonly ModelRole[]>;
+
+export type ModelTier = keyof typeof MODEL_TIER_ROLES;
+
+export const EXPERIMENTAL_MODELS = [{
+  id: 'typesafe/jev-router',
+  label: 'Jev router (experimental)',
+  tiers: ['judge'] as readonly ModelTier[],
+  unresolved: [
+    'Identity: the router may not be the intended System One model.',
+    'Structured-output reliability is unverified.',
+    'Content policy is unverified.',
+    'Rate limits are unverified.',
+    'Routed price is unknown; direct vendor prices do not apply. Missing reported costs can make spend caps inaccurate.',
+  ],
+}] as const;
+
+/** Canonical comparison only; the original configured id is sent unchanged. */
+export function canonicalExperimentalModelId(model: string): string {
+  return model.trim().toLowerCase().split(':', 1)[0] ?? '';
+}
+
+export function isModelAllowedForRole(model: string, role: ModelRole): boolean {
+  if (isAgyModel(model)) return role === 'illustrator';
+  const entry = EXPERIMENTAL_MODELS.find((item) => canonicalExperimentalModelId(item.id) === canonicalExperimentalModelId(model));
+  return entry === undefined || entry.tiers.some((tier) => (MODEL_TIER_ROLES[tier] as readonly ModelRole[]).includes(role));
+}
+
+export function filterExperimentalModelOptions<T extends { id: string }>(models: readonly T[]): T[] {
+  return models.filter((model) => !EXPERIMENTAL_MODELS.some((entry) => canonicalExperimentalModelId(entry.id) === canonicalExperimentalModelId(model.id)));
+}
+
+export class ExperimentalModelRoleError extends Error {
+  constructor(role: ModelRole) {
+    super(`Experimental model is not allowed for role ${role}.`);
+    this.name = 'ExperimentalModelRoleError';
+  }
+}
+
+/** Experimental choices for a settings tier or role; creation fields are excluded. */
+export function experimentalModelsForPicker(field: string) {
+  if (field.startsWith('model.')) return [];
+  const tier = field.startsWith('tier.') ? field.slice(5) :
+    (Object.keys(MODEL_TIER_ROLES) as ModelTier[]).find((key) =>
+      (MODEL_TIER_ROLES[key] as readonly string[]).includes(field));
+  return EXPERIMENTAL_MODELS.filter((model) => model.tiers.includes(tier as ModelTier));
+}
+
+
+export function countTierOverrides(tier: ModelTier, explicit: Partial<Record<ModelRole, string | undefined>>): number {
+  return MODEL_TIER_ROLES[tier].filter((role) => explicit[role]?.trim()).length;
+}
 
 export const modelRoleSchema = z.enum(MODEL_ROLES);
 
@@ -51,6 +111,7 @@ export const CONFIGURABLE_TEXT_ROLES = [
   'summarizer',
   'gatekeeper',
   'moderator',
+  'voice_caster',
 ] as const satisfies readonly ModelRole[];
 
 export type ConfigurableTextRole = (typeof CONFIGURABLE_TEXT_ROLES)[number];
@@ -60,9 +121,6 @@ export type ConfigurableTextRole = (typeof CONFIGURABLE_TEXT_ROLES)[number];
  * role. These remain the quality-first project defaults for older/partial
  * configurations. New stories are seeded with `fastDefaultModelConfig()` so
  * the normal path uses the balanced local/hosted profile.
- *
- * Only `narrator` and `extractor` run in Phase 1; the rest are here so later
- * phases fill in an entry rather than introducing the concept.
  *
  * Verified against live OpenRouter model availability (2026-08-13, via
  * GET /api/v1/models) — all three ids in active use below (opus-4.1,
@@ -78,7 +136,7 @@ export type ConfigurableTextRole = (typeof CONFIGURABLE_TEXT_ROLES)[number];
  * check identical to the one already done for the text roles above — do not
  * treat either as a confirmed-live id until that check has run.
  */
-export const DEFAULT_MODELS: Record<ModelRole, string> = {
+export const LEGACY_DEFAULT_MODELS: Readonly<Record<ModelRole, string>> = Object.freeze({
   researcher: 'anthropic/claude-opus-4.1',
   // Arc planning is a low-frequency, GM-only authoring action producing a
   // compact JSON plan — it does not need the `researcher` tier. A cheap,
@@ -107,6 +165,7 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
   validator: 'anthropic/claude-haiku-4.5',
   extractor: 'anthropic/claude-haiku-4.5',
   summarizer: 'anthropic/claude-haiku-4.5',
+  voice_caster: 'anthropic/claude-haiku-4.5',
   gatekeeper: 'anthropic/claude-sonnet-4.5',
   embedder: 'openai/text-embedding-3-small',
   // Cheap and fast: moderation runs once per turn lock on the critical path
@@ -116,7 +175,9 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
   illustrator: 'google/gemini-2.5-flash-image',
   // Direct provider call, not OpenRouter — see media-gateway.ts.
   videographer: 'kling-v2.1',
-};
+});
+
+export const DEFAULT_MODELS: Record<ModelRole, string> = { ...LEGACY_DEFAULT_MODELS };
 
 /** Stable OpenRouter-owned router used when an individual free slug retires. */
 export const RECOMMENDED_FREE_MODEL = 'openrouter/free';
@@ -129,15 +190,142 @@ export const RECOMMENDED_FREE_MODEL = 'openrouter/free';
  * a fully-required Record, which would make a story that configures only
  * `narrator` a type error.
  */
+// Validate the raw reserved value before the existing tier whitespace trim.
+const tierModelValue = z.string().refine((value) => {
+  if (!isClaudeCodeModel(value)) return true;
+  try { parseClaudeCodeModel(value); return true; } catch (error) {
+    if (!(error instanceof ClaudeCodeModelError)) throw error;
+    return false;
+  }
+}, { message: 'Invalid Claude subscription model.' }).trim().min(1).optional();
+
 export const modelConfigSchema = z
   .object(
     Object.fromEntries(
       MODEL_ROLES.map((role) => [role, z.string().min(1).optional()]),
     ) as Record<ModelRole, z.ZodOptional<z.ZodString>>,
   )
-  .strict();
+  .extend({
+    tiers: z.object({
+      writer: tierModelValue,
+      judge: tierModelValue,
+      bookkeeper: tierModelValue,
+      author: tierModelValue,
+      artist: tierModelValue,
+    }).strict().optional(),
+    defaults_version: z.literal('legacy').optional(),
+    passes: z.object({
+      gatekeeper: z.enum(['per_action', 'batch']).optional(),
+      validator: z.enum(['standard', 'compact']).optional(),
+      canon: z.enum(['separate', 'combined']).optional(),
+    }).strict().optional(),
+  }).strict().superRefine((config, ctx) => {
+    for (const [tier, model] of Object.entries(config.tiers ?? {}) as [ModelTier, string][]) {
+      if (model && isClaudeCodeModel(model)) {
+        try { parseClaudeCodeModel(model); } catch (error) {
+          if (!(error instanceof ClaudeCodeModelError)) throw error;
+          ctx.addIssue({ code: 'custom', path: ['tiers', tier], message: error.message });
+        }
+      }
+      if (model && isAgyModel(model)) {
+        try { parseAgyModel(model); } catch (error) {
+          if (!(error instanceof AgyModelError)) throw error;
+          ctx.addIssue({ code: 'custom', path: ['tiers', tier], message: error.message });
+        }
+      }
+      if (model && MODEL_TIER_ROLES[tier].some((role) => !isModelAllowedForRole(model, role))) {
+        ctx.addIssue({ code: 'custom', path: ['tiers', tier], message: 'Experimental model is not allowed for this tier.' });
+      }
+    }
+    for (const role of MODEL_ROLES) {
+      const model = config[role];
+      if (model && isClaudeCodeModel(model)) {
+        try { parseClaudeCodeModel(model); } catch (error) {
+          if (!(error instanceof ClaudeCodeModelError)) throw error;
+          ctx.addIssue({ code: 'custom', path: [role], message: error.message });
+        }
+      }
+      if (model && isAgyModel(model)) {
+        try { parseAgyModel(model); } catch (error) {
+          if (!(error instanceof AgyModelError)) throw error;
+          ctx.addIssue({ code: 'custom', path: [role], message: error.message });
+        }
+      }
+      if (model && isClaudeCodeModel(model) && (role === 'embedder' || role === 'illustrator' || role === 'videographer')) {
+        ctx.addIssue({ code: 'custom', path: [role], message: 'Claude subscription models support text roles only.' });
+      }
+      if (model && !isModelAllowedForRole(model, role)) {
+        ctx.addIssue({ code: 'custom', path: [role], message: `Experimental model is not allowed for role ${role}.` });
+      }
+    }
+    for (const [tier, model] of Object.entries(config.tiers ?? {})) {
+      if (!model) continue;
+      const modality = knownModelModality(model);
+      if ((tier === 'artist' && (modality === 'text' || isClaudeCodeModel(model))) || (tier !== 'artist' && modality === 'image')) {
+        ctx.addIssue({ code: 'custom', path: ['tiers', tier], message: 'Model modality is incompatible with this tier.' });
+      }
+    }
+  });
 
 export type ModelConfig = z.infer<typeof modelConfigSchema>;
+
+export interface ModelFormState {
+  committed: ModelConfig;
+  explicit: ModelConfig;
+  tiers: NonNullable<ModelConfig['tiers']>;
+}
+
+/** Reconcile each pending field only when that field's committed value changes. */
+export function reconcileModelFormState(state: ModelFormState, committed: ModelConfig): ModelFormState {
+  let changed = state.committed.defaults_version !== committed.defaults_version;
+  const explicit = { ...state.explicit };
+  const tiers = { ...state.tiers };
+  for (const role of MODEL_ROLES) {
+    if ((state.committed[role] ?? '') !== (committed[role] ?? '')) {
+      changed = true;
+      if (committed[role] === undefined) delete explicit[role];
+      else explicit[role] = committed[role];
+    }
+  }
+  for (const tier of Object.keys(MODEL_TIER_ROLES) as ModelTier[]) {
+    if ((state.committed.tiers?.[tier] ?? '') !== (committed.tiers?.[tier] ?? '')) {
+      changed = true;
+      if (committed.tiers?.[tier] === undefined) delete tiers[tier];
+      else tiers[tier] = committed.tiers[tier];
+    }
+  }
+  return changed ? { committed, explicit, tiers } : state;
+}
+
+/** Only classify ids whose output modality is known locally. */
+export function knownModelModality(model: string): 'text' | 'image' | 'unverified' {
+  if (isClaudeCodeModel(model)) {
+    try { parseClaudeCodeModel(model); return 'text'; } catch { return 'unverified'; }
+  }
+  if (isAgyModel(model)) {
+    try { parseAgyModel(model); return 'image'; } catch { return 'unverified'; }
+  }
+  if (model === LEGACY_DEFAULT_MODELS.illustrator) return 'image';
+  if (model !== RECOMMENDED_FREE_MODEL && !model.startsWith('ollama/') &&
+      MODEL_ROLES.some((role) => role !== 'illustrator' && role !== 'embedder' && role !== 'videographer' && LEGACY_DEFAULT_MODELS[role] === model)) return 'text';
+  return 'unverified';
+}
+
+/** Keep a selected tier above its base preset without shadowing explicit roles. */
+export function mergeModelPreset(base: ModelConfig, overrides: ModelConfig): ModelConfig {
+  const result = { ...base };
+  for (const [tier, roles] of Object.entries(MODEL_TIER_ROLES)) {
+    if (overrides.tiers?.[tier as ModelTier]) {
+      for (const role of roles) delete result[role];
+    }
+  }
+  return { ...result, ...overrides };
+}
+
+/** Model shown by an advanced picker for the current unsaved choices. */
+export function resolveInheritedModel(role: ModelRole, choices: ModelConfig, preset: ModelConfig = {}): string {
+  return previewModel(role, mergeModelPreset(preset, choices)).model;
+}
 
 /** Quality-first project defaults for explicit overrides and legacy configs. */
 export function defaultModelConfig(): ModelConfig {
@@ -146,8 +334,8 @@ export function defaultModelConfig(): ModelConfig {
 
 /**
  * Balanced defaults for new StoryForge stories: hosted free narration and
- * local structured work. The gateway can fall back to the hosted model when
- * Ollama is unavailable, so creating a story never hard-requires Ollama.
+ * local structured work. The gateway uses the selected provider without
+ * switching an unavailable Ollama model to a hosted model; failures surface.
  */
 const FAST_HOSTED_MODEL = RECOMMENDED_FREE_MODEL;
 const FAST_LOCAL_MODEL = 'ollama/huihui_ai/qwen3-abliterated:14b-q4_K_M';
@@ -175,6 +363,7 @@ export function fastDefaultModelConfig(): ModelConfig {
     validator: FAST_LOCAL_STRICT_MODEL,
     extractor: FAST_LOCAL_MODEL,
     summarizer: FAST_LOCAL_MODEL,
+    voice_caster: FAST_LOCAL_MODEL,
     gatekeeper: FAST_LOCAL_STRICT_MODEL,
     moderator: FAST_LOCAL_STRICT_MODEL,
   };
@@ -193,8 +382,8 @@ export function fastDefaultModelConfig(): ModelConfig {
  * shapes even after that fix). `gatekeeper` joined once character actions
  * started routing through it every turn (character-action-labels-and-
  * gatekeeping); `researcher` joined once the World Advisor made it a
- * strict-schema caller (`worldAdvisorResponseSchema`). Both models fit
- * resident simultaneously in the ~12 GiB budget. See design.md D3/D3.1 for
+ * strict-schema caller (`worldAdvisorResponseSchema`). Simultaneous residency
+ * within a given memory budget has not been established here. See design.md D3/D3.1 for
  * the full story and the narrator-only Mag-Mell upgrade path, left as a
  * manual per-role edit rather than baked into this constant.
  *
@@ -271,14 +460,29 @@ export interface ResolvedModel {
  * A missing role is not an error — it falls back to the documented default and
  * flags it, so a story with a partial config still runs.
  */
-export function resolveModel(role: ModelRole, config: ModelConfig | null | undefined): ResolvedModel {
+function resolveModelChoice(role: ModelRole, config: ModelConfig | null | undefined): ResolvedModel {
   const configured = config?.[role];
+  if (configured !== undefined && configured.length > 0) return { role, model: configured, usedFallback: false };
+  const tier = (Object.keys(MODEL_TIER_ROLES) as ModelTier[]).find((key) =>
+    (MODEL_TIER_ROLES[key] as readonly ModelRole[]).includes(role),
+  );
+  const tierModel = tier ? config?.tiers?.[tier] : undefined;
+  if (tierModel) return { role, model: tierModel, usedFallback: false };
+  return { role, model: LEGACY_DEFAULT_MODELS[role], usedFallback: true };
+}
 
-  if (configured !== undefined && configured.length > 0) {
-    return { role, model: configured, usedFallback: false };
-  }
+/** Display the effective choice and its refusal without permitting a provider call. */
+export function previewModel(role: ModelRole, config: ModelConfig | null | undefined): ResolvedModel & { refused: boolean; message?: string } {
+  const resolved = resolveModelChoice(role, config);
+  return isModelAllowedForRole(resolved.model, role)
+    ? { ...resolved, refused: false }
+    : { ...resolved, refused: true, message: new ExperimentalModelRoleError(role).message };
+}
 
-  return { role, model: DEFAULT_MODELS[role], usedFallback: true };
+export function resolveModel(role: ModelRole, config: ModelConfig | null | undefined): ResolvedModel {
+  const resolved = resolveModelChoice(role, config);
+  if (!isModelAllowedForRole(resolved.model, role)) throw new ExperimentalModelRoleError(role);
+  return resolved;
 }
 
 /**
@@ -300,6 +504,83 @@ export function resolveModel(role: ModelRole, config: ModelConfig | null | undef
  * caller of `resolveModel` needs no changes at all.
  */
 export const OLLAMA_PREFIX = 'ollama/';
+export const CLAUDE_CODE_PREFIX = 'claude-code/';
+/**
+ * Antigravity (agy) image route: illustrator role only. The id after the
+ * prefix is passed to `agy --model`, so it is validated against a strict
+ * pattern here and again by the bridge.
+ */
+export const AGY_PREFIX = 'agy/';
+export const AGY_IMAGE_MODELS = [
+  { id: 'agy/gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash via Antigravity (subscription, free of per-image cost)' },
+] as const;
+export class AgyModelError extends Error {
+  constructor() { super('Invalid Antigravity image model.'); this.name = 'AgyModelError'; }
+}
+export function isAgyModel(model: string): boolean { return model.startsWith(AGY_PREFIX); }
+export function parseAgyModel(value: string): { model: string } {
+  const match = /^agy\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(value);
+  if (!match) throw new AgyModelError();
+  return { model: match[1]! };
+}
+export const CLAUDE_CODE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ClaudeCodeEffort = (typeof CLAUDE_CODE_EFFORTS)[number];
+export const CLAUDE_CODE_MODELS = [
+  { id: 'fable', label: 'Claude Fable (most capable)' },
+  { id: 'opus', label: 'Claude Opus' },
+  { id: 'sonnet', label: 'Claude Sonnet' },
+  { id: 'haiku', label: 'Claude Haiku' },
+] as const;
+
+export class ClaudeCodeModelError extends Error {
+  constructor() { super('Invalid Claude subscription model.'); this.name = 'ClaudeCodeModelError'; }
+}
+export function isClaudeCodeModel(model: string): boolean { return model.startsWith(CLAUDE_CODE_PREFIX); }
+export function parseClaudeCodeModel(value: string): { model: string; effort: ClaudeCodeEffort | undefined } {
+  const match = /^claude-code\/([A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63})(?:@(low|medium|high|xhigh|max))?$/.exec(value);
+  if (!match || match[0] !== value) throw new ClaudeCodeModelError();
+  return { model: match[1]!, effort: match[2] as ClaudeCodeEffort | undefined };
+}
+export function formatClaudeCodeModel(choice: { model: string; effort?: ClaudeCodeEffort | undefined }): string {
+  const value = `${CLAUDE_CODE_PREFIX}${choice.model}${choice.effort === undefined ? '' : `@${choice.effort}`}`;
+  parseClaudeCodeModel(value);
+  return value;
+}
+export function claudeSubscriptionModelConfig(choice?: { model: string; effort?: ClaudeCodeEffort }): ModelConfig {
+  const result: ModelConfig = {};
+  for (const role of [...CONFIGURABLE_TEXT_ROLES, 'premise'] as const) {
+    const tierChoice = (MODEL_TIER_ROLES.judge as readonly string[]).includes(role) || (MODEL_TIER_ROLES.bookkeeper as readonly string[]).includes(role)
+      ? { model: 'haiku', effort: 'low' as const } : { model: 'sonnet', effort: 'medium' as const };
+    result[role] = formatClaudeCodeModel(choice ?? tierChoice);
+  }
+  return result;
+}
+export const subscriptionChoiceSchema = z.object({
+  model: z.enum(CLAUDE_CODE_MODELS.map((model) => model.id)).optional(),
+  effort: z.enum(CLAUDE_CODE_EFFORTS).optional(),
+}).strict();
+export type SubscriptionChoice = z.infer<typeof subscriptionChoiceSchema>;
+
+export function resolveCreationPreset(preset: 'local' | 'hosted' | 'claude' | undefined, choice?: SubscriptionChoice): ModelConfig | null {
+  if (preset === 'hosted') return null;
+  if (preset === 'claude') {
+    if (choice?.model) return claudeSubscriptionModelConfig({ model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) });
+    const config = claudeSubscriptionModelConfig();
+    if (choice?.effort) for (const role of [...CONFIGURABLE_TEXT_ROLES, 'premise'] as const) {
+      config[role] = formatClaudeCodeModel({ model: parseClaudeCodeModel(config[role]!).model, effort: choice.effort });
+    }
+    return config;
+  }
+  return localModelConfig();
+}
+export const LOCAL_ROUTES = [
+  { prefix: OLLAMA_PREFIX, label: 'Ollama', strip: (model: string) => model.slice(OLLAMA_PREFIX.length) },
+  { prefix: CLAUDE_CODE_PREFIX, label: 'Claude bridge', strip: (model: string) => model.slice(CLAUDE_CODE_PREFIX.length) },
+] as const;
+export function localRouteFor(model: string): (typeof LOCAL_ROUTES)[number] | undefined {
+  return LOCAL_ROUTES.find((route) => model.startsWith(route.prefix));
+}
+export function needsNoOpenRouterKey(model: string): boolean { return localRouteFor(model) !== undefined || isAgyModel(model); }
 
 export function isOllamaModel(model: string): boolean {
   return model.startsWith(OLLAMA_PREFIX);
@@ -348,6 +629,8 @@ const LOCAL_ROLE_IDENTITIES: Record<ModelRole, string> = {
     'You are StoryForge\'s visual scene designer. Use the supplied universe context as the source of truth for visual continuity.',
   videographer:
     'You are StoryForge\'s scene continuity director. Use the supplied universe context as the source of truth for visual continuity.',
+  voice_caster:
+    'You are StoryForge\'s voice caster. Match each supplied character to exactly one voice from the supplied list, judging only from the character descriptions; return only the requested JSON.',
 };
 
 export function contextualizeSystemPrompt(role: ModelRole, model: string, systemPrompt: string): string {

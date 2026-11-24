@@ -29,10 +29,11 @@ export const turnStatusSchema = z.enum(TURN_STATUSES);
 
 const TRANSITIONS: Record<TurnStatus, readonly TurnStatus[]> = {
   open: ['locked'],
-  locked: ['generating'],
+  // Recovery is CAS-guarded in SQL; reopening additionally requires a block.
+  locked: ['generating', 'failed', 'open'],
   generating: ['validating', 'failed'],
   validating: ['published', 'generating', 'failed'],
-  failed: ['generating'],
+  failed: ['generating', 'open'],
   published: [],
 };
 

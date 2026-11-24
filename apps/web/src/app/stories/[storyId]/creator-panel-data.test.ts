@@ -1,0 +1,22 @@
+﻿import { expect, it, vi } from 'vitest';
+const state = vi.hoisted(() => ({ error: false, id: null as string | null, read: {} as Record<string, unknown> }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/creator/settings', () => ({ getCreatorSettings: async () => null, getCreatorAccess: async () => ({ allowed: true }) }));
+vi.mock('@/lib/creator/polls', () => ({ readPollForCreator: async () => state.read }));
+vi.mock('@/lib/engine/profiles', () => ({ getUsernames: async () => new Map(), fallbackName: (id: string) => id }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => { const q = { select: () => q, eq: () => q, order: () => q, limit: () => q, maybeSingle: async () => ({ data: state.id ? { id: state.id } : null, error: state.error ? {} : null }) }; return { from: () => q }; } }));
+import { loadCreatorPanelData } from './creator-panel-data';
+const args = { storyId: 'story', userId: 'me', role: 'owner', members: [{ userId: 'me', role: 'owner' }], liveTurn: { id: 'turn', status: 'open' }, myCharacters: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] };
+it.each(['owner', 'gm'])('includes %s self approval', async (role) => { expect((await loadCreatorPanelData({ ...args, role, members: [{ userId: 'me', role }] })).members).toMatchObject([{ userId: 'me', isSelf: true }]); });
+it('hides approval rows from players', async () => { expect((await loadCreatorPanelData({ ...args, role: 'player' })).members).toBeNull(); });
+it('selects controlled characters only', async () => { expect((await loadCreatorPanelData({ ...args, selectedCharacterId: 'b' })).polls?.characterId).toBe('b'); expect((await loadCreatorPanelData({ ...args, selectedCharacterId: 'bad' })).polls?.characterId).toBe('a'); });
+it('distinguishes failed reads from absence', async () => { state.error = true; expect((await loadCreatorPanelData(args)).polls?.loadFailed).toBe(true); state.error = false; state.id = 'poll'; state.read = { outcome: 'refused_poll' }; expect((await loadCreatorPanelData(args)).polls?.loadFailed).toBe(true); state.id = null; expect((await loadCreatorPanelData(args)).polls?.loadFailed).toBe(false); });
+it('projects only rendered poll fields', async () => {
+  state.id = 'poll';
+  state.read = { outcome: 'ok', poll: { id: 'poll', status: 'open', title: 't', options: [{ id: 'a', text: 'A', secret: 'nested' }], tallies: [{ optionId: 'a', count: 1, secret: 'nested' }], winning_option: null, submission_id: null, closes_at: null, secret: 'sentinel' } };
+  const poll = (await loadCreatorPanelData(args)).polls?.poll;
+  expect(poll).not.toBeNull();
+  expect(Object.keys(poll!).sort()).toEqual(['id', 'options', 'status', 'submission_id', 'tallies', 'title', 'winning_option']);
+  expect(Object.keys(poll!.options[0]!).sort()).toEqual(['id', 'text']);
+  expect(Object.keys(poll!.tallies[0]!).sort()).toEqual(['count', 'optionId']);
+});

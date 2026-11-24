@@ -6,9 +6,12 @@ import type { ModelConfig, ModelRole } from '@/lib/ai/roles';
 import {
   contextualizeSystemPrompt,
   isOllamaModel,
+  isClaudeCodeModel,
+  localRouteFor,
+  needsNoOpenRouterKey,
+  parseClaudeCodeModel,
   RECOMMENDED_FREE_MODEL,
   resolveModel,
-  stripOllamaPrefix,
 } from '@/lib/ai/roles';
 import { untrustedSections } from '@/lib/ai/untrusted';
 import { serverEnv } from '@/lib/env';
@@ -61,6 +64,10 @@ export interface BudgetGuard {
 }
 
 export interface GatewayDeps {
+  /** Evaluation only: reserve each physical request, including structured retries. */
+  beforeAttempt?: (model: string) => Promise<void>;
+  /** Evaluation only: forbid implicit provider substitution. */
+  strictRouting?: boolean;
   /** OpenRouter key. Unused for a call whose resolved model is `ollama/...`. */
   apiKey: string;
   /**
@@ -71,6 +78,8 @@ export interface GatewayDeps {
    * thread this through just to support local models.
    */
   ollamaBaseUrl?: string;
+  claudeBridgeUrl?: string;
+  claudeBridgeToken?: string;
   /** Optional override for tests. Defaults to `serverEnv().OLLAMA_KEEP_ALIVE`. Unused for OpenRouter calls. */
   ollamaKeepAlive?: string;
   /** Optional override for tests or a deployment with a different latency budget. */
@@ -119,11 +128,31 @@ function normalizeUsage(usage: OpenRouterUsage | undefined): {
   completionTokens: number;
   costUsd: number;
 } {
+  const tokens = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  const rawCost: unknown = usage?.cost;
+  const cost = typeof rawCost === 'string'
+    ? (/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(rawCost.trim()) ? Number(rawCost.trim()) : 0)
+    : rawCost;
   return {
-    promptTokens: usage?.prompt_tokens ?? usage?.prompt_eval_count ?? 0,
-    completionTokens: usage?.completion_tokens ?? usage?.eval_count ?? 0,
-    costUsd: usage?.cost ?? 0,
+    promptTokens: tokens(usage?.prompt_tokens ?? usage?.prompt_eval_count),
+    completionTokens: tokens(usage?.completion_tokens ?? usage?.eval_count),
+    costUsd: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : 0,
   };
+}
+
+const FAILED_USAGE_WAIT_MS = 2_000;
+
+async function recordFailedUsage(usage: UsageRecorder, entry: Parameters<UsageRecorder['record']>[0]): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => usage.record(entry)).catch(() => {}),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, FAILED_USAGE_WAIT_MS); }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 const MAX_STRUCTURED_ATTEMPTS = 2; // one shot, one retry, per Part 5.1 / ai-gateway spec
@@ -199,9 +228,9 @@ export class ProviderCreditError extends Error {
 
 /** A free hosted model can be temporarily saturated without charging anything. */
 export class ProviderRateLimitError extends Error {
-  constructor(providerMessage: string) {
+  constructor(providerMessage: string, claude = false) {
     super(
-      'OpenRouter\'s free-model capacity is temporarily rate-limited. Wait a minute and retry, choose another free OpenRouter model, or use the local Ollama preset.',
+      claude ? 'Claude subscription limit reached. Try again after it resets, or switch this role to another model in settings.' : 'OpenRouter\'s free-model capacity is temporarily rate-limited. Wait a minute and retry, choose another free OpenRouter model, or use the local Ollama preset.',
       { cause: providerMessage },
     );
     this.name = 'ProviderRateLimitError';
@@ -227,7 +256,7 @@ function errorForProviderResponse(
 ): Error {
   const message = providerErrorMessage(body);
   if (
-    response.status === 404 &&
+    response.status === 404 && !isClaudeCodeModel(model) &&
     model !== RECOMMENDED_FREE_MODEL &&
     /(?:unavailable|not available)\s+for\s+free/i.test(message)
   ) {
@@ -236,17 +265,17 @@ function errorForProviderResponse(
 
   if (
     response.status === 402 &&
-    !isOllamaModel(model) &&
+    !needsNoOpenRouterKey(model) &&
     /(?:credit|balance|budget|fund)/i.test(message)
   ) {
     return new ProviderCreditError(message);
   }
 
   if (response.status === 429 && !isOllamaModel(model)) {
-    return new ProviderRateLimitError(message);
+    return new ProviderRateLimitError(message, isClaudeCodeModel(model));
   }
 
-  const providerLabel = isOllamaModel(model) ? 'Ollama' : 'OpenRouter';
+  const providerLabel = localRouteFor(model)?.label ?? 'OpenRouter';
   // Provider bodies can include internal metadata and echoed request details.
   // They are useful in logs, but are not a safe or helpful UI message.
   return new Error(`${providerLabel}${streaming ? ' streaming' : ''} request failed (${response.status}).`, {
@@ -274,21 +303,16 @@ function resolveEndpoint(
   deps: GatewayDeps,
   model: string,
 ): { baseUrl: string; apiKey: string; wireModel: string; keepAlive?: string } {
-  if (isOllamaModel(model)) {
-    const baseUrl = deps.ollamaBaseUrl ?? serverEnv().OLLAMA_BASE_URL;
-    // Ollama's OpenAI-compat endpoint does not check the bearer token, but
-    // every call still sends one (a placeholder) so the request shape is
-    // identical to an OpenRouter call and no header logic branches on
-    // provider.
-    return {
-      baseUrl: `${baseUrl}/v1`,
-      apiKey: 'ollama-local',
-      wireModel: stripOllamaPrefix(model),
-      // OpenRouter has no equivalent of this and would just ignore an unknown
-      // field, but there's no reason to send it there — only set it for the
-      // Ollama branch. See OLLAMA_KEEP_ALIVE in env.ts for why this matters.
-      keepAlive: deps.ollamaKeepAlive ?? serverEnv().OLLAMA_KEEP_ALIVE,
+  const route = localRouteFor(model);
+  if (route) {
+    const providers = {
+      'Ollama': () => ({ baseUrl: `${deps.ollamaBaseUrl ?? serverEnv().OLLAMA_BASE_URL}/v1`, apiKey: 'ollama-local', keepAlive: deps.ollamaKeepAlive ?? serverEnv().OLLAMA_KEEP_ALIVE }),
+      'Claude bridge': () => {
+        parseClaudeCodeModel(model);
+        return { baseUrl: `${deps.claudeBridgeUrl ?? serverEnv().CLAUDE_BRIDGE_URL}/v1`, apiKey: deps.claudeBridgeToken ?? serverEnv().CLAUDE_BRIDGE_TOKEN ?? 'claude-bridge-local' };
+      },
     };
+    return { ...providers[route.label](), wireModel: route.strip(model) };
   }
 
   return { baseUrl: OPENROUTER_BASE_URL, apiKey: deps.apiKey, wireModel: model };
@@ -325,6 +349,7 @@ async function postChatCompletionOnce(
   const endpoint = resolveEndpoint(deps, args.model);
   const timeoutMs = deps.timeoutMs ?? serverEnv().AI_REQUEST_TIMEOUT_MS;
 
+  await deps.beforeAttempt?.(args.model);
   try {
     return await doFetch(`${endpoint.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -367,9 +392,10 @@ async function postChatCompletionOnce(
         ...(args.jsonSchema !== undefined && endpoint.keepAlive === undefined
           ? {
               reasoning: { effort: 'none', exclude: true },
-              provider: { require_parameters: true },
+              provider: { require_parameters: true, ...(deps.strictRouting ? { allow_fallbacks: false } : {}) },
             }
           : {}),
+        ...(deps.strictRouting && args.jsonSchema === undefined ? { provider: { allow_fallbacks: false } } : {}),
         ...(args.temperature === undefined ? {} : { temperature: args.temperature }),
         ...(args.frequencyPenalty === undefined ? {} : { frequency_penalty: args.frequencyPenalty }),
         ...(args.presencePenalty === undefined ? {} : { presence_penalty: args.presencePenalty }),
@@ -382,6 +408,7 @@ async function postChatCompletionOnce(
         cause: error,
       });
     }
+    if (isClaudeCodeModel(args.model)) throw new Error('The Claude bridge is not running. Start StoryForge with storyforge-local.bat, or run node scripts/claude-bridge.mjs in apps/web.', { cause: error });
     throw error;
   }
 }
@@ -488,10 +515,6 @@ export async function callStructured<T>(
   deps: GatewayDeps,
   args: CallStructuredArgs<T>,
 ): Promise<{ data: T; resolvedModel: string; usedFallbackModel: boolean }> {
-  // Before the retry loop, not inside it: the retry is part of one logical
-  // call, and its tokens are already billed to the same budget.
-  await deps.budget.assertWithinBudget();
-
   const resolved = resolveModel(args.role, args.modelConfig);
   const systemPrompt = contextualizeSystemPrompt(args.role, resolved.model, args.systemPrompt);
   const jsonSchema = z.toJSONSchema(args.schema, { target: 'draft-07' }) as Record<string, unknown>;
@@ -503,50 +526,62 @@ export async function callStructured<T>(
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= MAX_STRUCTURED_ATTEMPTS; attempt += 1) {
-    const request = await postChatCompletion(deps, {
-      model: activeModel,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: args.referenceImageUrls !== undefined && args.referenceImageUrls.length > 0
-            ? [
-                { type: 'text', text: userPrompt },
-                ...args.referenceImageUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
-              ]
-            : userPrompt,
-        },
-      ],
-      jsonMode: true,
-      jsonSchema,
-      // Structured roles should be deterministic; creativity belongs in the
-      // streamed narrator call, not in validator/gatekeeper JSON.
-      temperature: 0.1,
-      maxTokens: STRUCTURED_MAX_TOKENS,
-    });
-    activeModel = request.model;
-    providerFallbackUsed ||= request.usedProviderFallback;
-    const { response } = request;
-
-    if (!response.ok) {
-      const body = await response.text();
-      await deps.usage.record({
-        role: args.role,
+    await deps.budget.assertWithinBudget();
+    let submitted = false;
+    let payload: OpenRouterResponse;
+    let billed = normalizeUsage(undefined);
+    try {
+      const request = await postChatCompletion({ ...deps, fetchImpl: async (...fetchArgs) => {
+        submitted = true;
+        return (deps.fetchImpl ?? fetch)(...fetchArgs);
+      } }, {
         model: activeModel,
-        promptTokens: 0,
-        completionTokens: 0,
-        costUsd: 0,
-        succeeded: false,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: args.referenceImageUrls !== undefined && args.referenceImageUrls.length > 0
+              ? [
+                  { type: 'text', text: userPrompt },
+                  ...args.referenceImageUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+                ]
+              : userPrompt,
+          },
+        ],
+        jsonMode: true,
+        jsonSchema,
+        // Structured roles should be deterministic; creativity belongs in the
+        // streamed narrator call, not in validator/gatekeeper JSON.
+        temperature: 0.1,
+        maxTokens: STRUCTURED_MAX_TOKENS,
+      });
+      activeModel = request.model;
+      providerFallbackUsed ||= request.usedProviderFallback;
+      const { response } = request;
+
+      if (!response.ok) {
+        const body = await response.text();
+        try {
+          billed = normalizeUsage((JSON.parse(body) as OpenRouterResponse)?.usage);
+        } catch {
+          // Preserve the typed HTTP error even when its body is not JSON.
+        }
+        throw errorForProviderResponse(response, activeModel, args.role, body, false);
+      }
+
+      payload = (await response.json()) as OpenRouterResponse;
+      billed = normalizeUsage(payload?.usage);
+    } catch (cause) {
+      // Admission hooks can refuse before fetch; only submitted requests count.
+      if (submitted) await recordFailedUsage(deps.usage, {
+        role: args.role, model: activeModel, ...billed, succeeded: false,
         usedFallbackModel: resolved.usedFallback || providerFallbackUsed,
       });
-      throw errorForProviderResponse(response, activeModel, args.role, body, false);
+      throw cause;
     }
-
-    const payload = (await response.json()) as OpenRouterResponse;
-    const content = payload.choices?.[0]?.message?.content ?? '';
+    const content = payload?.choices?.[0]?.message?.content ?? '';
     lastRaw = content;
-
-    const { promptTokens, completionTokens, costUsd } = normalizeUsage(payload.usage);
+    const { promptTokens, completionTokens, costUsd } = billed;
 
     let parsed: T;
     try {
@@ -641,63 +676,38 @@ export async function embedText(
   await deps.budget.assertWithinBudget();
 
   const resolved = resolveModel('embedder', args.modelConfig);
+  if (isClaudeCodeModel(resolved.model)) throw new EmbeddingError('Claude subscription models do not support embeddings.');
   const doFetch = deps.fetchImpl ?? fetch;
 
-  const response = await doFetch(`${OPENROUTER_BASE_URL}/embeddings`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${deps.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: resolved.model,
-      input: args.text,
-      usage: { include: true },
-    }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    await deps.usage.record({
-      role: 'embedder',
-      model: resolved.model,
-      promptTokens: 0,
-      completionTokens: 0,
-      costUsd: 0,
-      succeeded: false,
-      usedFallbackModel: resolved.usedFallback,
+  let billed = normalizeUsage(undefined);
+  let embedding: number[];
+  try {
+    const response = await doFetch(`${OPENROUTER_BASE_URL}/embeddings`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${deps.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: resolved.model, input: args.text, usage: { include: true } }),
     });
-    throw new EmbeddingError(`OpenRouter embedding request failed (${response.status}): ${body}`);
+    if (!response.ok) {
+      const body = await response.text();
+      try { billed = normalizeUsage((JSON.parse(body) as OpenRouterEmbeddingResponse)?.usage); } catch { /* Keep the provider error. */ }
+      throw new EmbeddingError(`OpenRouter embedding request failed (${response.status}): ${body}`);
+    }
+    const payload = (await response.json()) as OpenRouterEmbeddingResponse;
+    billed = normalizeUsage(payload?.usage);
+    const vector = payload.data?.[0]?.embedding;
+    if (vector === undefined || vector.length === 0) {
+      throw new EmbeddingError('OpenRouter embedding response contained no vector.');
+    }
+    embedding = vector;
+  } catch (error) {
+    await recordFailedUsage(deps.usage, { role: 'embedder', model: resolved.model, ...billed, succeeded: false, usedFallbackModel: resolved.usedFallback });
+    throw error;
   }
 
-  const payload = (await response.json()) as OpenRouterEmbeddingResponse;
-  const embedding = payload.data?.[0]?.embedding;
-
-  const promptTokens = payload.usage?.prompt_tokens ?? 0;
-  const costUsd = payload.usage?.cost ?? 0;
-
-  if (embedding === undefined || embedding.length === 0) {
-    await deps.usage.record({
-      role: 'embedder',
-      model: resolved.model,
-      promptTokens,
-      completionTokens: 0,
-      costUsd,
-      succeeded: false,
-      usedFallbackModel: resolved.usedFallback,
-    });
-    throw new EmbeddingError('OpenRouter embedding response contained no vector.');
-  }
-
-  await deps.usage.record({
-    role: 'embedder',
-    model: resolved.model,
-    promptTokens,
-    completionTokens: 0,
-    costUsd,
-    succeeded: true,
-    usedFallbackModel: resolved.usedFallback,
-  });
+  await deps.usage.record({ role: 'embedder', model: resolved.model, ...billed, succeeded: true, usedFallbackModel: resolved.usedFallback });
 
   return { embedding, resolvedModel: resolved.model, usedFallbackModel: resolved.usedFallback };
 }
@@ -803,7 +813,13 @@ export async function streamNarration(
   const resolved = resolveModel('narrator', args.modelConfig);
   const systemPrompt = contextualizeSystemPrompt('narrator', resolved.model, args.systemPrompt);
 
-  const request = await postChatCompletion(deps, {
+  let submitted = false;
+  let request: ChatCompletionResult;
+  try {
+    request = await postChatCompletion({ ...deps, fetchImpl: async (...fetchArgs) => {
+      submitted = true;
+      return (deps.fetchImpl ?? fetch)(...fetchArgs);
+    } }, {
     model: resolved.model,
     messages: [
       { role: 'system', content: systemPrompt },
@@ -816,21 +832,25 @@ export async function streamNarration(
     frequencyPenalty: 0.35,
     presencePenalty: 0.1,
     maxTokens: NARRATION_MAX_TOKENS,
-  });
+    });
+  } catch (error) {
+    if (submitted) {
+      await recordFailedUsage(deps.usage, { role: 'narrator', model: resolved.model, ...normalizeUsage(undefined), succeeded: false, usedFallbackModel: resolved.usedFallback });
+    }
+    throw error;
+  }
   const { response, model: activeModel, usedProviderFallback } = request;
 
   if (!response.ok || response.body === null) {
-    const body = response.body === null ? '' : await response.text();
-    await deps.usage.record({
-      role: 'narrator',
-      model: activeModel,
-      promptTokens: 0,
-      completionTokens: 0,
-      costUsd: 0,
-      succeeded: false,
-      usedFallbackModel: resolved.usedFallback || usedProviderFallback,
-    });
-    throw errorForProviderResponse(response, activeModel, 'narrator', body, true);
+    let billed = normalizeUsage(undefined);
+    try {
+      const body = response.body === null ? '' : await response.text();
+      try { billed = normalizeUsage((JSON.parse(body) as OpenRouterResponse)?.usage); } catch { /* Keep the provider error. */ }
+      throw errorForProviderResponse(response, activeModel, 'narrator', body, true);
+    } catch (error) {
+      await recordFailedUsage(deps.usage, { role: 'narrator', model: activeModel, ...billed, succeeded: false, usedFallbackModel: resolved.usedFallback || usedProviderFallback });
+      throw error;
+    }
   }
 
   const reader = response.body.getReader();
@@ -861,14 +881,14 @@ export async function streamNarration(
     if (choice?.finish_reason !== undefined && choice.finish_reason !== null) {
       finishReason = choice.finish_reason;
     }
+    if (parsed.payload.usage !== undefined) {
+      usage = parsed.payload.usage;
+    }
+
     const delta = choice?.delta?.content ?? '';
     if (delta.length > 0) {
       accumulated += delta;
       await args.onChunk(accumulated);
-    }
-
-    if (parsed.payload.usage !== undefined) {
-      usage = parsed.payload.usage;
     }
 
     if (!repetitionDetected && accumulated.length - lastRepetitionCheckAt >= 256) {
@@ -928,6 +948,7 @@ export async function streamNarration(
     // stream: keep the partial text, log the attempt, and let the turn loop
     // mark the turn failed with a useful retryable state.
     if (!(error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError'))) {
+      await recordFailedUsage(deps.usage, { role: 'narrator', model: activeModel, ...normalizeUsage(usage), succeeded: false, usedFallbackModel: resolved.usedFallback || usedProviderFallback });
       throw error;
     }
     const timedOut =
@@ -942,15 +963,17 @@ export async function streamNarration(
 
   const normalizedUsage = normalizeUsage(usage);
 
-  await deps.usage.record({
-    role: 'narrator',
+  const entry = {
+    role: 'narrator' as const,
     model: activeModel,
     promptTokens: normalizedUsage.promptTokens,
     completionTokens: normalizedUsage.completionTokens,
     costUsd: normalizedUsage.costUsd,
     succeeded: completed,
     usedFallbackModel: resolved.usedFallback || usedProviderFallback,
-  });
+  };
+  if (completed) await deps.usage.record(entry);
+  else await recordFailedUsage(deps.usage, entry);
 
   return {
     prose: stripThinkingBlock(accumulated),

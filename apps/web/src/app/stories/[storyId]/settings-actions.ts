@@ -9,14 +9,24 @@ import {
   localModelConfig,
   RECOMMENDED_FREE_MODEL,
   type ConfigurableTextRole,
+  MODEL_TIER_ROLES,
+  MODEL_ROLES,
+  isModelAllowedForRole,
+  modelConfigSchema,
+  knownModelModality,
+  claudeSubscriptionModelConfig, CLAUDE_CODE_MODELS, CLAUDE_CODE_EFFORTS, isClaudeCodeModel, parseClaudeCodeModel, formatClaudeCodeModel, type ClaudeCodeEffort,
+  type ModelTier,
 } from '@/lib/ai/roles';
-import { buildFastFreeModelConfig, describeFastFreeModelConfig } from '@/lib/ai/performance-profiles';
+import { buildFastFreeModelConfig } from '@/lib/ai/performance-profiles';
 import { listFreeModels } from '@/lib/ai/openrouter-models';
 import { listLocalModels } from '@/lib/ai/ollama-models';
 import { requireUser } from '@/lib/auth';
 import { setChapterFormat, setTalkativeness } from '@/lib/engine/mode-switching';
 import { getStory, updateStoryModelConfig, updateStoryTitle } from '@/lib/engine/stories';
 import { setCombatPause, setResourceRegen } from '@/lib/engine/mode-switching';
+import { getLiveTurn } from '@/lib/engine/turns';
+import { setStoryResolution, setStoryDiceHiddenAudience } from '@/lib/engine/stories';
+import { DiceServiceError } from '@/lib/engine/dice';
 
 export type SettingsActionState = {
   status: 'idle' | 'success' | 'error';
@@ -24,6 +34,18 @@ export type SettingsActionState = {
 };
 
 const initialIdle: SettingsActionState = { status: 'idle' };
+
+async function applyProfile(storyId: string, userId: string, profile: ReturnType<typeof localModelConfig>, preserveMedia = false) {
+  const story = await getStory(storyId, userId);
+  // A turn can lock between this check and the later write; turn-loop work will make it atomic.
+  const turn = await getLiveTurn(storyId, userId);
+  if (turn && ['locked', 'generating', 'validating'].includes(turn.status)) {
+    throw new Error('Model profiles cannot be changed during an active turn.');
+  }
+  const media = preserveMedia ? Object.fromEntries((['embedder', 'illustrator', 'videographer'] as const).filter((key) => story.modelConfig[key] !== undefined).map((key) => [key, story.modelConfig[key]])) : {};
+  const artist = preserveMedia && story.modelConfig.tiers?.artist !== undefined ? { tiers: { artist: story.modelConfig.tiers.artist } } : {};
+  await updateStoryModelConfig(storyId, userId, { ...profile, ...media, ...artist, ...(story.modelConfig.passes ? { passes: story.modelConfig.passes } : {}) });
+}
 
 export async function updateStoryTitleAction(
   storyId: string,
@@ -94,20 +116,78 @@ export async function updateModelOverridesAction(
   formData: FormData,
 ): Promise<SettingsActionState> {
   const user = await requireUser();
+  const removedRoles: string[] = [];
 
   try {
     const story = await getStory(storyId, user.id);
 
     const nextConfig = { ...story.modelConfig };
+    const visibleRoles: readonly string[] = [...CONFIGURABLE_TEXT_ROLES, 'premise', 'illustrator'];
+    for (const role of MODEL_ROLES) {
+      const model = nextConfig[role];
+      if (!visibleRoles.includes(role) && model && !isModelAllowedForRole(model, role)) {
+        delete nextConfig[role];
+        removedRoles.push(role);
+      }
+    }
 
-    for (const role of CONFIGURABLE_TEXT_ROLES) {
+    for (const role of [...CONFIGURABLE_TEXT_ROLES, 'premise', 'illustrator'] as const) {
       const value = formData.get(role);
+      if (value === null) continue;
+      if (role === 'illustrator' && typeof value === 'string' && value.trim() !== story.modelConfig.illustrator && knownModelModality(value.trim()) === 'text') {
+        throw new Error('Model modality is incompatible with the artist role.');
+      }
       if (typeof value === 'string' && value.trim().length > 0) {
+        if (isClaudeCodeModel(value.trim())) parseClaudeCodeModel(value.trim());
         nextConfig[role] = value.trim();
       } else {
         delete nextConfig[role];
       }
     }
+
+    const tiers = { ...nextConfig.tiers };
+    for (const tier of Object.keys(MODEL_TIER_ROLES) as ModelTier[]) {
+      const value = formData.get(`tier.${tier}`);
+      if (typeof value === 'string') {
+        if (isClaudeCodeModel(value.trim())) parseClaudeCodeModel(value.trim());
+        if (value.trim()) tiers[tier] = value.trim();
+        else delete tiers[tier];
+      }
+    }
+    if (JSON.stringify(tiers) !== JSON.stringify(nextConfig.tiers ?? {})) {
+      // A turn can lock between this check and the settings write.
+      const turn = await getLiveTurn(storyId, user.id);
+      if (turn && ['locked', 'generating', 'validating'].includes(turn.status)) {
+        throw new Error('Model tiers cannot be changed during an active turn.');
+      }
+    }
+    if (Object.keys(tiers).length) nextConfig.tiers = tiers;
+    else delete nextConfig.tiers;
+    const clear = formData.get('clearTierOverrides');
+    if (typeof clear === 'string' && clear in MODEL_TIER_ROLES) {
+      for (const role of MODEL_TIER_ROLES[clear as ModelTier]) delete nextConfig[role];
+    }
+    const gatekeeperPass = formData.get('gatekeeperPass');
+    if (gatekeeperPass !== null) {
+      const parsed = modelConfigSchema.shape.passes.parse({ gatekeeper: gatekeeperPass });
+      // Only this switch's own key is set or cleared; other keys (canon) stay.
+      // Clearing restores absence, and `passes` goes only when it would be empty.
+      const passes = { ...nextConfig.passes };
+      if (parsed?.gatekeeper === 'batch') passes.gatekeeper = 'batch';
+      else delete passes.gatekeeper;
+      if (Object.keys(passes).length > 0) nextConfig.passes = passes;
+      else delete nextConfig.passes;
+    }
+    const validatorPass = formData.get('validatorPass');
+    if (validatorPass !== null) {
+      const parsed = modelConfigSchema.shape.passes.parse({ validator: validatorPass });
+      const passes = { ...nextConfig.passes };
+      if (parsed?.validator === 'compact') passes.validator = 'compact';
+      else delete passes.validator;
+      if (Object.keys(passes).length) nextConfig.passes = passes;
+      else delete nextConfig.passes;
+    }
+    modelConfigSchema.parse(nextConfig);
 
     await updateStoryModelConfig(storyId, user.id, nextConfig);
   } catch (error) {
@@ -116,7 +196,30 @@ export async function updateModelOverridesAction(
   }
 
   revalidatePath(`/stories/${storyId}`);
-  return initialIdle;
+  return removedRoles.length
+    ? { status: 'success', message: `Saved. Removed refused hidden model overrides: ${removedRoles.join(', ')}.` }
+    : initialIdle;
+}
+
+export async function applyClaudeSubscriptionProfileAction(storyId: string, _prevState: SettingsActionState, formData: FormData): Promise<SettingsActionState> {
+  const user = await requireUser();
+  try {
+    const model = formData.get('model');
+    const effort = formData.get('effort');
+    if ((model !== null && typeof model !== 'string') || (effort !== null && typeof effort !== 'string') || (model && !CLAUDE_CODE_MODELS.some((item) => item.id === model)) || (effort && !(CLAUDE_CODE_EFFORTS as readonly string[]).includes(effort)) || (!model && effort)) throw new Error('Choose a Claude subscription model and effort.');
+    let config;
+    if (model === null || model === '') {
+      config = claudeSubscriptionModelConfig();
+    } else {
+      const parsed = parseClaudeCodeModel(formatClaudeCodeModel({ model, ...(effort ? { effort: effort as ClaudeCodeEffort } : {}) }));
+      config = claudeSubscriptionModelConfig({ model: parsed.model, ...(parsed.effort ? { effort: parsed.effort } : {}) });
+    }
+    await applyProfile(storyId, user.id, config, true);
+    revalidatePath(`/stories/${storyId}`);
+    return { status: 'success', message: 'Claude subscription settings applied.' };
+  } catch (error) {
+    return { status: 'error', message: error instanceof Error ? error.message : 'Could not apply Claude subscription settings.' };
+  }
 }
 
 /**
@@ -168,9 +271,9 @@ export async function applyPerformanceProfileAction(
   try {
     const [freeModels, localModels] = await Promise.all([listFreeModels(), listLocalModels()]);
     const config = buildFastFreeModelConfig(freeModels, localModels);
-    await updateStoryModelConfig(storyId, user.id, config);
+    await applyProfile(storyId, user.id, config);
     revalidatePath(`/stories/${storyId}`);
-    return { status: 'success', message: describeFastFreeModelConfig(config) };
+    return { status: 'success', message: 'Fast/free profile applied. Previous tier and role choices were replaced.' };
   } catch (error) {
     return {
       status: 'error',
@@ -185,14 +288,15 @@ export async function applyAllFreeOpenRouterProfileAction(
   _prevState: SettingsActionState,
   _formData: FormData,
 ): Promise<SettingsActionState> {
+  void _prevState; void _formData;
   const user = await requireUser();
 
   try {
-    await updateStoryModelConfig(storyId, user.id, allFreeOpenRouterModelConfig());
+    await applyProfile(storyId, user.id, allFreeOpenRouterModelConfig());
     revalidatePath(`/stories/${storyId}`);
     return {
       status: 'success',
-      message: 'All text roles now use OpenRouter\'s zero-priced router.',
+      message: 'All-free profile applied. Previous tier and role choices were replaced.',
     };
   } catch (error) {
     return {
@@ -208,14 +312,15 @@ export async function applyLocalModelProfileAction(
   _prevState: SettingsActionState,
   _formData: FormData,
 ): Promise<SettingsActionState> {
+  void _prevState; void _formData;
   const user = await requireUser();
 
   try {
-    await updateStoryModelConfig(storyId, user.id, localModelConfig());
+    await applyProfile(storyId, user.id, localModelConfig());
     revalidatePath(`/stories/${storyId}`);
     return {
       status: 'success',
-      message: 'All text roles now use local Ollama models. Retry generation.',
+      message: 'Local profile applied. Previous tier and role choices were replaced.',
     };
   } catch (error) {
     return {
@@ -231,12 +336,13 @@ export async function resetModelDefaultsAction(
   _prevState: SettingsActionState,
   _formData: FormData,
 ): Promise<SettingsActionState> {
+  void _prevState; void _formData;
   const user = await requireUser();
 
   try {
-    await updateStoryModelConfig(storyId, user.id, fastDefaultModelConfig());
+    await applyProfile(storyId, user.id, fastDefaultModelConfig());
     revalidatePath(`/stories/${storyId}`);
-    return { status: 'success', message: 'StoryForge fast defaults restored.' };
+    return { status: 'success', message: 'Fast defaults applied. Previous tier and role choices were replaced.' };
   } catch (error) {
     return {
       status: 'error',
@@ -288,4 +394,38 @@ export async function updateTalkativenessAction(
   }
   revalidatePath(`/stories/${storyId}`);
   return { status: 'success', message: 'Talkativeness saved for future chapters.' };
+}
+
+/** Actor identity always comes from the verified session, never FormData. */
+export async function updateStoryResolutionAction(
+  storyId: string, _prevState: SettingsActionState, formData: FormData,
+): Promise<SettingsActionState> {
+  const user = await requireUser();
+  try {
+    const model = formData.get('resolutionModel');
+    const raw = formData.get('resolutionConfig');
+    if (typeof model !== 'string' || typeof raw !== 'string') return { status: 'error', message: 'Choose dice settings.' };
+    if (model === '' && raw !== '') return { status: 'error', message: 'Choose dice settings.' };
+    await setStoryResolution(storyId, user.id, model === '' ? null : model, model === '' ? null : JSON.parse(raw));
+  } catch (error) {
+    return { status: 'error', message: error instanceof DiceServiceError ? error.message : 'Could not save dice settings.' };
+  }
+  revalidatePath(`/stories/${storyId}`);
+  revalidatePath(`/stories/${storyId}/settings`);
+  return { status: 'success', message: 'Dice settings saved.' };
+}
+export async function updateStoryDiceAudienceAction(
+  storyId: string, _prevState: SettingsActionState, formData: FormData,
+): Promise<SettingsActionState> {
+  const user = await requireUser();
+  try {
+    const audience = formData.get('hiddenAudience');
+    if (typeof audience !== 'string') return { status: 'error', message: 'Choose a hidden-roll audience.' };
+    await setStoryDiceHiddenAudience(storyId, user.id, audience);
+  } catch (error) {
+    return { status: 'error', message: error instanceof DiceServiceError ? error.message : 'Could not save hidden-roll audience.' };
+  }
+  revalidatePath(`/stories/${storyId}`);
+  revalidatePath(`/stories/${storyId}/settings`);
+  return { status: 'success', message: 'Audience saved for future rolls.' };
 }

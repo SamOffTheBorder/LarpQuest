@@ -1,28 +1,24 @@
-/**
- * CLI entry point for the campaign-import dry-run report (design D6, spec
- * requirement "Dry run touches no tables"; tasks.md 4.2 — "a CLI script is
- * the lighter option for a one-time, owner-run operation").
- *
- * Run with: `npx tsx --require ./scripts/server-only-shim.cjs scripts/dry-run-import.ts <campaign-folder>`
- * (from `apps/web`; `<campaign-folder>` defaults to `../../NarutoLarp`).
- *
- * Reads the campaign folder from disk and prints a formatted report —
- * `dry-run-report.ts` itself never touches the filesystem or any table, so
- * all I/O (and all risk of it) is confined to this thin script.
- */
-
+﻿/** Offline campaign preflight. See run-import.ts for write-mode flags. */
 import { join, resolve } from 'node:path';
-import { buildDryRunReport, formatDryRunReport } from '../src/lib/import/dry-run-report';
-import { readCampaignFolder } from '../src/lib/import/campaign-folder';
+import { writeFileSync } from 'node:fs';
+import { buildDryRunReport, configuredManifest, formatConfiguredPreflight, formatDryRunReport } from '../src/lib/import/dry-run-report';
+import { parseCampaignCli } from '../src/lib/import/campaign-cli';
+import { preflightCampaign } from '../src/lib/import/campaign-preflight';
 
 function main(): void {
-  const campaignFolder = resolve(process.argv[2] ?? join(__dirname, '..', '..', '..', 'NarutoLarp'));
-
-  const contents = readCampaignFolder(campaignFolder);
-  const report = buildDryRunReport(contents.transcript, contents.characterSheets, contents.entitySources);
+  const args = parseCampaignCli(process.argv.slice(2), 'dry');
+  const folder = resolve(args.campaignFolder ?? join(__dirname, '..', '..', '..', 'NarutoLarp'));
+  const plan = preflightCampaign(folder, args.configPath ? { configPath: args.configPath } : {});
+  if (plan.mode === 'configured') {
+    if (args.manifestJson) writeFileSync(resolve(args.manifestJson), JSON.stringify(configuredManifest(plan), null, 2) + '\n');
+    console.log(formatConfiguredPreflight(plan));
+    process.exitCode = 0;
+    return;
+  }
+  if (args.manifestJson) throw new Error('--manifest-json requires a configured campaign.');
+  const contents = plan.contents;
+  const report = buildDryRunReport(contents.transcript, contents.characterSheets, contents.entitySources, contents.rulesFiles, contents.canonExceptions);
   console.log(formatDryRunReport(report));
-
   process.exitCode = report.cleanImport ? 0 : 1;
 }
-
-main();
+try { main(); } catch (error) { console.error(error instanceof Error ? error.message : 'Preflight failed.'); process.exitCode = 1; }

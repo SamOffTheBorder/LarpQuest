@@ -42,3 +42,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# cloudflare / opennext
+/.open-next
+.dev.vars
+.wrangler
+
+# Local model evaluation artifacts
+/scripts/bakeoff/out/

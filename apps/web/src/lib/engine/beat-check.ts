@@ -46,7 +46,7 @@ export class BeatCheckError extends Error {
   }
 }
 
-const beatCheckResultSchema = z.object({
+export const beatCheckResultSchema = z.object({
   fired: z
     .array(
       z.object({
@@ -58,7 +58,7 @@ const beatCheckResultSchema = z.object({
     .max(50),
 });
 
-const BEAT_CHECKER_PROMPT = withUntrustedPreamble(
+export const BEAT_CHECKER_PROMPT = withUntrustedPreamble(
   [
     "You are StoryForge's scheduled-beat watcher. You are given the chapter that",
     'just published and a numbered list of pending story beats, each with a',
@@ -77,7 +77,7 @@ const BEAT_CHECKER_PROMPT = withUntrustedPreamble(
   ].join('\n'),
 );
 
-interface EligibleBeat {
+export interface EligibleBeat {
   arcName: string;
   beatIndex: number;
   summary: string;
@@ -116,6 +116,23 @@ export interface BeatCheckOutcome {
  * from the post-publish path; the caller should still isolate it in a
  * try/catch so a throw never touches the published chapter.
  */
+export function buildBeatCheckPrompt(chapter: { prose: unknown; turn_number: number }, beats: readonly EligibleBeat[]): string {
+  const prose = stripGmNotes(String(chapter.prose ?? '')).slice(-16_000);
+
+  return untrustedSections([
+    { heading: `Chapter ${chapter.turn_number} (just published)`, untrusted: prose },
+    {
+      heading: 'Pending beats',
+      untrusted: beats
+        .map(
+          (beat, index) =>
+            `${index}. arcName: ${beat.arcName}  beatIndex: ${beat.beatIndex}\n   beat: ${beat.summary}\n   trigger: ${beat.trigger}`,
+        )
+        .join('\n'),
+    },
+  ]);
+}
+
 export async function runBeatCheck(storyId: string, chapterId: string): Promise<BeatCheckOutcome> {
   const plan = await getArcPlanForEngine(storyId);
   const beats = eligibleBeats(plan);
@@ -150,20 +167,7 @@ export async function runBeatCheck(storyId: string, chapterId: string): Promise<
   }
 
   const modelConfig = (story.model_config ?? null) as ModelConfig | null;
-  const prose = stripGmNotes(String(chapter.prose ?? '')).slice(-16_000);
-
-  const userPrompt = untrustedSections([
-    { heading: `Chapter ${chapter.turn_number} (just published)`, untrusted: prose },
-    {
-      heading: 'Pending beats',
-      untrusted: beats
-        .map(
-          (beat, index) =>
-            `${index}. arcName: ${beat.arcName}  beatIndex: ${beat.beatIndex}\n   beat: ${beat.summary}\n   trigger: ${beat.trigger}`,
-        )
-        .join('\n'),
-    },
-  ]);
+  const userPrompt = buildBeatCheckPrompt(chapter, beats);
 
   let result: z.infer<typeof beatCheckResultSchema>;
   try {

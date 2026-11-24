@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { assertMember } from '@/lib/engine/membership';
+import { assertMember, holdsRole } from '@/lib/engine/membership';
+import { buildConsistencyFlags, type DisplayFlag } from './rule-visibility';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -8,20 +9,14 @@ import { createServiceRoleClient } from '@/lib/supabase/server';
  * validation flags and a story's proposal history. RLS already restricts
  * both `chapters` and `proposals` to story members, so these are plain reads
  * with an application-level membership check for a consistent error shape —
- * no server-side role filtering, since every member sees identical content
+ * role filtering for private flag details; every member sees the generic report
  * here (the override action, not the report itself, is where owner/gm gets
  * more than a player).
  */
 
 export type Severity = 'block' | 'warn' | 'log';
 
-export interface ValidationFlag {
-  ruleId: string;
-  severity: Severity;
-  description: string;
-  entityId: string | null;
-  capabilityId: string | null;
-}
+export type ValidationFlag = DisplayFlag;
 
 export interface ChapterValidationReport {
   chapterId: string;
@@ -40,22 +35,6 @@ export class ChapterNotFoundError extends Error {
     super(`Chapter ${chapterId} not found.`);
     this.name = 'ChapterNotFoundError';
   }
-}
-
-function parseFlags(value: unknown): ValidationFlag[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
-    .map((entry) => ({
-      ruleId: String(entry.rule_id ?? ''),
-      severity: (entry.severity as Severity | undefined) ?? 'log',
-      description: String(entry.description ?? ''),
-      entityId: typeof entry.entity_id === 'string' ? entry.entity_id : null,
-      capabilityId: typeof entry.capability_id === 'string' ? entry.capability_id : null,
-    }));
 }
 
 export async function getChapterValidationReport(
@@ -79,10 +58,17 @@ export async function getChapterValidationReport(
 
   await assertMember(data.story_id, userId);
 
+  const canSeePrivate = await holdsRole(data.story_id, userId, ['owner', 'gm']);
+  let privateFlags: unknown = [];
+  if (canSeePrivate && Array.isArray(data.validation_report) && data.validation_report.some((entry) => typeof entry === 'object' && entry !== null && 'gm_only' in entry && entry.gm_only === true)) {
+    const detail = await supabase.from('chapter_private_flags').select('flags').eq('chapter_id', chapterId).maybeSingle();
+    if (detail.error) throw new Error(`Failed to read private flags: ${detail.error.message}`);
+    privateFlags = detail.data?.flags ?? [];
+  }
   return {
     chapterId: data.id,
     turnNumber: data.turn_number,
-    flags: parseFlags(data.validation_report),
+    flags: buildConsistencyFlags(data.validation_report, privateFlags, canSeePrivate),
     evaluated: data.validation_report !== null,
   };
 }

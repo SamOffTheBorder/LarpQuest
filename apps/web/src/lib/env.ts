@@ -59,6 +59,10 @@ const serverSchema = z.object({
    * install.
    */
   OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
+  CLAUDE_BRIDGE_URL: z.string().url().default('http://127.0.0.1:8791'),
+  CLAUDE_BRIDGE_TOKEN: z.string().optional(),
+  AGY_IMAGE_BRIDGE_URL: z.string().url().default('http://127.0.0.1:8792'),
+  AGY_IMAGE_BRIDGE_TOKEN: z.string().optional(),
   /**
    * How long Ollama keeps a model loaded in memory after a call, in Ollama's
    * own duration syntax (e.g. `30m`, `1h`) — forwarded as `keep_alive` on
@@ -96,6 +100,12 @@ const serverSchema = z.object({
    */
   VIDEO_PROVIDER_API_KEY: z.string().min(1).optional(),
   VIDEO_PROVIDER_BASE_URL: z.string().url().optional(),
+  /**
+   * Creator-mode audience secret (viewer links and polls). Optional: absent
+   * means the audience features report themselves unavailable, never a startup
+   * failure. `creator/audience.ts` applies its own 32-character minimum.
+   */
+  CREATOR_SESSION_SECRET: z.string().optional(),
 });
 
 function parse<T extends z.ZodTypeAny>(schema: T, source: unknown, label: string): z.infer<T> {

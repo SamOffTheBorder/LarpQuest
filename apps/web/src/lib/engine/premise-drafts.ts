@@ -208,6 +208,7 @@ export async function switchDraftToLocalModelPreset(
   const supabase = createServiceRoleClient();
   const input = premiseInputSchema.parse({
     ...draft.input,
+    subscriptionChoice: undefined,
     useLocalModelPreset: true,
     modelConfig: {},
   });
@@ -239,6 +240,7 @@ export async function switchDraftToFreeOpenRouterModelPreset(
   const supabase = createServiceRoleClient();
   const input = premiseInputSchema.parse({
     ...draft.input,
+    subscriptionChoice: undefined,
     useLocalModelPreset: false,
     modelConfig: allFreeOpenRouterModelConfig(),
   });

@@ -1,4 +1,5 @@
 import 'server-only';
+import { buildMemberArchiveDocuments } from './public-archive';
 
 import { isOwner } from '@/lib/engine/membership';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -44,13 +45,16 @@ export async function syncCampaignSupplementalContent(
   ownerId: string,
   storyId: string,
   contents: CampaignSupplementalContents,
+  options: { verbatimDocuments?: boolean } = {},
 ): Promise<CampaignSupplementalResult> {
   if (!(await isOwner(storyId, ownerId))) {
     throw new Error(`User is not the owner of story ${storyId}.`);
   }
 
   const supabase = createServiceRoleClient();
-  const documents = Object.entries(contents.sourceDocuments)
+  // The configured path hands over documents that are already player-safe, so the legacy filter must not run on them.
+  const archive = options.verbatimDocuments === true ? contents.sourceDocuments : buildMemberArchiveDocuments(contents.sourceDocuments);
+  const documents = Object.entries(archive)
     .map(([sourcePath, content]) => ({ story_id: storyId, source_path: assertPortableSourcePath(sourcePath), content }))
     .sort((left, right) => left.source_path.localeCompare(right.source_path));
 

@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   members: new Map<string, string>(),
   chapters: new Map<string, Record<string, unknown>>(),
   proposals: [] as Record<string, unknown>[],
+  privateReads: 0,
+  privateFlags: [] as unknown[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -30,6 +32,10 @@ vi.mock('@/lib/supabase/server', () => {
         return builder;
       },
       async maybeSingle() {
+        if (table === 'chapter_private_flags') {
+          state.privateReads++;
+          return { data: { flags: state.privateFlags }, error: null };
+        }
         if (table === 'chapters') {
           return { data: state.chapters.get(filters.id as string) ?? null, error: null };
         }
@@ -68,6 +74,8 @@ beforeEach(() => {
   state.members.clear();
   state.chapters.clear();
   state.proposals = [];
+  state.privateReads = 0;
+  state.privateFlags = [];
 
   state.members.set(`${STORY}:${USER}`, 'player');
 });
@@ -139,4 +147,17 @@ describe('getStoryProposalHistory', () => {
       },
     ]);
   });
+});
+
+
+it('never loads private flag detail for players but restores it for a GM', async () => {
+  state.chapters.set('private-chapter', { id: 'private-chapter', story_id: STORY, turn_number: 1, validation_report: [{ rule_id: 'private', severity: 'warn', description: 'A GM-only rule flagged this chapter.', gm_only: true }] });
+  state.privateFlags = [{ index: 0, flag: { ruleId: 'private', severity: 'warn', visibility: 'gm', description: 'Secret detail.' } }];
+  const player = await getChapterValidationReport('private-chapter', USER);
+  expect(JSON.stringify(player)).not.toContain('Secret');
+  expect(state.privateReads).toBe(0);
+  state.members.set(`${STORY}:${USER}`, 'gm');
+  const gm = await getChapterValidationReport('private-chapter', USER);
+  expect(gm.flags[0]?.description).toBe('Secret detail.');
+  expect(state.privateReads).toBe(1);
 });

@@ -8,6 +8,7 @@ import { createEntity, entityInputSchema, getEntity, updateEntityField, updateEn
 import { getStory } from '@/lib/engine/stories';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { callStructured } from '@/lib/ai/gateway';
+import { isModelAllowedForRole, ExperimentalModelRoleError } from '@/lib/ai/roles';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
@@ -51,6 +52,7 @@ export async function draftCharacterWithAiAction(
   const request = formData.get('request');
   const requestedModel = formData.get('model');
   if (typeof request !== 'string' || request.trim().length === 0) return { status: 'error', message: 'Describe what you want help with.' };
+  if (typeof requestedModel === 'string' && !isModelAllowedForRole(requestedModel, 'character_designer')) return { status: 'error', message: new ExperimentalModelRoleError('character_designer').message };
   try {
     const [story, entity, images] = await Promise.all([getStory(storyId, user.id), getEntity(entityId, user.id), listEntityImages(entityId, storyId, user.id)]);
     const version = story.universeId !== null && story.universeVersion !== null ? await getUniverseVersion(story.universeId, story.universeVersion) : null;

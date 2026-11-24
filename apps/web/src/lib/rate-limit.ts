@@ -23,11 +23,20 @@ export type RateLimitedAction =
   | 'universe_draft_create'
   | 'turn_generate'
   | 'invite_create'
-  | 'share_link_create';
+  | 'share_link_create'
+  | 'viewer_join'
+  | 'viewer_vote'
+  | 'viewer_vote_ip'
+  | 'creator_poll_start'
+  | 'creator_link_create'
+  | 'creator_public_read'
+  | 'dice_request'
+  | 'creator_public_ip';
 
 interface RateLimitPolicy {
   limit: number;
   windowSeconds: number;
+  failClosed: boolean;
 }
 
 /**
@@ -35,23 +44,31 @@ interface RateLimitPolicy {
  * generous for a real user working normally and tight for a script. Revisit
  * once real usage data exists.
  */
-const POLICIES: Record<RateLimitedAction, RateLimitPolicy> = {
+export const POLICIES: Record<RateLimitedAction, RateLimitPolicy> = {
+  dice_request: { limit: 60, windowSeconds: 60, failClosed: false },
   // Keyed by IP, not user id — there is no session yet at sign-in. Generous
   // enough that a shared IP (office, campus) doesn't lock out real users, but
   // an email-bombing script hammering the endpoint still gets stopped.
-  sign_in: { limit: 5, windowSeconds: 300 },
-  story_create: { limit: 10, windowSeconds: 3600 },
+  sign_in: { limit: 5, windowSeconds: 300, failClosed: false },
+  story_create: { limit: 10, windowSeconds: 3600, failClosed: false },
   // A billed model call reachable before any story exists, so it cannot ride
   // on story_create's budget or on a per-story spend cap. Generous enough to
   // iterate on a premise properly — regeneration is the expected path, not an
   // exception — while still bounding an abandoned-draft token burn.
-  premise_generate: { limit: 20, windowSeconds: 3600 },
+  premise_generate: { limit: 20, windowSeconds: 3600, failClosed: false },
   // The research pipeline is 5-15 minutes of expensive model calls per run —
   // the tightest budget here on purpose.
-  universe_draft_create: { limit: 5, windowSeconds: 3600 },
-  turn_generate: { limit: 30, windowSeconds: 3600 },
-  invite_create: { limit: 20, windowSeconds: 3600 },
-  share_link_create: { limit: 20, windowSeconds: 3600 },
+  universe_draft_create: { limit: 5, windowSeconds: 3600, failClosed: false },
+  turn_generate: { limit: 30, windowSeconds: 3600, failClosed: false },
+  invite_create: { limit: 20, windowSeconds: 3600, failClosed: false },
+  share_link_create: { limit: 20, windowSeconds: 3600, failClosed: false },
+  viewer_join: { limit: 20, windowSeconds: 300, failClosed: false },
+  viewer_vote: { limit: 30, windowSeconds: 60, failClosed: false },
+  viewer_vote_ip: { limit: 120, windowSeconds: 60, failClosed: false },
+  creator_poll_start: { limit: 10, windowSeconds: 3600, failClosed: false },
+  creator_link_create: { limit: 20, windowSeconds: 3600, failClosed: false },
+  creator_public_ip: { limit: 1200, windowSeconds: 60, failClosed: false },
+  creator_public_read: { limit: 120, windowSeconds: 60, failClosed: false },
 };
 
 export class RateLimitExceededError extends Error {
@@ -92,6 +109,7 @@ export async function assertWithinRateLimit(action: RateLimitedAction, key: stri
     .single();
 
   if (error !== null) {
+    if (policy.failClosed) throw new RateLimitExceededError(action, policy.windowSeconds);
     console.error('Rate limit check failed, failing open', { action, message: error.message });
     return;
   }

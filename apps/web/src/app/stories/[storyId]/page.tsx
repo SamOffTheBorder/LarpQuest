@@ -1,49 +1,52 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 
-import { requireUser } from "@/lib/auth";
 import { listChapterRelevantEntityIds, listChapters } from "@/lib/engine/chapters";
 import { listEntities } from "@/lib/engine/entities";
 import { isOwner, listMembers } from "@/lib/engine/membership";
-import { StoryNotFoundError, getStory } from "@/lib/engine/stories";
+import { StoryNotFoundError } from "@/lib/engine/stories";
 import { getLiveTurn, listSubmissionsForTurn } from "@/lib/engine/turns";
-import { getStoryCostUsd } from "@/lib/engine/usage-summary";
 import { buildDeploymentPreflight } from "@/lib/ai/deployment-preflight";
-import { ArchiveButton } from "@/app/stories/[storyId]/archive-button";
-import { DeleteStoryButton } from "@/app/stories/[storyId]/delete-story-button";
 import { DeploymentPreflightBadge } from "@/app/stories/[storyId]/deployment-preflight-badge";
-import { ArchiveChapterButton } from "@/app/stories/[storyId]/archive-chapter-button";
-import { ChapterEditPanel } from "@/app/stories/[storyId]/chapter-edit-panel";
-import { VoiceLabRenderButton } from "@/app/stories/[storyId]/voice-lab-render-controls";
-import { HideChapterButton } from "@/app/stories/[storyId]/hide-chapter-button";
-import { ReportChapterButton } from "@/app/stories/[storyId]/report-chapter-button";
-import { RollbackButton } from "@/app/stories/[storyId]/rollback-button";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { ChapterProse } from "@/components/chapter-prose";
-import { ChapterNav } from "@/app/stories/[storyId]/chapter-nav";
-import { ChapterQuickStatus } from "@/app/stories/[storyId]/chapter-quick-status";
+import { searchQuery } from "@/lib/search/text";
+import { loadChapterImages } from "@/app/stories/[storyId]/chapter-images-data";
+import { ChapterCard } from "@/app/stories/[storyId]/chapter-card";
 import { TurnPanel } from "@/app/stories/[storyId]/turn-panel";
+import { getCreatorEnabled } from "@/lib/engine/profiles";
+import { CreatorPanel } from "@/app/stories/[storyId]/creator-panel";
+import { loadCreatorPanelData } from "@/app/stories/[storyId]/creator-panel-data";
+import { showCreatorPanel } from "@/app/stories/[storyId]/creator-visibility";
 import { getServerTurnPrefs } from "@/lib/turn-prefs/get-preferences";
+import { loadDicePanelData } from "@/app/stories/[storyId]/dice-panel-data";
+import { DiceControls } from "@/app/stories/[storyId]/dice-controls";
+import { loadChapterDiceData } from "@/app/stories/[storyId]/chapter-dice-data";
+import {
+  getRequestRole,
+  getRequestStory,
+  getRequestUser,
+} from "@/app/stories/[storyId]/story-context";
 
 export default async function StoryPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ storyId: string }>;
+  searchParams: Promise<{ q?: string | string[]; creatorCharacter?: string | string[] }>;
 }) {
   const { storyId } = await params;
-  const user = await requireUser();
+  const resolvedSearchParams = await searchParams;
+  const query = searchQuery(resolvedSearchParams.q);
+  // Old search links point at /stories/<id>?q=...#chapter-N. The full reader
+  // now lives on the Chapters page; the URL fragment survives the redirect.
+  if (query !== "") {
+    redirect(`/stories/${storyId}/chapters?q=${encodeURIComponent(query)}`);
+  }
+  const user = await getRequestUser();
 
   let story;
   try {
-    story = await getStory(storyId, user.id);
+    story = await getRequestStory(storyId, user.id);
   } catch (error) {
     if (error instanceof StoryNotFoundError) {
       notFound();
@@ -54,35 +57,37 @@ export default async function StoryPage({
   const [
     chapters,
     liveTurn,
-    costUsd,
     owner,
     entities,
     members,
     turnPrefs,
+    myRole,
   ] = await Promise.all([
     listChapters(storyId, user.id),
     getLiveTurn(storyId, user.id),
-    getStoryCostUsd(storyId, user.id),
     isOwner(storyId, user.id),
     listEntities(storyId, user.id),
     listMembers(storyId, user.id),
     getServerTurnPrefs(),
+    getRequestRole(storyId, user.id),
   ]);
 
   const claimedEntityIds = entities
     .filter((entity) => entity.controlledBy !== null)
     .map((entity) => entity.id);
 
+  // Play home shows only the latest chapter (ui-redesign D10); listChapters is ascending.
+  const latestChapter = chapters.length > 0 ? chapters[chapters.length - 1]! : null;
+  const earlierCount = chapters.length > 0 ? chapters.length - 1 : 0;
+  const shownChapters = latestChapter === null ? [] : [latestChapter];
   const chapterRelevantEntityIds = await listChapterRelevantEntityIds(
     storyId,
     user.id,
-    chapters.map((chapter) => chapter.id),
+    shownChapters.map((chapter) => chapter.id),
   );
 
   // Owner and GM share the same story-action authority, so both get the
   // GM sections.
-  const myRole =
-    members.find((member) => member.userId === user.id)?.role ?? null;
   const isGM = myRole === "owner" || myRole === "gm";
 
   const myCharacters = entities
@@ -92,12 +97,22 @@ export default async function StoryPage({
   const submissions =
     liveTurn !== null ? await listSubmissionsForTurn(liveTurn.id, user.id) : [];
 
-  const chapterNavItems = [...chapters]
-    .reverse()
-    .map((chapter) => ({
-      id: `chapter-${chapter.turnNumber}`,
-      turnNumber: chapter.turnNumber,
-    }));
+  const dicePanelData = liveTurn === null ? null : await loadDicePanelData({ storyId, userId: user.id, role: myRole, turn: liveTurn, entities, submissions, members });
+  const chapterImages = await loadChapterImages({ storyId, userId: user.id, chapters: shownChapters, canSeeErrors: isGM });
+  const chapterDice = await loadChapterDiceData({ storyId, userId: user.id, chapters: shownChapters, members });
+
+  const creatorPanelData = showCreatorPanel(await getCreatorEnabled(user.id), myRole)
+    ? await loadCreatorPanelData({
+        storyId,
+        userId: user.id,
+        role: myRole ?? "spectator",
+        members,
+        liveTurn,
+        myCharacters,
+        selectedCharacterId: typeof resolvedSearchParams.creatorCharacter === "string" ? resolvedSearchParams.creatorCharacter : undefined,
+      })
+    : null;
+
   const recentGenerationDurationsMs = chapters
     .map((chapter) => chapter.generationDurationMs)
     .filter((duration): duration is number => duration !== null)
@@ -105,94 +120,11 @@ export default async function StoryPage({
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 p-4 sm:p-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold sm:text-2xl">{story.title}</h1>
-            {story.status === "archived" && (
-              <Badge variant="secondary">Archived</Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Turn {story.currentTurn} &middot; ${costUsd.toFixed(4)} spent
-          </p>
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <Link
-            href={`/stories/${storyId}/search`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Search
-          </Link>
-          <Link
-            href={`/stories/${storyId}/export`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Export
-          </Link>
-          <Link
-            href={`/stories/${storyId}/entities`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Entities
-          </Link>
-          <Link
-            href={`/stories/${storyId}/members`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Members
-          </Link>
-          <Link
-            href={`/stories/${storyId}/consistency`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Consistency
-          </Link>
-          <Link
-            href={`/stories/${storyId}/rules`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Rules
-          </Link>
-          <Link
-            href={`/stories/${storyId}/world`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            World
-          </Link>
-          {isGM && <Link href={`/stories/${storyId}/settings`} className={buttonVariants({ variant: "outline" })}>Settings</Link>}
-          {isGM && <Link href={`/stories/${storyId}/chapters/new`} className={buttonVariants({ variant: "outline" })}>Add chapter</Link>}
-          {isGM && <Link href={`/stories/${storyId}/voice-lab`} className={buttonVariants({ variant: "outline" })}>Voice Lab</Link>}
-          {owner && (
-            <Link
-              href={`/stories/${storyId}/archive`}
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Archived Chapters
-            </Link>
-          )}
-          <Link
-            href="/stories"
-            className={buttonVariants({ variant: "outline" })}
-          >
-            All stories
-          </Link>
-          {owner && (
-            <ArchiveButton
-              storyId={storyId}
-              archived={story.status === "archived"}
-            />
-          )}
-          {owner && <DeleteStoryButton storyId={storyId} title={story.title} />}
-        </div>
-      </div>
-
       {isGM && (
-        <>
-          <DeploymentPreflightBadge
-            report={buildDeploymentPreflight(story.modelConfig)}
-          />
-        </>
+        <DeploymentPreflightBadge
+          report={buildDeploymentPreflight(story.modelConfig)}
+          storyId={storyId}
+        />
       )}
 
       <TurnPanel
@@ -206,112 +138,37 @@ export default async function StoryPage({
         isGM={isGM}
         characterActionLabel={turnPrefs.characterActionLabel}
         recentGenerationDurationsMs={recentGenerationDurationsMs}
+        dicePanel={dicePanelData !== null ? <DiceControls key={liveTurn!.id} data={dicePanelData} /> : null}
       />
 
+      {creatorPanelData !== null && <CreatorPanel data={creatorPanelData} />}
+
       <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium lg:hidden">Chapters</h2>
-        {chapters.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-medium">Latest chapter</h2>
+          <Link
+            href={`/stories/${storyId}/chapters`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {earlierCount > 0 ? `All chapters (${earlierCount} earlier)` : "All chapters"}
+          </Link>
+        </div>
+        {latestChapter === null ? (
           <p className="text-muted-foreground">No chapters published yet.</p>
         ) : (
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-            <ChapterNav chapters={chapterNavItems} />
-            <div className="flex min-w-0 flex-1 flex-col gap-4">
-              {[...chapters].reverse().map((chapter) => (
-                <Card
-                  key={chapter.id}
-                  id={`chapter-${chapter.turnNumber}`}
-                  data-turn={chapter.turnNumber}
-                  className="scroll-mt-24"
-                >
-                  <CardHeader className="flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle>Chapter {chapter.turnNumber}</CardTitle>
-                      {chapter.rolledBackAt !== null && (
-                        <Badge variant="secondary">Rolled back</Badge>
-                      )}
-                      {chapter.hiddenAt !== null && (
-                        <Badge variant="destructive">Hidden from members</Badge>
-                      )}
-                      {chapter.extractionStatus === "pending" ? (
-                        <Badge variant="secondary">State update pending</Badge>
-                      ) : chapter.extractionStatus === "failed" ? (
-                        <Badge variant="destructive">
-                          Extraction failed — retrying
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isGM && (
-                        <HideChapterButton
-                          storyId={storyId}
-                          chapterId={chapter.id}
-                          hidden={chapter.hiddenAt !== null}
-                        />
-                      )}
-                      {owner && chapter.rolledBackAt === null && (
-                        <RollbackButton
-                          storyId={storyId}
-                          chapterId={chapter.id}
-                        />
-                      )}
-                      {owner && (
-                        <ArchiveChapterButton
-                          storyId={storyId}
-                          chapterId={chapter.id}
-                          turnNumber={chapter.turnNumber}
-                        />
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <VoiceLabRenderButton chapterId={chapter.id} prose={chapter.prose} storyId={storyId} turnNumber={chapter.turnNumber} />
-                    <div className="mt-1">
-                      <ChapterQuickStatus
-                        entities={entities}
-                        chapterEntityIds={chapterRelevantEntityIds.get(chapter.id) ?? []}
-                      />
-                    </div>
-                    {chapter.generationDurationMs !== null && (
-                      <p className="mb-3 text-xs text-muted-foreground">
-                        Written in {formatDuration(chapter.generationDurationMs)}
-                      </p>
-                    )}
-                    <ChapterProse showGmNotes={isGM}>{chapter.prose}</ChapterProse>
-                  </CardContent>
-                  <CardFooter className="flex-col items-start gap-2">
-                    <ReportChapterButton chapterId={chapter.id} />
-                    {isGM && (
-                      <ChapterEditPanel
-                        storyId={storyId}
-                        chapterId={chapter.id}
-                        turnNumber={chapter.turnNumber}
-                        prose={chapter.prose}
-                      />
-                    )}
-                  </CardFooter>
-                  {owner && (
-                    <CardFooter>
-                      <Link
-                        href={`/stories/${storyId}/baseline/${chapter.turnNumber}`}
-                        className="text-xs text-muted-foreground underline"
-                      >
-                        Compare to no-state baseline (costs model spend)
-                      </Link>
-                    </CardFooter>
-                  )}
-                </Card>
-              ))}
-            </div>
-          </div>
+          <ChapterCard
+            storyId={storyId}
+            chapter={latestChapter}
+            isGM={isGM}
+            owner={owner}
+            entities={entities}
+            chapterEntityIds={chapterRelevantEntityIds.get(latestChapter.id) ?? []}
+            diceRolls={chapterDice.get(latestChapter.id)}
+            images={chapterImages.get(latestChapter.id) ?? []}
+            imagesStartOpen
+          />
         )}
       </div>
     </main>
   );
-}
-
-function formatDuration(milliseconds: number): string {
-  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1_000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }

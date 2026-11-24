@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { untrustedSections } from '@/lib/ai/untrusted';
+import { renderBindingSections } from './dice-binding';
 
 import {
   assembleContext,
+  estimateTokens,
   ContextBudgetError,
   type AssembleContextInput,
   type ContextEntity,
@@ -529,5 +532,31 @@ describe('assembleContext — untrusted content fencing', () => {
     const input = baseInput({ entities: [activeEntity], fenceNonce: 'testnonce' });
 
     expect(assembleContext(input).prompt).toBe(assembleContext(input).prompt);
+  });
+});
+
+describe('dice context regression', () => {
+  const fixtures = [baseInput(), baseInput({ entities: [activeEntity], recentChapters: [{ turnNumber: 2, prose: 'Earlier.' }] }), baseInput({ story: { title: 'Empty', toneDirectives: null, worldLedger: {} }, submissions: [], turn: { turnNumber: 1, mode: 'freeform', sceneSetup: null } })];
+  it.each(fixtures)('preserves baseline %#', (input) => {
+    expect(assembleContext(input)).toMatchSnapshot();
+    expect(assembleContext({ ...input, dice: { facts: [], unavailable: [] } } as AssembleContextInput)).toEqual(assembleContext(input));
+  });
+  const fact = { rollId: 'r', submissionId: 's', submissionOrder: 0, actionText: 'Open the door', objectiveLabel: 'Get inside', limits: ['No damage'], narrativeCost: null, originalOutcome: 'failure', effectiveOutcome: 'success', overridden: true, hidden: true, hiddenAudience: 'gm_only', source: 'manual' } as const;
+  it('places binding facts before constraints', () => {
+    const result = assembleContext({ ...baseInput(), dice: { facts: [fact], unavailable: [] } } as AssembleContextInput);
+    expect(result.prompt.indexOf('## Binding outcomes')).toBeGreaterThan(result.prompt.indexOf('## Player actions'));
+    expect(result.prompt.indexOf('## Binding outcomes')).toBeLessThan(result.prompt.indexOf('## Constraints'));
+  });
+  it('requires binding facts in the budget and trims optional chapters', () => {
+    const input = { ...baseInput(), dice: { facts: [fact], unavailable: [] }, recentChapters: [{ turnNumber: 1, prose: 'Earlier.'.repeat(100) }] } as AssembleContextInput;
+    let required = 0;
+    try { assembleContext({ ...input, policy: { recentChapters: 3, tokenBudget: 0 } }); } catch (error) { if (error instanceof ContextBudgetError) required = error.requiredTokens; else throw error; }
+    let baselineRequired = 0;
+    try { assembleContext({ ...baseInput(), policy: { recentChapters: 3, tokenBudget: 0 } }); } catch (error) { if (error instanceof ContextBudgetError) baselineRequired = error.requiredTokens; else throw error; }
+    expect(required).toBe(baselineRequired + estimateTokens(untrustedSections(renderBindingSections([fact], []), () => 'static-context-fence')));
+    expect(() => assembleContext({ ...input, policy: { recentChapters: 3, tokenBudget: required - 1 } })).toThrowError(new ContextBudgetError(required, required - 1));
+    const trimmed = assembleContext({ ...input, policy: { recentChapters: 3, tokenBudget: required } });
+    expect(trimmed.droppedChapters).toBe(1);
+    expect(trimmed.prompt).toContain('## Binding outcomes');
   });
 });

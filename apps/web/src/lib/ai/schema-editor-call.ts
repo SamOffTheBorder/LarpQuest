@@ -6,7 +6,7 @@ import { callStructured, type BudgetGuard, type UsageRecorder } from '@/lib/ai/g
 import { FIELD_VOCABULARY } from '@/lib/engine/field-vocabulary';
 import { fieldSchema, type EntitySchema } from '@/lib/engine/schema';
 import { untrustedSections } from '@/lib/ai/untrusted';
-import type { ModelConfig } from '@/lib/ai/roles';
+import { isModelAllowedForRole, ExperimentalModelRoleError, type ModelConfig } from '@/lib/ai/roles';
 
 /**
  * The `world_builder` model call: plain language in, schema operations out.
@@ -110,6 +110,7 @@ export async function proposeSchemaEdit(
   deps: SchemaEditorDeps,
   request: SchemaEditorRequest,
 ): Promise<{ proposal: SchemaProposal; resolvedModel: string }> {
+  if (request.model !== undefined && !isModelAllowedForRole(request.model, 'world_builder')) throw new ExperimentalModelRoleError('world_builder');
   const userPrompt = [
     'Current world sheets:',
     JSON.stringify(request.entitySchema, null, 2),

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const state = vi.hoisted(() => ({
-  profiles: new Map<string, { id: string; username: string }>(),
+  profiles: new Map<string, { id: string; username: string; creator_enabled?: boolean }>(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -17,6 +17,11 @@ vi.mock('@/lib/supabase/server', () => {
       _filters: {} as Record<string, unknown>,
       _in: undefined as { column: string; values: unknown[] } | undefined,
       _upsert: undefined as Record<string, unknown> | undefined,
+      _update: undefined as Record<string, unknown> | undefined,
+      update(payload: Record<string, unknown>) {
+        builder._update = payload;
+        return builder;
+      },
       select() {
         return builder;
       },
@@ -34,6 +39,11 @@ vi.mock('@/lib/supabase/server', () => {
       },
       async maybeSingle() {
         const row = state.profiles.get(builder._filters.id as string);
+
+        if (builder._update !== undefined && row !== undefined) {
+          Object.assign(row, builder._update);
+        }
+
         return { data: row ?? null, error: null };
       },
       async single() {
@@ -76,7 +86,16 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServiceRoleClient: () => ({ from }) };
 });
 
-const { getProfile, setUsername, getUsernames, fallbackName, UsernameTakenError } = await import(
+const {
+  getProfile,
+  setUsername,
+  getUsernames,
+  fallbackName,
+  UsernameTakenError,
+  getCreatorEnabled,
+  setCreatorEnabled,
+  ProfileRequiredError,
+} = await import(
   '@/lib/engine/profiles'
 );
 
@@ -111,6 +130,40 @@ describe('setUsername', () => {
   it('trims surrounding whitespace rather than rejecting it', async () => {
     await setUsername('user-1', '  storyweaver  ');
     expect((await getProfile('user-1'))?.username).toBe('storyweaver');
+  });
+});
+
+describe('creator capability', () => {
+  it('is off for an account without a profile row', async () => {
+    expect(await getCreatorEnabled('nobody')).toBe(false);
+  });
+
+  it('switches the own flag on and off', async () => {
+    await setUsername('user-1', 'alice');
+    expect(await getCreatorEnabled('user-1')).toBe(false);
+    expect(await setCreatorEnabled('user-1', true)).toBe(true);
+    expect(await getCreatorEnabled('user-1')).toBe(true);
+    expect(await setCreatorEnabled('user-1', false)).toBe(false);
+    expect(await getCreatorEnabled('user-1')).toBe(false);
+  });
+
+  it('refuses a missing profile row without inventing one', async () => {
+    await expect(setCreatorEnabled('nobody', true)).rejects.toThrow(ProfileRequiredError);
+    await expect(setCreatorEnabled('nobody', true)).rejects.toThrow(/username first/);
+    expect(state.profiles.has('nobody')).toBe(false);
+  });
+
+  it('only ever changes the named account', async () => {
+    await setUsername('user-1', 'alice');
+    await setUsername('user-2', 'bobby');
+    await setCreatorEnabled('user-1', true);
+    expect(await getCreatorEnabled('user-2')).toBe(false);
+  });
+
+  it('leaves the username untouched', async () => {
+    await setUsername('user-1', 'alice');
+    await setCreatorEnabled('user-1', true);
+    expect((await getProfile('user-1'))?.username).toBe('alice');
   });
 });
 

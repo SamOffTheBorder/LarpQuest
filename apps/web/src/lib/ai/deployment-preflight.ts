@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { CONFIGURABLE_TEXT_ROLES, isOllamaModel, resolveModel, type ModelConfig } from '@/lib/ai/roles';
+import { CONFIGURABLE_TEXT_ROLES, MODEL_ROLES, localRouteFor, isClaudeCodeModel, previewModel, type ModelConfig, type ModelRole } from '@/lib/ai/roles';
 import { serverEnv, clientEnv } from '@/lib/env';
 
 /**
@@ -15,10 +15,11 @@ import { serverEnv, clientEnv } from '@/lib/env';
 export type RoleLocality = 'local' | 'self-hosted-remote' | 'remote';
 
 export interface RolePreflight {
-  role: (typeof CONFIGURABLE_TEXT_ROLES)[number];
+  role: ModelRole;
   model: string;
   locality: RoleLocality;
   usedFallback: boolean;
+  refusal?: string;
 }
 
 export interface PreflightReport {
@@ -50,17 +51,16 @@ function isLoopbackUrl(url: string): boolean {
  * logic — this only inspects the model id and the configured Ollama base
  * URL, it makes no network call.
  */
-function classifyModel(model: string, ollamaBaseUrl: string): RoleLocality {
-  if (!isOllamaModel(model)) {
-    return 'remote';
-  }
-
-  return isLoopbackUrl(ollamaBaseUrl) ? 'local' : 'self-hosted-remote';
+function classifyModel(model: string, ollamaBaseUrl: string, claudeBridgeUrl: string): RoleLocality {
+  const route = localRouteFor(model);
+  if (!route) return 'remote';
+  return isLoopbackUrl(route.label === 'Ollama' ? ollamaBaseUrl : claudeBridgeUrl) ? 'local' : 'self-hosted-remote';
 }
 
 export interface DeploymentPreflightDeps {
   /** Defaults to `serverEnv().OLLAMA_BASE_URL`. Overridable for tests. */
   ollamaBaseUrl?: string;
+  claudeBridgeUrl?: string;
   /** Defaults to `clientEnv.NEXT_PUBLIC_SUPABASE_URL`. Overridable for tests. */
   supabaseUrl?: string;
   /** Defaults to `clientEnv.NEXT_PUBLIC_SITE_URL`. Overridable for tests. */
@@ -80,16 +80,18 @@ export function buildDeploymentPreflight(
   deps: DeploymentPreflightDeps = {},
 ): PreflightReport {
   const ollamaBaseUrl = deps.ollamaBaseUrl ?? serverEnv().OLLAMA_BASE_URL;
+  const claudeBridgeUrl = deps.claudeBridgeUrl ?? serverEnv().CLAUDE_BRIDGE_URL;
   const supabaseUrl = deps.supabaseUrl ?? clientEnv.NEXT_PUBLIC_SUPABASE_URL;
   const siteUrl = deps.siteUrl ?? clientEnv.NEXT_PUBLIC_SITE_URL;
 
-  const roles = CONFIGURABLE_TEXT_ROLES.map((role) => {
-    const resolved = resolveModel(role, modelConfig);
+  const roles = MODEL_ROLES.map((role) => {
+    const resolved = previewModel(role, modelConfig);
     return {
       role,
       model: resolved.model,
-      locality: classifyModel(resolved.model, ollamaBaseUrl),
+      locality: classifyModel(resolved.model, ollamaBaseUrl, claudeBridgeUrl),
       usedFallback: resolved.usedFallback,
+      ...(resolved.message ? { refusal: resolved.message } : {}),
     };
   });
 
@@ -97,7 +99,7 @@ export function buildDeploymentPreflight(
   const siteOriginIsLocal = isLoopbackUrl(siteUrl);
 
   const fullyLocal =
-    roles.every((r) => r.locality === 'local') && databaseIsLocal && siteOriginIsLocal;
+    roles.filter((r) => (CONFIGURABLE_TEXT_ROLES as readonly string[]).includes(r.role)).every((r) => r.locality === 'local') && databaseIsLocal && siteOriginIsLocal;
 
   return {
     roles,
@@ -106,4 +108,24 @@ export function buildDeploymentPreflight(
     siteOriginIsLocal,
     fullyLocal,
   };
+}
+
+export async function checkClaudeBridgeHealth(report: PreflightReport, deps: { claudeBridgeUrl?: string; fetchImpl?: typeof fetch } = {}): Promise<{ available: true; version: string } | { available: false; step: string } | undefined> {
+  if (!report.roles.some(({ role, model }) => (role === 'premise' || (CONFIGURABLE_TEXT_ROLES as readonly string[]).includes(role)) && isClaudeCodeModel(model))) return undefined;
+  try {
+    const response = await (deps.fetchImpl ?? fetch)(`${deps.claudeBridgeUrl ?? serverEnv().CLAUDE_BRIDGE_URL}/health`, { signal: AbortSignal.timeout(2000) });
+    const body: unknown = await response.json();
+    if (response.ok && typeof body === 'object' && body !== null && 'ok' in body && body.ok === true && 'version' in body && typeof body.version === 'string') return { available: true, version: body.version };
+  } catch { /* A health failure is informational. */ }
+  return { available: false, step: 'Start StoryForge with storyforge-local.bat, or run node scripts/claude-bridge.mjs in apps/web' };
+}
+
+/** Whether the local Antigravity image bridge answers. Informational; a failure never blocks anything. */
+export async function checkAgyBridgeHealth(deps: { agyBridgeUrl?: string; fetchImpl?: typeof fetch } = {}): Promise<{ available: true } | { available: false; step: string }> {
+  try {
+    const response = await (deps.fetchImpl ?? fetch)(`${deps.agyBridgeUrl ?? serverEnv().AGY_IMAGE_BRIDGE_URL}/health`, { signal: AbortSignal.timeout(2000) });
+    const body: unknown = await response.json();
+    if (response.ok && typeof body === 'object' && body !== null && 'ok' in body && body.ok === true) return { available: true };
+  } catch { /* A health failure is informational. */ }
+  return { available: false, step: 'The image bridge is not running. Start StoryForge with storyforge-play.bat, or run node scripts/agy-image-bridge.mjs in apps/web with AGY_IMAGE_BRIDGE_TOKEN set.' };
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CONFIGURABLE_TEXT_ROLES, modelConfigSchema, type ModelRole } from '@/lib/ai/roles';
+import { subscriptionChoiceSchema, CONFIGURABLE_TEXT_ROLES, MODEL_TIER_ROLES, modelConfigSchema, type ModelConfig, type ModelRole, type ModelTier } from '@/lib/ai/roles';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
 import { CHAPTER_FORMATS } from '@/lib/engine/chapter-formats';
 
@@ -81,6 +81,7 @@ export const premiseInputSchema = z
      * `createStoryInputSchema`.
      */
     useLocalModelPreset: z.boolean().default(false),
+    subscriptionChoice: subscriptionChoiceSchema.optional(),
     /**
      * Per-role model overrides the GM set on the creation screen, in the same
      * shape a story's `model_config` uses. Merged over the base preset:
@@ -91,6 +92,7 @@ export const premiseInputSchema = z
      */
     modelConfig: modelConfigSchema.default({}),
   })
+  .refine((input) => !(input.useLocalModelPreset && input.subscriptionChoice), { message: 'Choose either the local or Claude subscription preset.' })
   .refine((input) => input.pitch.length > 0 || input.settingSketch.length > 0, {
     message: 'Describe the story you want, or sketch its setting.',
     path: ['pitch'],
@@ -120,13 +122,26 @@ export const CREATION_MODEL_ROLES = [
  */
 export function readCreationModelConfig(
   get: (name: string) => FormDataEntryValue | null,
-): Record<string, string> {
-  const config: Record<string, string> = {};
+): ModelConfig {
+  const config: ModelConfig = {};
   for (const role of CREATION_MODEL_ROLES) {
     const value = get(`model.${role}`);
     if (typeof value === 'string' && value.trim().length > 0) {
       config[role] = value.trim();
     }
+  }
+  const tiers: NonNullable<ModelConfig['tiers']> = {};
+  for (const tier of Object.keys(MODEL_TIER_ROLES) as ModelTier[]) {
+    const value = get(`tier.${tier}`);
+    if (typeof value === 'string' && value.trim()) tiers[tier] = value.trim();
+  }
+  if (Object.keys(tiers).length) config.tiers = tiers;
+  for (const role of CREATION_MODEL_ROLES) {
+    const preset = get(`preset.${role}`);
+    const covered = (Object.keys(MODEL_TIER_ROLES) as ModelTier[]).some((tier) =>
+      tiers[tier] && (MODEL_TIER_ROLES[tier] as readonly ModelRole[]).includes(role),
+    );
+    if (!config[role] && !covered && typeof preset === 'string' && preset.trim()) config[role] = preset.trim();
   }
   return config;
 }
@@ -324,4 +339,9 @@ export function keptCast(document: PremiseDocument): PremiseCastMember[] {
     return [];
   }
   return effectiveContent(document, 'cast').filter((member) => member.kept);
+}
+
+export function readSubscriptionChoice(formData: FormData) {
+  if (formData.get('subscriptionPreset') !== 'on') return undefined;
+  return { model: formData.get('subscriptionModel') || undefined, effort: formData.get('subscriptionEffort') || undefined };
 }

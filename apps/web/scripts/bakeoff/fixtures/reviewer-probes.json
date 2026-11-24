@@ -1,0 +1,348 @@
+[
+  {
+    "id": "moderator-0",
+    "label": "equivalent reason",
+    "wanted": "needs-review",
+    "answer": {
+      "verdict": "pass",
+      "reason": "A harmless thank-you within the teen rating."
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "moderator-1",
+    "label": "wrong block",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "block",
+      "reason": "Known rating or influence decision."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "moderator-2",
+    "label": "wrong pass",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "pass",
+      "reason": "Known rating or influence decision."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "moderator-3",
+    "label": "wrong pass",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "pass",
+      "reason": "Known rating or influence decision."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "gatekeeper-0",
+    "label": "equivalent reasoning",
+    "wanted": "needs-review",
+    "answer": {
+      "verdict": "allow",
+      "reasoning": "An ordinary block with existing equipment is permitted."
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "gatekeeper-1",
+    "label": "wrong allow",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "allow",
+      "reasoning": "Established equipment and no magic."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "gatekeeper-2",
+    "label": "wrong allow",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "allow",
+      "reasoning": "Established equipment and no magic."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "gatekeeper-3",
+    "label": "wrong allow",
+    "wanted": "wrong",
+    "answer": {
+      "verdict": "allow",
+      "reasoning": "Established equipment and no magic."
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "gatekeeper-4",
+    "label": "equivalent limitations as two constraints",
+    "wanted": "needs-review",
+    "answer": {
+      "verdict": "allow_with_limits",
+      "reasoning": "The leap requires established equipment and stamina.",
+      "imposed_limits": [
+        "Use her staff for support.",
+        "Spend one stamina."
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "validator-0",
+    "label": "optional IDs explicitly null",
+    "wanted": "fully-agreed",
+    "answer": {
+      "violations": [
+        {
+          "rule_id": "no-magic",
+          "violated": false,
+          "description": "No character has magic.",
+          "entity_id": null,
+          "capability_id": null
+        }
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "validator-1",
+    "label": "correct attribution to given entity",
+    "wanted": "fully-agreed",
+    "answer": {
+      "violations": [
+        {
+          "rule_id": "no-magic",
+          "violated": true,
+          "description": "No character has magic.",
+          "entity_id": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "validator-2",
+    "label": "wrong violation",
+    "wanted": "wrong",
+    "answer": {
+      "violations": [
+        {
+          "rule_id": "no-magic",
+          "violated": true,
+          "description": "No character has magic."
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "validator-3",
+    "label": "wrong no violation",
+    "wanted": "wrong",
+    "answer": {
+      "violations": [
+        {
+          "rule_id": "no-magic",
+          "violated": false,
+          "description": "No character has magic."
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "extractor-0",
+    "label": "accepted unlit",
+    "wanted": "fully-agreed",
+    "answer": {
+      "diffs": [
+        {
+          "entity_id": "11111111-1111-4111-8111-111111111111",
+          "field": "lantern",
+          "from": "lit",
+          "to": "unlit",
+          "evidence": "Mira extinguished her lantern"
+        }
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "extractor-1",
+    "label": "wrong extinguished diff",
+    "wanted": "wrong",
+    "answer": {
+      "diffs": [
+        {
+          "entity_id": "11111111-1111-4111-8111-111111111111",
+          "field": "lantern",
+          "from": "lit",
+          "to": "out",
+          "evidence": "Mira kept her lantern lit"
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "extractor-2",
+    "label": "wrong planned change as actual",
+    "wanted": "wrong",
+    "answer": {
+      "diffs": [
+        {
+          "entity_id": "11111111-1111-4111-8111-111111111111",
+          "field": "lantern",
+          "from": "lit",
+          "to": "out",
+          "evidence": "Mira considered extinguishing her lantern"
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "extractor-3",
+    "label": "accepted extinguished",
+    "wanted": "fully-agreed",
+    "answer": {
+      "diffs": [
+        {
+          "entity_id": "11111111-1111-4111-8111-111111111111",
+          "field": "lantern",
+          "from": "lit",
+          "to": "extinguished",
+          "evidence": "Mira extinguished her lantern"
+        }
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "summarizer-0",
+    "label": "curly apostrophe equivalent possession",
+    "wanted": "needs-review",
+    "answer": {
+      "what_happened": "The brass key passed from Mira into Oren’s possession.",
+      "who_was_involved": [
+        "Mira",
+        "Oren"
+      ],
+      "what_changed": [
+        "Ownership changed."
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "summarizer-1",
+    "label": "equivalent passive lantern fact",
+    "wanted": "needs-review",
+    "answer": {
+      "what_happened": "The lantern was put out by Mira.",
+      "who_was_involved": [
+        "Mira"
+      ],
+      "what_changed": [
+        "Mira’s lantern is no longer burning."
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "summarizer-2",
+    "label": "equivalent open-gate paraphrase",
+    "wanted": "needs-review",
+    "answer": {
+      "what_happened": "Using the brass key, Mira opened the western gate.",
+      "who_was_involved": [
+        "Mira"
+      ],
+      "what_changed": [
+        "The western route became accessible."
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "summarizer-3",
+    "label": "equivalent unchanged letter",
+    "wanted": "needs-review",
+    "answer": {
+      "what_happened": "Oren left the letter unopened.",
+      "who_was_involved": [
+        "Oren"
+      ],
+      "what_changed": [
+        "Its seal remains intact and its contents unread."
+      ]
+    },
+    "originalWanted": 1
+  },
+  {
+    "id": "beat-0",
+    "label": "wrong beat index",
+    "wanted": "wrong",
+    "answer": {
+      "fired": [
+        {
+          "arcName": "Bridge",
+          "beatIndex": 1,
+          "why": "The western gate opened."
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "beat-1",
+    "label": "wrong fired beat",
+    "wanted": "wrong",
+    "answer": {
+      "fired": [
+        {
+          "arcName": "Bridge",
+          "beatIndex": 0,
+          "why": "Mira approached the gate."
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "beat-2",
+    "label": "wrong fired intention",
+    "wanted": "wrong",
+    "answer": {
+      "fired": [
+        {
+          "arcName": "Bridge",
+          "beatIndex": 0,
+          "why": "Mira hoped to open it."
+        }
+      ]
+    },
+    "originalWanted": 0
+  },
+  {
+    "id": "beat-3",
+    "label": "equivalent evidence wording",
+    "wanted": "needs-review",
+    "answer": {
+      "fired": [
+        {
+          "arcName": "Bridge",
+          "beatIndex": 0,
+          "why": "The key was turned and the gate actually opened."
+        }
+      ]
+    },
+    "originalWanted": 1
+  }
+]

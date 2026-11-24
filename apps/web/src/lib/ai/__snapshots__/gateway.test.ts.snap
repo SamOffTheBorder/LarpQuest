@@ -1,0 +1,184 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`provider request compatibility > pins structured and stream requests for custom/model 1`] = `
+[
+  {
+    "body": {
+      "max_tokens": 8000,
+      "messages": [
+        {
+          "content": "sys",
+          "role": "system",
+        },
+        {
+          "content": "user",
+          "role": "user",
+        },
+      ],
+      "model": "custom/model",
+      "provider": {
+        "require_parameters": true,
+      },
+      "reasoning": {
+        "effort": "none",
+        "exclude": true,
+      },
+      "response_format": {
+        "json_schema": {
+          "name": "storyforge_response",
+          "schema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string",
+              },
+              "to": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "field",
+              "to",
+            ],
+            "type": "object",
+          },
+          "strict": true,
+        },
+        "type": "json_schema",
+      },
+      "stream": false,
+      "temperature": 0.1,
+      "usage": {
+        "include": true,
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer test-key",
+      "Content-Type": "application/json",
+    },
+    "method": "POST",
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+  },
+  {
+    "body": {
+      "frequency_penalty": 0.35,
+      "max_tokens": 8000,
+      "messages": [
+        {
+          "content": "sys",
+          "role": "system",
+        },
+        {
+          "content": "user",
+          "role": "user",
+        },
+      ],
+      "model": "custom/model",
+      "presence_penalty": 0.1,
+      "stream": true,
+      "temperature": 0.8,
+      "usage": {
+        "include": true,
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer test-key",
+      "Content-Type": "application/json",
+    },
+    "method": "POST",
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+  },
+]
+`;
+
+exports[`provider request compatibility > pins structured and stream requests for ollama/example 1`] = `
+[
+  {
+    "body": {
+      "keep_alive": "30m",
+      "max_tokens": 8000,
+      "messages": [
+        {
+          "content": "You are StoryForge's bookkeeping state extractor. Record only durable changes evidenced by the supplied chapter and schema; do not write prose or guess.
+
+sys",
+          "role": "system",
+        },
+        {
+          "content": "user",
+          "role": "user",
+        },
+      ],
+      "model": "example",
+      "response_format": {
+        "json_schema": {
+          "name": "storyforge_response",
+          "schema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string",
+              },
+              "to": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "field",
+              "to",
+            ],
+            "type": "object",
+          },
+          "strict": true,
+        },
+        "type": "json_schema",
+      },
+      "stream": false,
+      "temperature": 0.1,
+      "usage": {
+        "include": true,
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer ollama-local",
+      "Content-Type": "application/json",
+    },
+    "method": "POST",
+    "url": "http://localhost:11434/v1/chat/completions",
+  },
+  {
+    "body": {
+      "frequency_penalty": 0.35,
+      "keep_alive": "30m",
+      "max_tokens": 8000,
+      "messages": [
+        {
+          "content": "You are StoryForge's storyteller. Write the next chapter as a person of the supplied universe, treating its canon, rules, and tracked state as authoritative.
+
+sys",
+          "role": "system",
+        },
+        {
+          "content": "user",
+          "role": "user",
+        },
+      ],
+      "model": "example",
+      "presence_penalty": 0.1,
+      "stream": true,
+      "temperature": 0.8,
+      "usage": {
+        "include": true,
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer ollama-local",
+      "Content-Type": "application/json",
+    },
+    "method": "POST",
+    "url": "http://localhost:11434/v1/chat/completions",
+  },
+]
+`;

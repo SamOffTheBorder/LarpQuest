@@ -165,6 +165,11 @@ describe('hideChapter / unhideChapter', () => {
 });
 
 describe('listChapters visibility', () => {
+  it('preserves the turn id and maps a legacy missing turn to null', async () => {
+    expect((await listChapters(STORY, 'player-1'))[0]?.turnId).toBeNull();
+    state.chapters.get(CHAPTER)!.turn_id = 'turn-1';
+    expect((await listChapters(STORY, 'player-1'))[0]?.turnId).toBe('turn-1');
+  });
   it('a hidden chapter is excluded for non-managers', async () => {
     await hideChapter(CHAPTER, 'owner-1');
     const chapters = await listChapters(STORY, 'player-1');

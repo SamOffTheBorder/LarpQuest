@@ -13,10 +13,21 @@ const state = vi.hoisted(() => ({
   storyMembers: new Map<string, string>(), // `${storyId}:${userId}` -> role
   stories: new Map<string, Record<string, unknown>>(),
   universes: new Map<string, Record<string, unknown>>(),
+  privateVersions: new Map<string, Record<string, unknown>>(),
   universeVersions: new Map<string, Record<string, unknown>>(),
   entities: new Map<string, Record<string, unknown>>(),
   chapters: new Map<string, Record<string, unknown>>(),
   history: [] as Record<string, unknown>[],
+  failReplay: false,
+  failCounter: false,
+  failChapter: false,
+  failPin: false,
+  pinCalls: [] as Record<string, unknown>[],
+  plainPins: 0,
+  tablesWritten: new Set<string>(),
+  usageRows: [] as Record<string, unknown>[],
+  failCombined: false,
+  budgetArgs: [] as unknown[][],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -31,13 +42,8 @@ vi.mock('@/lib/env', () => ({
   clientEnv: {},
 }));
 
-vi.mock('@/lib/ai/usage', () => ({
-  createUsageRecorder: () => ({ record: async () => {} }),
-  nullUsageRecorder: { record: async () => {} },
-}));
-
 vi.mock('@/lib/ai/spend', () => ({
-  createBudgetGuard: () => ({ check: async () => {} }),
+  createBudgetGuard: (...args: unknown[]) => { state.budgetArgs.push(args); return { assertWithinBudget: async () => {} }; },
   nullBudgetGuard: { check: async () => {} },
 }));
 
@@ -45,13 +51,19 @@ vi.mock('@/lib/ai/gateway', async () => {
   const actual = await vi.importActual<typeof import('@/lib/ai/gateway')>('@/lib/ai/gateway');
   return {
     ...actual,
-    callStructured: async (_deps: unknown, args: { systemPrompt: string }) => ({
+    callStructured: vi.fn(async (deps: { usage: { record: (entry: unknown) => Promise<void> } }, args: { systemPrompt: string }) => {
+      await deps.usage.record({ role: 'summarizer', model: 'test-model', promptTokens: 1, completionTokens: 1, costUsd: 0, succeeded: !(state.failCombined && args.systemPrompt.includes('Produce two things')), usedFallbackModel: false });
+      if (state.failCombined && args.systemPrompt.includes('Produce two things')) {
+        await deps.usage.record({ role: 'summarizer', model: 'test-model', promptTokens: 1, completionTokens: 1, costUsd: 0, succeeded: false, usedFallbackModel: false });
+        throw new actual.StructuredOutputError('summarizer', 2, '', null);
+      }
+      return ({
       data: args.systemPrompt.includes('rules')
         ? { rules: ['Campaign rules compressed for the turn.'] }
         : { summary: 'Campaign canon compressed for the turn.' },
       resolvedModel: 'test-model',
       usedFallbackModel: false,
-    }),
+    }); }),
   };
 });
 
@@ -112,9 +124,13 @@ vi.mock('@/lib/supabase/server', () => {
         resolve({ data: [], error: null });
       },
       insert(row: Record<string, unknown>) {
+        state.tablesWritten.add(table);
+        if (table === 'usage_log') state.usageRows.push(row);
         if (table === 'chapters') {
+          if (state.failChapter) return { select: () => ({ single: async () => ({ data: null, error: { message: 'chapter unavailable' } }) }) };
+          expect(Number(state.stories.get(row.story_id as string)?.current_turn)).toBeGreaterThanOrEqual(Number(row.turn_number));
           const id = `chapter-${state.chapters.size + 1}`;
-          const inserted = { id, ...row };
+          const inserted = { id, extraction_status: 'pending', memory_status: 'pending', ...row };
           state.chapters.set(id, inserted);
           return {
             select() {
@@ -140,14 +156,21 @@ vi.mock('@/lib/supabase/server', () => {
         };
       },
       update(row: Record<string, unknown>) {
+        state.tablesWritten.add(table);
         const updateBuilder = {
           async eq(column: string, value: unknown) {
             if (table === 'stories') {
+              if ('universe_id' in row) state.plainPins++;
+              if (state.failCounter && 'current_turn' in row) return { error: { message: 'counter unavailable' } };
               const existing = state.stories.get(value as string);
               if (existing !== undefined) {
                 state.stories.set(value as string, { ...existing, ...row });
               }
               return { error: null };
+            }
+            if (table === 'chapters') {
+              const existing = state.chapters.get(value as string);
+              if (existing !== undefined) state.chapters.set(value as string, { ...existing, ...row });
             }
             return { error: null };
           },
@@ -163,6 +186,35 @@ vi.mock('@/lib/supabase/server', () => {
     createServiceRoleClient: () => ({
       from,
       async rpc(name: string, args: Record<string, unknown>) {
+        if (name === 'create_story') {
+          const id = `story-${state.stories.size + 1}`;
+          const row = { id, owner_id: args.p_owner_id, title: args.p_title,
+            content_rating: args.p_content_rating, model_config: args.p_model_config,
+            universe_id: null, universe_version: null, inherits_private_universe: false, turn_config: {} };
+          state.stories.set(id, row);
+          state.storyMembers.set(`${id}:${args.p_owner_id}`, 'owner');
+          return { data: row, error: null };
+        }
+        if (name === 'pin_first_universe_for_story') {
+          state.pinCalls.push(args);
+          const story = state.stories.get(args.p_story_id as string);
+          if (state.failPin) return { data: null, error: { code: '23514', message: 'pin unavailable' } };
+          if (!story || story.universe_id !== null || story.owner_id !== args.p_owner_id
+            || state.universes.get(args.p_universe_id as string)?.owner_id !== args.p_owner_id
+            || !state.universeVersions.has(`${args.p_universe_id}:${args.p_version}`)
+            || [...state.chapters.values()].some((chapter) => chapter.story_id === args.p_story_id)) {
+            return { data: null, error: { code: '23514', message: 'first_universe_pin_refused' } };
+          }
+          const row = { ...story, universe_id: args.p_universe_id,
+            universe_version: args.p_version, inherits_private_universe: true };
+          state.stories.set(args.p_story_id as string, row);
+          return { data: row, error: null };
+        }
+        const privateData = name === 'save_universe_version' ? args.p_private_data as Record<string, unknown> : null;
+        if (privateData) {
+          name = args.p_universe_id === null ? 'create_universe_with_version' : 'publish_universe_version';
+          args = { ...args, ...Object.fromEntries(Object.entries(args.p_version_data as Record<string, unknown>).map(([key, value]) => [`p_${key}`, value])) };
+        }
         if (name === 'create_universe_with_version') {
           const universeId = `universe-${state.universes.size + 1}`;
           state.universes.set(universeId, { id: universeId, owner_id: args.p_owner_id, name: args.p_name });
@@ -180,6 +232,7 @@ vi.mock('@/lib/supabase/server', () => {
             published_at: '2026-09-05T00:00:00Z',
           };
           state.universeVersions.set(`${universeId}:1`, versionRow);
+          if (privateData) state.privateVersions.set(`${universeId}:1`, privateData);
           return { data: versionRow, error: null };
         }
 
@@ -201,6 +254,7 @@ vi.mock('@/lib/supabase/server', () => {
         }
 
         if (name === 'apply_entity_update') {
+          if (state.failReplay) return { data: null, error: { message: 'replay unavailable' } };
           const id = args.p_entity_id as string;
           const existing = state.entities.get(id);
           if (existing === undefined) {
@@ -219,6 +273,7 @@ vi.mock('@/lib/supabase/server', () => {
   };
 });
 
+import { createStory } from '@/lib/engine/stories';
 import { importCampaign, resolveCharacterName, buildChapterDiffs, NotOwnerError, AlreadyImportedError } from './campaign-importer';
 
 const OWNER = 'user-owner';
@@ -354,12 +409,54 @@ describe('importCampaign', () => {
     state.stories.clear();
     state.universes.clear();
     state.universeVersions.clear();
+  state.privateVersions.clear();
     state.entities.clear();
     state.chapters.clear();
     state.history.length = 0;
+    state.failReplay = false;
+    state.failCounter = false;
+    state.failChapter = false;
+    state.failPin = false;
+    state.pinCalls.length = 0;
+    state.plainPins = 0;
+    state.tablesWritten.clear();
+    state.usageRows.length = 0;
+    state.budgetArgs.length = 0;
+    state.failCombined = false;
+    vi.clearAllMocks();
 
-    state.stories.set(STORY_ID, { id: STORY_ID, universe_id: null, universe_version: null, turn_config: {} });
+    state.stories.set(STORY_ID, { id: STORY_ID, owner_id: OWNER, universe_id: null, universe_version: null, inherits_private_universe: false, turn_config: {} });
     state.storyMembers.set(`${STORY_ID}:${OWNER}`, 'owner');
+  });
+
+  it.each(['fresh', 'existing-empty'] as const)('stamps private inheritance via the protected first-pin RPC for a %s story', async (kind) => {
+    const storyId = kind === 'fresh'
+      ? (await createStory(OWNER, { title: 'Fresh campaign', contentRating: 'teen', universeId: null })).id
+      : STORY_ID;
+    const result = await importCampaign(OWNER, storyId, {
+      transcript: '', characterSheets: {}, rulesFiles: RULE_FILES,
+      canonExceptions: '### #1 Private ruling\nSecret rule.',
+    });
+    expect(state.pinCalls).toEqual([{
+      p_story_id: storyId, p_owner_id: OWNER,
+      p_universe_id: result.universeId, p_version: result.universeVersion,
+    }]);
+    expect(state.stories.get(storyId)?.inherits_private_universe).toBe(true);
+    expect(state.privateVersions.has(`${result.universeId}:1`)).toBe(true);
+    expect(state.plainPins).toBe(0);
+  });
+
+  it('stops on a first-pin error without a plain-update fallback or entity/chapter writes', async () => {
+    state.failPin = true;
+    await expect(importCampaign(OWNER, STORY_ID, {
+      transcript: TRANSCRIPT, characterSheets: { 'sammy.md': SAMMY_SHEET }, rulesFiles: RULE_FILES,
+    })).rejects.toThrow('Failed to pin story to imported universe: pin unavailable');
+    expect(state.pinCalls).toHaveLength(1);
+    expect(state.plainPins).toBe(0);
+    expect(state.stories.get(STORY_ID)).toMatchObject({ universe_id: null, inherits_private_universe: false, turn_config: {} });
+    expect(state.entities.size).toBe(0);
+    expect(state.chapters.size).toBe(0);
+    expect(state.history).toEqual([]);
   });
 
   it('rejects a non-owner caller before writing anything', async () => {
@@ -368,6 +465,40 @@ describe('importCampaign', () => {
     ).rejects.toThrow(NotOwnerError);
     expect(state.entities.size).toBe(0);
     expect(state.chapters.size).toBe(0);
+  });
+
+  it('uses the target story model config for both canon compression calls', async () => {
+    const { localModelConfig } = await import('@/lib/ai/roles');
+    const { callStructured } = await import('@/lib/ai/gateway');
+    const modelConfig = localModelConfig();
+    state.stories.set(STORY_ID, { ...state.stories.get(STORY_ID), model_config: modelConfig });
+
+    await importCampaign(OWNER, STORY_ID, {
+      transcript: '',
+      characterSheets: {},
+      rulesFiles: RULE_FILES,
+    });
+
+    expect(callStructured).toHaveBeenCalledTimes(2);
+    for (const [, args] of vi.mocked(callStructured).mock.calls) {
+      expect(args.role).toBe('summarizer');
+      expect(args.modelConfig).toEqual(modelConfig);
+    }
+  });
+
+  it('persists each canon compression usage entry against the imported story and owner', async () => {
+    await importCampaign(OWNER, STORY_ID, { transcript: '', characterSheets: {}, rulesFiles: RULE_FILES });
+    expect(state.usageRows).toHaveLength(2);
+    expect(state.usageRows).toEqual(Array(2).fill(expect.objectContaining({ story_id: STORY_ID, user_id: OWNER, role: 'summarizer' })));
+    expect(state.budgetArgs).toEqual([[STORY_ID, OWNER]]);
+  });
+
+  it('persists both failed combined attempts and both fallback calls', async () => {
+    state.failCombined = true;
+    state.stories.set(STORY_ID, { ...state.stories.get(STORY_ID), model_config: { passes: { canon: 'combined' } } });
+    await importCampaign(OWNER, STORY_ID, { transcript: '', characterSheets: {}, rulesFiles: RULE_FILES });
+    expect(state.usageRows).toHaveLength(4);
+    expect(state.usageRows.every((row) => row.story_id === STORY_ID && row.user_id === OWNER)).toBe(true);
   });
 
   it('rejects re-import against a story that already has chapters', async () => {
@@ -396,6 +527,87 @@ describe('importCampaign', () => {
     expect(pinnedStory?.turn_config).toEqual({ chapter_format: 'campaign' });
   });
 
+  it('advances to the highest imported chapter, including gaps, and completes replay without memory work', async () => {
+    await importCampaign(OWNER, STORY_ID, {
+      transcript: TRANSCRIPT.replace('# Chapter 2', '# Chapter 7'),
+      characterSheets: { 'sammy.md': SAMMY_SHEET, 'gino.md': GINO_SHEET },
+      rulesFiles: RULE_FILES,
+    });
+    expect(state.stories.get(STORY_ID)?.current_turn).toBe(7);
+    expect([...state.chapters.values()].map((chapter) => chapter.extraction_status)).toEqual(['complete', 'complete']);
+    expect([...state.chapters.values()].every((chapter) => chapter.memory_status === 'pending')).toBe(true);
+    expect(state.tablesWritten.has('memory_queue')).toBe(false);
+    expect(state.tablesWritten.has('extraction_queue')).toBe(false);
+  });
+
+  it('inserts no chapter if the counter fails and refuses a second pin on retry', async () => {
+    const contents = { transcript: TRANSCRIPT, characterSheets: {}, rulesFiles: RULE_FILES };
+    state.failCounter = true;
+    await expect(importCampaign(OWNER, STORY_ID, contents)).rejects.toThrow('counter unavailable');
+    expect(state.chapters.size).toBe(0);
+    state.failCounter = false;
+    await expect(importCampaign(OWNER, STORY_ID, contents)).rejects.toThrow('first_universe_pin_refused');
+    expect(state.chapters.size).toBe(0);
+    expect(state.plainPins).toBe(0);
+  });
+
+  it('preserves the counter after insertion failure and refuses a second pin on retry', async () => {
+    const contents = { transcript: TRANSCRIPT.replace('# Chapter 2', '# Chapter 7'), characterSheets: {}, rulesFiles: RULE_FILES };
+    state.failChapter = true;
+    await expect(importCampaign(OWNER, STORY_ID, contents)).rejects.toThrow('chapter unavailable');
+    expect(state.chapters.size).toBe(0);
+    expect(state.stories.get(STORY_ID)?.current_turn).toBe(1);
+    state.failChapter = false;
+    await expect(importCampaign(OWNER, STORY_ID, contents)).rejects.toThrow('first_universe_pin_refused');
+    expect(state.chapters.size).toBe(0);
+    expect(state.stories.get(STORY_ID)?.current_turn).toBe(1);
+    expect(state.plainPins).toBe(0);
+  });
+
+  it('does not mark a failed replay complete, but covers its inserted turn number', async () => {
+    state.failReplay = true;
+    await expect(importCampaign(OWNER, STORY_ID, {
+      transcript: TRANSCRIPT,
+      characterSheets: { 'sammy.md': SAMMY_SHEET },
+      rulesFiles: RULE_FILES,
+    })).rejects.toThrow('replay unavailable');
+    expect(state.stories.get(STORY_ID)?.current_turn).toBe(1);
+    expect([...state.chapters.values()][0]?.extraction_status).toBe('pending');
+  });
+
+  it('filters canon before compression and checks, and shares cross-file entity merges with the dry run', async () => {
+    const { callStructured } = await import('@/lib/ai/gateway');
+    const result = await importCampaign(OWNER, STORY_ID, {
+      transcript: '', characterSheets: {},
+      rulesFiles: { 'guide.md': '## Public\nKeep.\n\n## GM-private\nSecret rule.' },
+      canonExceptions: '### #1 Public\nVisible.\n\n**GM-private:**\n\nSecret canon.',
+      entitySources: {
+        'entities/npcs/one.md': '| Name | Notes |\n|---|---|\n| Alex | Short |\n| Alex Vale (as "Raven") | A long description here |',
+        'entities/npcs/two.md': '| Name | Notes |\n|---|---|\n| Raven | Another longer description here |',
+      },
+    });
+    expect(Object.keys(result.entityIds)).toEqual(['Alex Vale']);
+    expect([...state.entities.values()][0]!.data).toMatchObject({ description: expect.stringContaining('Aliases:') });
+    const rules = state.universeVersions.get(`${result.universeId}:1`)!.validation_rules;
+    expect(JSON.stringify(rules)).not.toMatch(/gm-private|secret/iu);
+    expect(JSON.stringify(vi.mocked(callStructured).mock.calls.slice(0, 2))).not.toMatch(/gm-private|secret/iu);
+    expect(JSON.stringify(state.privateVersions.get(`${result.universeId}:1`))).toContain('Secret canon.');
+    expect(JSON.stringify(vi.mocked(callStructured).mock.calls)).toContain('Keep.');
+  });
+
+  it('imports root canon departures as section rules rather than suppression overrides', async () => {
+    const result = await importCampaign(OWNER, STORY_ID, {
+      transcript: '', characterSheets: {}, rulesFiles: RULE_FILES,
+      canonExceptions: '# Canon Exceptions\n## Ratified\n### #1 — The departure\nKeep this truth.',
+    });
+    const rules = state.universeVersions.get(`${result.universeId}:1`)!.validation_rules as { check: string }[];
+    expect(rules).toHaveLength(4);
+    expect(rules.some((rule) => rule.check.includes('Keep this truth.'))).toBe(false);
+    const privateVersion = state.privateVersions.get(`${result.universeId}:1`)!;
+    expect(privateVersion.validation_rules).toEqual([expect.objectContaining({ visibility: 'gm', severity: 'block', check: expect.stringContaining('Keep this truth.') })]);
+    expect(JSON.stringify(privateVersion.canon_documents)).toContain('Keep this truth.');
+  });
+
   it('publishes supplied rule files as compressed canon and validation rules', async () => {
     const result = await importCampaign(OWNER, STORY_ID, {
       transcript: TRANSCRIPT,
@@ -413,7 +625,7 @@ describe('importCampaign', () => {
     expect(version.canon_bible_rules_only).toEqual({ rules: ['Campaign rules compressed for the turn.'] });
     expect(version.validation_rules).toHaveLength(4);
     expect(version.validation_rules).toEqual(expect.arrayContaining([
-      expect.objectContaining({ source: 'user', severity: 'block', check: expect.stringContaining('chakra-tracking.md') }),
+      expect.objectContaining({ source: 'user', severity: 'warn', check: expect.stringContaining('chakra-tracking.md') }),
     ]));
   });
 

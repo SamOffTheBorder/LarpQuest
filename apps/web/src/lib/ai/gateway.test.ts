@@ -23,6 +23,7 @@ const {
   ProviderCreditError,
   ProviderRateLimitError,
   StructuredOutputError,
+  EmbeddingError,
 } = await import('./gateway');
 type UsageRecorder = import('./gateway').UsageRecorder;
 
@@ -46,6 +47,108 @@ function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {
 }
 
 const diffSchema = z.object({ field: z.string(), to: z.string() });
+
+describe('provider request compatibility', () => {
+  it('isolates all route credentials for structured and streamed calls', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      return body.stream ? new Response('data: [DONE]\n\n') : new Response(JSON.stringify({ choices: [{ message: { content: '{"field":"x","to":"y"}' } }] }));
+    });
+    const deps = { apiKey: 'openrouter-invented', ollamaBaseUrl: 'http://ollama', ollamaKeepAlive: '30m', claudeBridgeUrl: 'http://bridge', claudeBridgeToken: 'bridge-invented', timeoutMs: 1000, fetchImpl: fetchImpl as unknown as typeof fetch, usage: recorder(), budget: allowAllBudget };
+    for (const [model, credential] of [['custom/model', 'openrouter-invented'], ['ollama/example', 'ollama-local'], ['claude-code/sonnet', 'bridge-invented']]) {
+      await callStructured(deps, { role: 'extractor', modelConfig: { extractor: model }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's' });
+      await streamNarration(deps, { modelConfig: { narrator: model }, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} });
+      for (const [, init] of fetchImpl.mock.calls.slice(-2)) expect(init.headers).toMatchObject({ Authorization: `Bearer ${credential}` });
+    }
+  });
+  it.each(['custom/model', 'ollama/example'])('pins structured and stream requests for %s', async (model) => {
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      return body.stream ? new Response('data: [DONE]\n\n') : new Response(JSON.stringify({ choices: [{ message: { content: '{"field":"x","to":"y"}' } }] }));
+    });
+    const deps = { apiKey: 'test-key', ollamaBaseUrl: 'http://localhost:11434', ollamaKeepAlive: '30m', timeoutMs: 1000, fetchImpl: fetchImpl as unknown as typeof fetch, usage: recorder(), budget: allowAllBudget };
+    await callStructured(deps, { role: 'extractor', modelConfig: { extractor: model }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's' });
+    await streamNarration(deps, { modelConfig: { narrator: model }, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} });
+    const requests = fetchImpl.mock.calls.map(([url, init]) => ({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body as string) }));
+    expect(requests).toMatchSnapshot();
+  });
+});
+
+describe('Claude subscription route', () => {
+  it('sends a structured request to the bridge and records the full model at zero cost', async () => {
+    const usage = recorder();
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: '{"field":"x","to":"y"}' } }], usage: { prompt_tokens: 3 } })));
+    await callStructured({ apiKey: '', claudeBridgeUrl: 'http://bridge:8791', claudeBridgeToken: 'token', timeoutMs: 1000, fetchImpl: fetchImpl as unknown as typeof fetch, usage, budget: allowAllBudget }, { role: 'extractor', modelConfig: { extractor: 'claude-code/opus@high' }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's' });
+    expect(fetchImpl.mock.calls[0]![0]).toBe('http://bridge:8791/v1/chat/completions');
+    expect(fetchImpl.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer token', 'Content-Type': 'application/json' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body as string).model).toBe('opus@high');
+    expect(usage.calls).toMatchObject([{ model: 'claude-code/opus@high', costUsd: 0, succeeded: true }]);
+  });
+  it('streams through the bridge', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => new Response('data: [DONE]\n\n'));
+    const usage = recorder();
+    await streamNarration({ apiKey: '', claudeBridgeUrl: 'http://bridge', claudeBridgeToken: 'token', timeoutMs: 1000, fetchImpl: fetchImpl as unknown as typeof fetch, usage, budget: allowAllBudget }, { modelConfig: { narrator: 'claude-code/sonnet@medium' }, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} });
+    expect(fetchImpl.mock.calls[0]![0]).toBe('http://bridge/v1/chat/completions');
+    expect(fetchImpl.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer token', 'Content-Type': 'application/json' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body as string)).toMatchObject({ model: 'sonnet@medium', stream: true });
+  });
+  it.each(['429', 'connection'])('records failure and maps %s', async (kind) => {
+    const usage = recorder();
+    const fetchImpl = vi.fn(async () => { if (kind === 'connection') throw new Error('down'); return new Response('{}', { status: 429 }); });
+    const promise = callStructured({ apiKey: '', claudeBridgeUrl: 'http://bridge', claudeBridgeToken: 'token', timeoutMs: 1000, fetchImpl, usage, budget: allowAllBudget }, { role: 'extractor', modelConfig: { extractor: 'claude-code/opus@high' }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's' });
+    await expect(promise).rejects.toThrow(kind === '429' ? 'Claude subscription limit reached.' : 'The Claude bridge is not running.');
+    expect(usage.calls).toMatchObject([{ model: 'claude-code/opus@high', costUsd: 0, succeeded: false }]);
+    expect(usage.calls).toHaveLength(1);
+  });
+  it('rejects malformed models and embedding without sending a request', async () => {
+    const fetchImpl = vi.fn();
+    const deps = { apiKey: '', claudeBridgeUrl: 'http://bridge', claudeBridgeToken: 'token', timeoutMs: 1000, fetchImpl, usage: recorder(), budget: allowAllBudget };
+    await expect(callStructured(deps, { role: 'extractor', modelConfig: { extractor: 'claude-code/bad model' }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's' })).rejects.toThrow('Invalid Claude subscription model');
+    await expect(embedText(deps, { modelConfig: { embedder: 'claude-code/sonnet' }, text: 'text', storyId: 's' })).rejects.toThrow(EmbeddingError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('structured attempt accounting regressions', () => {
+  const args = { role: 'summarizer' as const, modelConfig: { summarizer: 'custom/text' },
+    systemPrompt: 'sys', userPrompt: 'public scene', schema: diffSchema, storyId: 's1' };
+
+  it.each(['transport', 'invalid JSON', 'billed HTTP error'])('records exactly one failed request for %s', async (kind) => {
+    const usage = recorder();
+    const fetchImpl = vi.fn(async () => {
+      if (kind === 'transport') throw new Error('synthetic transport failure');
+      if (kind === 'invalid JSON') return new Response('not JSON');
+      return new Response(JSON.stringify({ usage: { prompt_tokens: 9, completion_tokens: 2, cost: 0.04 } }), { status: 400 });
+    });
+    await expect(callStructured({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget }, args)).rejects.toThrow();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(usage.calls).toHaveLength(1);
+    expect(usage.calls[0]).toMatchObject({ succeeded: false, promptTokens: kind === 'billed HTTP error' ? 9 : 0,
+      completionTokens: kind === 'billed HTTP error' ? 2 : 0, costUsd: kind === 'billed HTTP error' ? 0.04 : 0 });
+  });
+
+  it('checks the budget again and refuses a retry after billed malformed output exhausts the cap', async () => {
+    const usage = recorder();
+    const assertWithinBudget = vi.fn(async () => { if (usage.calls.length) throw new Error('cap reached'); });
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 9, completion_tokens: 2, cost: 0.04 },
+    })));
+    await expect(callStructured({ apiKey: 'k', fetchImpl, usage, budget: { assertWithinBudget } }, args)).rejects.toThrow('cap reached');
+    expect(assertWithinBudget).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(usage.calls).toHaveLength(1);
+    expect(usage.calls[0]).toMatchObject({ costUsd: 0.04, succeeded: false });
+  });
+
+  it('does not record a request refused by the evaluation admission hook', async () => {
+    const usage = recorder();
+    const fetchImpl = vi.fn();
+    await expect(callStructured({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget,
+      beforeAttempt: async () => { throw new Error('evaluation cap'); }, strictRouting: true }, args)).rejects.toThrow('evaluation cap');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(usage.calls).toHaveLength(0);
+  });
+});
 
 describe('callStructured', () => {
   it('routes to the role-resolved model and validates the response', async () => {
@@ -481,7 +584,7 @@ describe('callStructured', () => {
     );
 
     await callStructured(
-      { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage: recorder(), budget: allowAllBudget },
+      { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', ollamaKeepAlive: '30m', fetchImpl, usage: recorder(), budget: allowAllBudget },
       {
         role: 'narrator',
         modelConfig: { narrator: 'ollama/qwen3.6:35b-a3b' },
@@ -515,6 +618,23 @@ describe('callStructured', () => {
     // OpenRouter has no concept of keep_alive; sending it would be a stray
     // field with no effect, so it's omitted rather than sent unconditionally.
     expect(openRouterBody.keep_alive).toBeUndefined();
+  });
+
+  it('reads OLLAMA_KEEP_ALIVE from the environment when not injected', async () => {
+    vi.resetModules();
+    vi.stubEnv('OLLAMA_KEEP_ALIVE', '17m');
+    try {
+      const { callStructured: isolatedCall } = await import('./gateway');
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: '{"field":"status","to":"injured"}' } }] }));
+      await isolatedCall(
+        { apiKey: 'k', ollamaBaseUrl: 'http://localhost:11434', fetchImpl, usage: recorder(), budget: allowAllBudget },
+        { role: 'narrator', modelConfig: { narrator: 'ollama/qwen3.6:35b-a3b' }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: null },
+      );
+      const body = JSON.parse((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body as string);
+      expect(body.keep_alive).toBe('17m');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('respects an injected ollamaKeepAlive over the serverEnv default', async () => {
@@ -863,5 +983,150 @@ describe('spend cap enforcement', () => {
 
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(usage.calls).toHaveLength(0);
+  });
+});
+
+describe('failure usage accounting regressions', () => {
+  const embedArgs = { modelConfig: { embedder: 'custom/embed' }, text: 'text', storyId: 's1' };
+  const streamArgs = { modelConfig: { narrator: 'custom/narrator' }, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} };
+  const billed = { prompt_tokens: 9, completion_tokens: 2, cost: 0.04 };
+  it.each(['transport', 'invalid JSON', 'HTTP'])('records embedding %s failure', async (kind) => {
+    const usage = recorder(); const original = new Error('transport failed'); const body = JSON.stringify({ usage: billed });
+    const fetchImpl = vi.fn(async () => { if (kind === 'transport') throw original; return new Response(kind === 'HTTP' ? body : 'invalid JSON', { status: kind === 'HTTP' ? 400 : 200 }); });
+    const result = embedText({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget }, embedArgs);
+    if (kind === 'transport') await expect(result).rejects.toBe(original);
+    else if (kind === 'invalid JSON') await expect(result).rejects.toBeInstanceOf(SyntaxError);
+    else await expect(result).rejects.toThrow(`OpenRouter embedding request failed (400): ${body}`);
+    expect(usage.calls).toEqual([{ role: 'embedder', model: 'custom/embed', promptTokens: kind === 'HTTP' ? 9 : 0, completionTokens: kind === 'HTTP' ? 2 : 0, costUsd: kind === 'HTTP' ? 0.04 : 0, succeeded: false, usedFallbackModel: false }]);
+  });
+  it.each(['transport', 'HTTP'])('records narration %s failure', async (kind) => {
+    const usage = recorder(); const original = new Error('transport failed');
+    const fetchImpl = vi.fn(async () => { if (kind === 'transport') throw original; return new Response(JSON.stringify({ usage: billed }), { status: 400 }); });
+    const result = streamNarration({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget }, streamArgs);
+    if (kind === 'transport') await expect(result).rejects.toBe(original); else await expect(result).rejects.toThrow('OpenRouter streaming request failed (400).');
+    expect(usage.calls).toEqual([{ role: 'narrator', model: 'custom/narrator', promptTokens: kind === 'HTTP' ? 9 : 0, completionTokens: kind === 'HTTP' ? 2 : 0, costUsd: kind === 'HTTP' ? 0.04 : 0, succeeded: false, usedFallbackModel: false }]);
+  });
+  it('preserves the original error when recording fails', async () => {
+    const original = new Error('transport failed'); const record = vi.fn(async () => { throw new Error('record failed'); });
+    await expect(embedText({ apiKey: 'k', fetchImpl: vi.fn(async () => { throw original; }), usage: { record }, budget: allowAllBudget }, embedArgs)).rejects.toBe(original);
+    expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ role: 'embedder', model: 'custom/embed', promptTokens: 0, completionTokens: 0, costUsd: 0, succeeded: false }));
+  });
+  it('records known usage when a stream fails midway and preserves its error', async () => {
+    const usage = recorder(); const original = new Error('stream failed');
+    let sent = false; const stream = new ReadableStream({ pull(controller) { if (!sent) { sent = true; controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ usage: billed })}\n\n`)); } else controller.error(original); } });
+    await expect(streamNarration({ apiKey: 'k', fetchImpl: vi.fn(async () => new Response(stream)), usage, budget: allowAllBudget }, streamArgs)).rejects.toBe(original);
+    expect(usage.calls).toEqual([{ role: 'narrator', model: 'custom/narrator', promptTokens: 9, completionTokens: 2, costUsd: 0.04, succeeded: false, usedFallbackModel: false }]);
+  });
+});
+
+describe('round 2 failure accounting', () => {
+  const embedArgs = { modelConfig: { embedder: 'custom/embed' }, text: 'text', storyId: 's1' };
+  const streamArgs = { modelConfig: { narrator: 'custom/narrator' }, systemPrompt: 'sys', userPrompt: 'user', onChunk: () => {} };
+  const structuredArgs = { role: 'summarizer' as const, modelConfig: { summarizer: 'custom/text' }, systemPrompt: 'sys', userPrompt: 'user', schema: diffSchema, storyId: 's1' };
+  const billed = { prompt_tokens: 9, completion_tokens: 2, cost: 0.04 };
+  const streamResponse = (event: unknown) => new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`);
+  it.each([null, 1, 'text', []])('accounts for decoded embedding body %j', async (body) => {
+    const usage = recorder(); const fetchImpl = vi.fn(async () => jsonResponse(body));
+    const result = embedText({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget }, embedArgs);
+    if (body === null) await expect(result).rejects.toThrow(new TypeError("Cannot read properties of null (reading 'data')"));
+    else await expect(result).rejects.toThrow('OpenRouter embedding response contained no vector.');
+    expect(fetchImpl).toHaveBeenCalledOnce(); expect(usage.calls).toHaveLength(1);
+    expect(usage.calls[0]).toMatchObject({ role: 'embedder', model: 'custom/embed', promptTokens: 0, completionTokens: 0, costUsd: 0, succeeded: false });
+  });
+  it.each(['embedding', 'narration', 'midstream', 'structured'])('bounds a pending recorder for %s and handles its later rejection', async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const original = new Error('original'); let rejectWrite!: (error: Error) => void;
+      const record = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectWrite = reject; }));
+      const fetchImpl = vi.fn(async () => {
+        if (kind === 'midstream') return streamResponse({ choices: [{ delta: { content: 'hi' } }], usage: billed });
+        if (kind === 'structured') return new Response('bad', { status: 400 });
+        throw original;
+      });
+      const deps = { apiKey: 'k', fetchImpl, usage: { record }, budget: allowAllBudget };
+      const result = kind === 'embedding' ? embedText(deps, embedArgs) : kind === 'structured' ? callStructured(deps, structuredArgs) : streamNarration(deps, { ...streamArgs, onChunk: () => { throw original; } });
+      let error: unknown; void result.catch((e) => { error = e; });
+      await vi.advanceTimersByTimeAsync(1999); expect(error).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      if (kind === 'structured') expect(error).toMatchObject({ message: 'OpenRouter request failed (400).' }); else expect(error).toBe(original);
+      expect(fetchImpl).toHaveBeenCalledOnce(); expect(record).toHaveBeenCalledOnce();
+      expect(record).toHaveBeenCalledWith(expect.objectContaining({ role: kind === 'embedding' ? 'embedder' : kind === 'structured' ? 'summarizer' : 'narrator', model: kind === 'embedding' ? 'custom/embed' : kind === 'structured' ? 'custom/text' : 'custom/narrator', promptTokens: kind === 'midstream' ? 9 : 0, completionTokens: kind === 'midstream' ? 2 : 0, costUsd: kind === 'midstream' ? 0.04 : 0, succeeded: false }));
+      rejectWrite(new Error('late rejection')); await Promise.resolve();
+    } finally { vi.useRealTimers(); }
+  });
+  it.each(['structured', 'narration transport', 'narration HTTP', 'midstream'])('preserves the original error on recorder rejection: %s', async (kind) => {
+    const original = new Error('original'); const record = vi.fn(async () => { throw new Error('record failed'); });
+    const fetchImpl = vi.fn(async () => {
+      if (kind === 'narration transport') throw original;
+      if (kind === 'midstream') return streamResponse({ choices: [{ delta: { content: 'hi' } }], usage: billed });
+      return new Response('bad', { status: 400 });
+    });
+    const deps = { apiKey: 'k', fetchImpl, usage: { record }, budget: allowAllBudget };
+    const result = kind === 'structured' ? callStructured(deps, structuredArgs) : streamNarration(deps, { ...streamArgs, onChunk: () => { throw original; } });
+    if (kind === 'structured') await expect(result).rejects.toThrow('OpenRouter request failed (400).');
+    else if (kind === 'narration HTTP') await expect(result).rejects.toThrow('OpenRouter streaming request failed (400).');
+    else await expect(result).rejects.toBe(original);
+    expect(fetchImpl).toHaveBeenCalledOnce(); expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ role: kind === 'structured' ? 'summarizer' : 'narrator', model: kind === 'structured' ? 'custom/text' : 'custom/narrator', promptTokens: kind === 'midstream' ? 9 : 0, completionTokens: kind === 'midstream' ? 2 : 0, costUsd: kind === 'midstream' ? 0.04 : 0, succeeded: false }));
+  });
+  it('captures usage before invoking the callback for the same event', async () => {
+    const usage = recorder(); const original = new Error('callback failed');
+    const fetchImpl = vi.fn(async () => streamResponse({ choices: [{ delta: { content: 'hi' } }], usage: billed }));
+    await expect(streamNarration({ apiKey: 'k', fetchImpl, usage, budget: allowAllBudget }, { ...streamArgs, onChunk: () => { throw original; } })).rejects.toBe(original);
+    expect(fetchImpl).toHaveBeenCalledOnce(); expect(usage.calls).toHaveLength(1);
+    expect(usage.calls[0]).toMatchObject({ role: 'narrator', model: 'custom/narrator', promptTokens: 9, completionTokens: 2, costUsd: 0.04, succeeded: false });
+  });
+  const samples: [string, unknown, number, number][] = [
+    ['hexadecimal', '0x10', 0, 0], ['binary', '0b11', 0, 0], ['octal', '0o7', 0, 0],
+    ['trimmed', ' 0.04 ', 0, 0.04], ['exponent', '1e-3', 0, 0.001], ['suffix', '0.04abc', 0, 0],
+    ['negative string', '-1', 0, 0], ['positive string', '+1', 0, 0], ['Infinity string', 'Infinity', 0, 0],
+    ['NaN string', 'NaN', 0, 0], ['blank', '   ', 0, 0], ['null', null, 0, 0], ['boolean', true, 0, 0],
+    ['negative', -1, 0, 0], ['NaN', NaN, 0, 0], ['infinity', Infinity, 0, 0], ['non-numeric string', 'bad', 0, 0],
+    ['numeric string', '0.04', 0, 0.04], ['fraction', 3.7, 3, 3.7], ['object', {}, 0, 0], ['missing', undefined, 0, 0], ['empty string', '', 0, 0],
+  ];
+  it.each(samples)('sanitizes %s usage on embedding and narration success and error', async (_name, value, token, cost) => {
+    for (const role of ['embedder', 'narrator'] as const) for (const success of [true, false]) {
+      const usage = recorder(); const raw = { prompt_tokens: value, completion_tokens: value, cost: value };
+      const payload = role === 'embedder' ? { data: [{ embedding: [1] }], usage: raw } : { choices: [{ finish_reason: 'stop' }], usage: raw };
+      const fetchImpl = vi.fn(async () => success && role === 'embedder' ? jsonResponse(payload) : success ? streamResponse(payload) : new Response(JSON.stringify(payload), { status: 400 }));
+      const deps = { apiKey: 'k', fetchImpl, usage, budget: allowAllBudget };
+      const result = role === 'embedder' ? embedText(deps, embedArgs) : streamNarration(deps, streamArgs);
+      if (success) await result; else {
+        const error = await result.catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(role === 'embedder' ? EmbeddingError : Error);
+        expect((error as Error).message).toBe(role === 'embedder' ? `OpenRouter embedding request failed (400): ${JSON.stringify(payload)}` : 'OpenRouter streaming request failed (400).');
+      }
+      expect(fetchImpl).toHaveBeenCalledOnce(); expect(usage.calls).toHaveLength(1);
+      expect(usage.calls[0]).toMatchObject({ role, model: role === 'embedder' ? 'custom/embed' : 'custom/narrator', promptTokens: token, completionTokens: token, costUsd: cost, succeeded: success });
+    }
+  });
+  it.each(['embedding', 'narration', 'structured'] as const)('directly awaits and propagates recorder results on %s success', async kind => {
+    for (const reject of [false, true]) {
+      let finish!: () => void; let fail!: (error: Error) => void;
+      const record = vi.fn(() => new Promise<void>((resolve, rejectPromise) => { finish = resolve; fail = rejectPromise; }));
+      const payload = kind === 'embedding' ? { data: [{ embedding: [1] }], usage: billed } : kind === 'structured' ? { choices: [{ message: { content: '{"field":"x","to":"y"}' } }], usage: billed } : { choices: [{ finish_reason: 'stop' }], usage: billed };
+      const deps = { apiKey: 'k', fetchImpl: vi.fn(async () => kind === 'narration' ? streamResponse(payload) : jsonResponse(payload)), usage: { record }, budget: allowAllBudget };
+      const result = kind === 'embedding' ? embedText(deps, embedArgs) : kind === 'structured' ? callStructured(deps, structuredArgs) : streamNarration(deps, streamArgs);
+      let settled = false; void result.then(() => { settled = true; }, () => { settled = true; });
+      await vi.waitFor(() => expect(record).toHaveBeenCalledOnce());
+      expect(settled).toBe(false);
+      const failure = new Error('record failed');
+      if (reject) { fail(failure); await expect(result).rejects.toBe(failure); }
+      else { finish(); await expect(result).resolves.toBeDefined(); }
+    }
+  });
+  it('directly awaits the invalid structured schema record', async () => {
+    let fail!: (error: Error) => void;
+    const record = vi.fn(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
+    const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content: '{}' } }], usage: billed }));
+    const result = callStructured({ apiKey: 'k', fetchImpl, usage: { record }, budget: allowAllBudget }, structuredArgs);
+    let settled = false; void result.catch(() => { settled = true; });
+    await vi.waitFor(() => expect(record).toHaveBeenCalledOnce());
+    await new Promise(resolve => setTimeout(resolve, 2100));
+    expect(settled).toBe(false);
+    const failure = new Error('schema record failed'); fail(failure);
+    await expect(result).rejects.toBe(failure);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });

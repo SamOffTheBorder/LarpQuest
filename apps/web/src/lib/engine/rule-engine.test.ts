@@ -136,3 +136,48 @@ describe('evaluateRules', () => {
     expect(violationsCopy).toEqual(violations);
   });
 });
+
+import { DICE_OUTCOME_BINDING_RULE_ID } from '@/lib/engine/rules/reserved';
+import { STANDARD_RULE_PACK } from '@/lib/engine/rules/standard-pack';
+import { applies } from '@/lib/engine/rules/applicability';
+import { isSuppressed } from '@/lib/engine/rules/exceptions';
+
+describe('reserved rule protection', () => {
+  const id = DICE_OUTCOME_BINDING_RULE_ID;
+  const engine = researchRule({ id, source: 'engine', severity: 'block', visibility: 'gm' });
+  const violation = { rule_id: id, violated: true, description: 'binding', entity_id: 'e', capability_id: 'c' };
+  const scopes = [
+    { entityId: null, capabilityId: null },
+    { entityId: 'e', capabilityId: null },
+    { entityId: null, capabilityId: 'c' },
+  ];
+  it.each(scopes)('keeps reserved flags and suppresses ordinary flags for scope %o', (scope) => {
+    const exception = { ruleId: id, ...scope };
+    expect(evaluateRules({ rules: [engine], violations: [violation], canonExceptions: [exception] })).toHaveLength(1);
+    const ordinary = researchRule({ id: 'ordinary' });
+    expect(evaluateRules({ rules: [ordinary], violations: [{ ...violation, rule_id: ordinary.id }], canonExceptions: [{ ...exception, ruleId: ordinary.id }] })).toEqual([]);
+  });
+  it.each(['research', 'user'] as const)('ignores %s rules regardless of order and rejects them alone', (source) => {
+    const impostor = researchRule({ id, source, severity: 'log', visibility: 'members' });
+    for (const rules of [[impostor, engine], [engine, impostor]]) {
+      expect(evaluateRules({ rules, violations: [violation], canonExceptions: [] })).toEqual([
+        { ruleId: id, severity: 'block', visibility: 'gm', description: 'binding', entityId: 'e', capabilityId: 'c' },
+      ]);
+    }
+    expect(evaluateRules({ rules: [impostor], violations: [violation], canonExceptions: [] })).toEqual([]);
+    expect(applicableRules([impostor], 'none')).not.toContainEqual(impostor);
+  });
+  it('pins prior behavior for ordinary duplicates, scope, visibility, and suppression', () => {
+    const first = researchRule({ id: 'ordinary', severity: 'block', visibility: 'gm' });
+    const last = researchRule({ id: 'ordinary', source: 'user', severity: 'log', visibility: 'members' });
+    const scoped = researchRule({ id: 'scoped', applies_when: { progression_model_in: ['ability_unlock'] } });
+    for (const model of ['none', 'ability_unlock']) {
+      expect(applicableRules([first, last, scoped], model)).toEqual([...STANDARD_RULE_PACK, first, last, scoped].filter(rule => applies(rule, model)));
+    }
+    const ordinaryViolation = { ...violation, rule_id: 'ordinary' };
+    for (const exceptions of [[], [{ ruleId: 'ordinary', entityId: 'other', capabilityId: null }], [{ ruleId: 'ordinary', entityId: null, capabilityId: 'c' }]]) {
+      const flag = { ruleId: 'ordinary', severity: 'log' as const, description: 'binding', entityId: 'e', capabilityId: 'c' };
+      expect(evaluateRules({ rules: [first, last], violations: [ordinaryViolation], canonExceptions: exceptions })).toEqual(isSuppressed(flag, exceptions) ? [] : [flag]);
+    }
+  });
+});

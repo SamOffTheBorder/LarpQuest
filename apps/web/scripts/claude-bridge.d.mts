@@ -1,0 +1,13 @@
+export const HOST_INSTRUCTION: string;
+export function parseModel(value: unknown): { model: string; effort?: string } | null;
+export function validateRequest(body: unknown): any;
+export function buildArguments(request: any, promptPath: string): string[];
+export function buildChildEnvironment(env: Record<string, string | undefined>, platform?: string): Record<string, string>;
+export function convertUsage(usage?: any): { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+export function convertResult(result: any, model: string): any;
+export function convertStreamLine(line: string): any;
+export function mapFailure(result: any, stderr?: string, timedOut?: boolean, cwd?: string): { status: number; message: string };
+export function startupPolicy(env: Record<string, string | undefined>): { ok: boolean; message: string };
+export const SHUTDOWN_SIGNALS: string[];
+export function createLifecycle(options?: any): { cwd: string; prompts: string; promptsRoot: string; children: Set<any>; files: Set<string>; recover(): void; shutdown(): void; track(child: any): void; alive(child: any): boolean; removePrompt(path: string): Promise<void> };
+export function createRequestHandler(options?: any): (req: any, res: any) => Promise<void>;

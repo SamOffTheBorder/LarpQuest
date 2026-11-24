@@ -12,12 +12,16 @@ import { allowAllBudget } from '@/lib/ai/budget.test-helpers';
 const state = vi.hoisted(() => ({
   summarizerBehavior: 'succeed' as 'succeed' | 'malformed' | 'throw',
   embedderBehavior: 'succeed' as 'succeed' | 'throw',
+  keyLookupFails: false,
 }));
 
 vi.mock('server-only', () => ({}));
 
 vi.mock('@/lib/ai/api-key', () => ({
-  resolveStoryApiKey: async () => ({ key: 'test-key', source: 'platform' }),
+  resolveStoryApiKey: async () => {
+    if (state.keyLookupFails) throw new Error('key lookup failed');
+    return { key: 'test-key', source: 'platform' };
+  },
   resolvePlatformApiKey: () => ({ key: 'test-key', source: 'platform' }),
 }));
 
@@ -91,6 +95,14 @@ function baseArgs(usage: ReturnType<typeof recorder>) {
 }
 
 describe('generateChapterMemory', () => {
+  it('returns a failed outcome when the key lookup throws', async () => {
+    state.keyLookupFails = true;
+    const usage = recorder();
+    try {
+      await expect(generateChapterMemory(baseArgs(usage))).resolves.toEqual({ status: 'failed', error: 'key lookup failed' });
+      expect(usage.calls).toEqual([]);
+    } finally { state.keyLookupFails = false; }
+  });
   it('returns a complete outcome with summary and embedding on success, recording usage for both calls', async () => {
     state.summarizerBehavior = 'succeed';
     state.embedderBehavior = 'succeed';

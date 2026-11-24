@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   drafts: new Map<string, Record<string, unknown>>(),
   jobs: new Map<string, Record<string, unknown>>(),
   usageCalls: [] as unknown[],
+  modelCalls: [] as { role: string; modelConfig: unknown }[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -104,8 +105,9 @@ vi.mock('@/lib/ai/gateway', async () => {
     ...actual,
     callStructured: async (
       deps: { usage: { record: (e: unknown) => Promise<void> } },
-      args: { role: string; schema: { parse: (v: unknown) => unknown } },
+      args: { role: string; modelConfig: unknown; schema: { parse: (v: unknown) => unknown } },
     ) => {
+      state.modelCalls.push({ role: args.role, modelConfig: args.modelConfig });
       await deps.usage.record({ role: args.role, succeeded: true });
 
       // Reverse-engineer which stage this is from the schema by trying the
@@ -216,6 +218,8 @@ vi.mock('@/lib/supabase/server', () => {
 });
 
 const { runResearchPipeline } = await import('@/inngest/functions/run-research-pipeline');
+const { rerunResearchStage } = await import('@/inngest/functions/rerun-research-stage');
+const { localModelConfig, claudeSubscriptionModelConfig } = await import('@/lib/ai/roles');
 
 const ALL_STAGES = [
   'scoping',
@@ -238,6 +242,7 @@ beforeEach(() => {
   state.drafts.clear();
   state.jobs.clear();
   state.usageCalls.length = 0;
+  state.modelCalls.length = 0;
 });
 
 describe('runResearchPipeline (exit criterion)', () => {
@@ -328,5 +333,25 @@ describe('runResearchPipeline (exit criterion)', () => {
     } finally {
       STAGE_RESPONSES.entities = original;
     }
+  });
+});
+
+
+describe.each([
+  ['first run', runResearchPipeline, 'research/draft.requested'],
+  ['stage rerun', rerunResearchStage, 'research/stage.rerun.requested'],
+] as const)('%s model preset', (_name, fn, eventName) => {
+  it.each([
+    ['subscription', { modelPreset: 'claude', subscriptionChoice: { model: 'opus', effort: 'high' } }, claudeSubscriptionModelConfig({ model: 'opus', effort: 'high' })],
+    ['local', { modelPreset: 'local' }, localModelConfig()],
+    ['hosted', { modelPreset: 'hosted' }, null],
+  ])('passes the stored %s config to the researcher', async (_preset, input, expected) => {
+    const draftId = 'preset-draft';
+    state.drafts.set(draftId, { id: draftId, owner_id: 'user-1', input: { name: 'World', ...input }, draft: {} });
+    for (const stage of ALL_STAGES) state.jobs.set(`${draftId}:${stage}`, { draft_id: draftId, stage, status: 'queued' });
+    const handler = (fn as unknown as { fn: (args: unknown) => Promise<unknown> }).fn;
+    await handler({ event: { name: eventName, data: { draftId, stage: 'scoping' } }, step: fakeStep() });
+    expect(state.modelCalls.length).toBeGreaterThan(0);
+    for (const call of state.modelCalls) expect(call).toEqual({ role: 'researcher', modelConfig: expected });
   });
 });

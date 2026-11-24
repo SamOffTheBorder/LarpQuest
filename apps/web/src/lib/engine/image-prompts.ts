@@ -2,14 +2,19 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { callStructured, StructuredOutputError } from '@/lib/ai/gateway';
+import { callStructured } from '@/lib/ai/gateway';
+import { needsNoOpenRouterKey, resolveModel } from '@/lib/ai/roles';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
-import { untrustedSections, withUntrustedPreamble } from '@/lib/ai/untrusted';
-import { queueChapterIllustration } from '@/lib/engine/chapter-illustration';
-import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { withUntrustedPreamble } from '@/lib/ai/untrusted';
+import { buildImagePromptUserPrompt, projectImageRenderPrompt } from '@/lib/engine/image-context';
+import { isIllustrationEnabled, queueChapterIllustration } from '@/lib/engine/chapter-illustration';
+import { resolveUserApiKey } from '@/lib/ai/api-key';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
+
+export { buildImagePromptUserPrompt } from '@/lib/engine/image-context';
+export type { BuildImagePromptArgs, ImagePromptEntityContext } from '@/lib/engine/image-context';
 
 /**
  * Image prompt generation.
@@ -72,45 +77,17 @@ export const IMAGE_PROMPT_SYSTEM_PROMPT = withUntrustedPreamble(
   ].join('\n'),
 );
 
-export interface ImagePromptEntityContext {
-  id: string;
-  type: string;
-  name: string;
-  data: Record<string, unknown>;
-}
-
-export interface BuildImagePromptArgs {
-  chapterProse: string;
-  entities: readonly ImagePromptEntityContext[];
-}
-
 export const imagePromptResultSchema = z.object({
   prompts: z.array(z.string().min(1)).min(1).max(3),
 });
 
 export type ImagePromptResult = z.infer<typeof imagePromptResultSchema>;
 
-function renderEntity(entity: ImagePromptEntityContext): string {
-  return `- ${entity.name} (${entity.type}): ${JSON.stringify(entity.data)}`;
-}
-
-export function buildImagePromptUserPrompt(args: BuildImagePromptArgs): string {
-  const entitySection =
-    args.entities.length > 0 ? args.entities.map(renderEntity).join('\n') : '(no entities in this story yet)';
-
-  return [
-    untrustedSections([
-      { heading: 'Chapter', untrusted: args.chapterProse },
-      { heading: 'Entities', untrusted: entitySection },
-    ]),
-    'Write image-generation prompts for this chapter.',
-  ].join('\n\n');
-}
-
 export interface ImagePromptOutcome {
   claimed: boolean;
   chapterId?: string;
   promptCount?: number;
+  skipped?: boolean;
 }
 
 /**
@@ -137,7 +114,8 @@ export async function runOneImagePromptGeneration(staleAfterMinutes = 5): Promis
     const prompts = await generatePrompts(job.chapter_id, job.story_id);
 
     await supabase.from('image_prompt_queue').update({ status: 'complete' }).eq('id', job.id);
-    await supabase.from('chapters').update({ image_prompts: toJson(prompts) }).eq('id', job.chapter_id);
+    if (prompts === null) return { claimed: true, chapterId: job.chapter_id, skipped: true };
+    await supabase.from('chapters').update({ image_prompts: toJson([...prompts]) }).eq('id', job.chapter_id);
 
     // Illustration is a separate, independently-failing step. Prompt
     // generation has already succeeded and been recorded above by this
@@ -170,13 +148,22 @@ export async function runOneImagePromptGeneration(staleAfterMinutes = 5): Promis
   }
 }
 
-async function generatePrompts(chapterId: string, storyId: string): Promise<string[]> {
+// shortcut: proof is process-local; durable job provenance/recovery remains tasks 2.4/4.2.
+const projectedPrompts = new WeakMap<readonly string[], { chapterId: string; storyId: string }>();
+
+/** Dispatch may consume proof, but only generatePrompts can issue it. */
+export function consumeProjectedPromptProvenance(chapterId: string, storyId: string, prompts: readonly string[]): boolean {
+  const source = projectedPrompts.get(prompts);
+  if (source?.chapterId !== chapterId || source.storyId !== storyId) return false;
+  return projectedPrompts.delete(prompts);
+}
+
+export async function generatePrompts(chapterId: string, storyId: string): Promise<readonly string[] | null> {
   const supabase = createServiceRoleClient();
 
-  const [chapterResult, storyResult, entityResult] = await Promise.all([
-    supabase.from('chapters').select('prose, entity_ids').eq('id', chapterId).single(),
-    supabase.from('stories').select('model_config').eq('id', storyId).single(),
-    supabase.from('entities').select('id, type, name, data').eq('story_id', storyId),
+  const [chapterResult, storyResult] = await Promise.all([
+    supabase.from('chapters').select('prose, entity_ids, hidden_at').eq('id', chapterId).eq('story_id', storyId).single(),
+    supabase.from('stories').select('model_config, owner_id, turn_config').eq('id', storyId).single(),
   ]);
 
   if (chapterResult.error !== null) {
@@ -187,44 +174,53 @@ async function generatePrompts(chapterId: string, storyId: string): Promise<stri
     throw new Error(`Failed to read story: ${storyResult.error.message}`);
   }
 
+  // A hidden chapter's prose must never leave the system: no summarizer call, no prompts.
+  // Returning null settles the queue item as a skip (never retried) and leaves publication alone.
+  if ((chapterResult.data.hidden_at ?? null) !== null) return null;
+
+  if (!isIllustrationEnabled(storyResult.data.turn_config as Record<string, unknown> | null)) return null;
+  const ownerId = storyResult.data.owner_id;
+  if (!ownerId) throw new Error('Image prompt generation requires a story owner.');
+
+  const touchedIds = chapterResult.data.entity_ids ?? [];
+  const entityResult = touchedIds.length === 0
+    ? { data: [], error: null }
+    : await supabase.from('entities').select('id, story_id, type, name')
+      .eq('story_id', storyId).in('id', touchedIds);
   if (entityResult.error !== null) {
     throw new Error(`Failed to read entities: ${entityResult.error.message}`);
   }
 
-  const touchedIds = new Set(chapterResult.data.entity_ids ?? []);
-  const entities = entityResult.data
-    .filter((row) => touchedIds.size === 0 || touchedIds.has(row.id))
-    .map((row) => ({
-      id: row.id,
-      type: row.type,
-      name: row.name,
-      data: (row.data ?? {}) as Record<string, unknown>,
-    }));
+  const userPrompt = buildImagePromptUserPrompt({
+    storyId,
+    chapterProse: chapterResult.data.prose,
+    touchedEntityIds: touchedIds,
+    entities: entityResult.data,
+  });
 
-  const userPrompt = buildImagePromptUserPrompt({ chapterProse: chapterResult.data.prose, entities });
+  // The summarizer may be a keyless local route (claude-code/, ollama/).
+  const keyless = needsNoOpenRouterKey(resolveModel('summarizer', storyResult.data.model_config as never).model);
+  const apiKey = keyless ? '' : (await resolveUserApiKey(ownerId)).key;
+  if (!keyless && apiKey.trim().length === 0) throw new Error('Image prompt generation requires an API key.');
 
-  try {
-    const result = await callStructured(
-      {
-        apiKey: (await resolveStoryApiKey(storyId)).key,
-        usage: createUsageRecorder(storyId, null),
-        budget: createBudgetGuard(storyId, null),
-      },
-      {
-        role: 'illustrator',
-        modelConfig: storyResult.data.model_config as never,
-        systemPrompt: IMAGE_PROMPT_SYSTEM_PROMPT,
-        userPrompt,
-        schema: imagePromptResultSchema,
-        storyId,
-      },
-    );
+  const result = await callStructured(
+    {
+      apiKey,
+      usage: createUsageRecorder(storyId, ownerId),
+      budget: createBudgetGuard(storyId, ownerId),
+    },
+    {
+      role: 'summarizer',
+      modelConfig: storyResult.data.model_config as never,
+      systemPrompt: IMAGE_PROMPT_SYSTEM_PROMPT,
+      userPrompt,
+      schema: imagePromptResultSchema,
+      storyId,
+    },
+  );
 
-    return result.data.prompts;
-  } catch (cause) {
-    if (cause instanceof StructuredOutputError) {
-      throw new Error(`Illustrator returned unparseable output: ${cause.message}`);
-    }
-    throw cause;
-  }
+  // callStructured has validated this fresh projected generation through the schema.
+  const prompts = Object.freeze(result.data.prompts.map(projectImageRenderPrompt));
+  projectedPrompts.set(prompts, { chapterId, storyId });
+  return prompts;
 }

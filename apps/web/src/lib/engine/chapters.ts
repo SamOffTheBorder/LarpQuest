@@ -5,6 +5,7 @@ import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export interface Chapter {
   id: string;
+  turnId: string | null;
   turnNumber: number;
   turnMode: string;
   prose: string;
@@ -22,6 +23,7 @@ export interface Chapter {
 
 interface ChapterRow {
   id: string;
+  turn_id: string | null;
   turn_number: number;
   turn_mode: string;
   prose: string;
@@ -39,6 +41,7 @@ interface ChapterRow {
 function toChapter(row: ChapterRow): Chapter {
   return {
     id: row.id,
+    turnId: row.turn_id ?? null,
     turnNumber: row.turn_number,
     turnMode: row.turn_mode,
     prose: row.prose,
@@ -55,7 +58,7 @@ function toChapter(row: ChapterRow): Chapter {
 }
 
 const CHAPTER_COLUMNS =
-  'id, turn_number, turn_mode, prose, entity_ids, published_at, generation_duration_ms, extraction_status, rolled_back_at, hidden_at, hidden_by, archived_at, archived_by';
+  'id, turn_id, turn_number, turn_mode, prose, entity_ids, published_at, generation_duration_ms, extraction_status, rolled_back_at, hidden_at, hidden_by, archived_at, archived_by';
 
 export interface RollbackConflict {
   entityId: string;

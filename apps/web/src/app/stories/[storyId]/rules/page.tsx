@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { requireUser } from '@/lib/auth';
@@ -10,13 +9,18 @@ import {
   type ProgressionModelDescription,
 } from '@/lib/engine/progression-models';
 import { applicableRules } from '@/lib/engine/rule-engine';
-import { ruleSchema, type Rule } from '@/lib/engine/rules/types';
+import { type Rule } from '@/lib/engine/rules/types';
+import { holdsRole } from '@/lib/engine/membership';
+import { loadPrivateUniverseForViewer } from '@/lib/engine/private-universe';
+import { buildRulesReference } from '@/lib/engine/rule-visibility';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { renderNarrativeMarkdown } from '@/lib/markdown/render-narrative';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { OpenDetailsOnHash } from '@/app/stories/[storyId]/open-details-on-hash';
+import { RuleMarkdown } from '@/components/rule-markdown';
+import { Lexer } from 'marked';
 
 /**
  * Per-story Rules tab (progression-view capability). Read-only, visible to
@@ -53,15 +57,12 @@ export default async function RulesPage({
     const version = await getUniverseVersion(story.universeId!, story.universeVersion!);
     modelSlug = version.progressionModel;
     progressionConfig = version.progressionConfig;
-    canonBibleRulesOnly = version.canonBibleRulesOnly;
-    researchRules = version.validationRules.flatMap((raw) => {
-      const parsed = ruleSchema.safeParse(raw);
-      if (!parsed.success) {
-        console.warn('Skipping unparseable validation rule on the Rules tab', parsed.error.issues);
-        return [];
-      }
-      return [parsed.data];
-    });
+    const canSeePrivate = await holdsRole(storyId, user.id, ['owner', 'gm']);
+    const privateContent = canSeePrivate
+      ? await loadPrivateUniverseForViewer(story.universeId!, story.universeVersion!, storyId) : null;
+    const reference = buildRulesReference(version.validationRules, version.canonBibleRulesOnly, privateContent, canSeePrivate);
+    canonBibleRulesOnly = reference.canon;
+    researchRules = reference.rules;
   }
 
   const [description, exceptions, entities] = await Promise.all([
@@ -79,17 +80,20 @@ export default async function RulesPage({
   const entityNames = new Map(entities.map((e) => [e.id, e.name]));
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="flex items-center justify-between">
+    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6">
+      <OpenDetailsOnHash />
+      <div className="flex flex-col">
         <div>
           <h1 className="text-xl font-semibold sm:text-2xl">Rules</h1>
           <p className="text-sm text-muted-foreground">
             Progression model: <span className="font-mono">{modelSlug}</span>
           </p>
         </div>
-        <Link href={`/stories/${storyId}`} className={buttonVariants({ variant: 'outline' })}>
-          Back to story
-        </Link>
+        <nav aria-label="On this page" className="mt-2 flex flex-wrap gap-4 text-sm">
+          <a href="#hard-rules" className="underline underline-offset-4">Hard rules</a>
+          <a href="#progression" className="underline underline-offset-4">Progression</a>
+          <a href="#canon-exceptions" className="underline underline-offset-4">Canon exceptions</a>
+        </nav>
       </div>
 
       <HardRulesSection
@@ -99,8 +103,9 @@ export default async function RulesPage({
         hasUniverse={hasUniverse}
       />
 
-      <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium">Progression</h2>
+      <details id="progression" open className="flex scroll-mt-4 flex-col gap-4">
+        <summary className="cursor-pointer"><h2 className="inline text-lg font-medium">Progression</h2></summary>
+        <div className="mt-4 flex flex-col gap-4">
         {description === null ? (
           <Card>
             <CardContent className="py-6 text-sm text-muted-foreground">
@@ -114,7 +119,8 @@ export default async function RulesPage({
         ) : (
           <LadderView description={description} />
         )}
-      </section>
+        </div>
+      </details>
 
       <CanonExceptionsSection exceptions={exceptions} entityNames={entityNames} />
     </main>
@@ -139,8 +145,9 @@ function HardRulesSection({
   hasUniverse: boolean;
 }) {
   return (
-    <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-medium">Hard rules</h2>
+    <details id="hard-rules" open className="flex scroll-mt-4 flex-col gap-4">
+      <summary className="cursor-pointer"><h2 className="inline text-lg font-medium">Hard rules</h2></summary>
+      <div className="mt-4 flex flex-col gap-4">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
@@ -155,25 +162,30 @@ function HardRulesSection({
           <ul className="flex flex-col divide-y">
             {rules.map((rule) => {
               const disabled = disabledStoryWide.has(rule.id);
+              const heading = Lexer.lex(rule.check).find((token) => token.type === 'heading');
+              const title = heading?.type === 'heading' ? heading.text.replace(/\*\*|`/gu, '') : rule.id;
               return (
                 <li key={rule.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-medium">{rule.id}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-semibold">{title}</h3>
                     <Badge variant="outline" className="font-normal">
                       {rule.source}
                     </Badge>
                     <Badge variant={SEVERITY_VARIANT[rule.severity]} className="font-normal">
                       {rule.severity}
                     </Badge>
+                    {rule.visibility === 'gm' && <Badge variant="secondary">GM only</Badge>}
                     {disabled && (
                       <Badge variant="secondary" className="font-normal">
                         disabled
                       </Badge>
                     )}
-                  </span>
-                  <span className={`text-sm ${disabled ? 'text-muted-foreground line-through' : ''}`}>
-                    {rule.check}
-                  </span>
+                  </div>
+                  {title !== rule.id && <p className="break-all font-mono text-xs text-muted-foreground">{rule.id}</p>}
+                  <details className={disabled ? 'text-muted-foreground' : ''}>
+                    <summary className="cursor-pointer text-sm underline underline-offset-4">Read rule</summary>
+                    <RuleMarkdown>{rule.check}</RuleMarkdown>
+                  </details>
                 </li>
               );
             })}
@@ -191,7 +203,8 @@ function HardRulesSection({
           </CardContent>
         </Card>
       )}
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -249,8 +262,9 @@ function CanonExceptionsSection({
   entityNames: Map<string, string>;
 }) {
   return (
-    <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-medium">Canon exceptions</h2>
+    <details id="canon-exceptions" open className="flex scroll-mt-4 flex-col gap-4">
+      <summary className="cursor-pointer"><h2 className="inline text-lg font-medium">Canon exceptions</h2></summary>
+      <div className="mt-4">
       <Card>
         <CardContent className="flex flex-col gap-3 py-6">
           {exceptions.length === 0 ? (
@@ -292,7 +306,8 @@ function CanonExceptionsSection({
           )}
         </CardContent>
       </Card>
-    </section>
+      </div>
+    </details>
   );
 }
 

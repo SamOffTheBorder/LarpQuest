@@ -1,10 +1,12 @@
 import 'server-only';
 
+import { projectImageRenderPrompt } from '@/lib/engine/image-context';
 import { generateImage } from '@/lib/ai/media-gateway';
+import { needsNoOpenRouterKey, resolveModel } from '@/lib/ai/roles';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { requireRole } from '@/lib/engine/membership';
-import { resolveStoryApiKey } from '@/lib/ai/api-key';
+import { resolveUserApiKey } from '@/lib/ai/api-key';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
 
@@ -111,6 +113,13 @@ export async function setIllustrationEnabled(storyId: string, userId: string, en
  * generation failure — each image's own row records that.
  */
 export async function queueChapterIllustration(chapterId: string, storyId: string, prompts: readonly string[]): Promise<void> {
+  const { consumeProjectedPromptProvenance } = await import('@/lib/engine/image-prompts');
+  if (!consumeProjectedPromptProvenance(chapterId, storyId, prompts)) {
+    const reason = 'Image prompt provenance is unverified or already consumed; generate fresh prompts from public prose.';
+    console.warn('chapter illustration refused', { chapterId, storyId, reason });
+    throw new Error(reason);
+  }
+
   const supabase = createServiceRoleClient();
 
   const { data: story, error: storyError } = await supabase
@@ -127,7 +136,8 @@ export async function queueChapterIllustration(chapterId: string, storyId: strin
     return;
   }
 
-  for (const prompt of prompts) {
+  for (const rawPrompt of prompts) {
+    const prompt = projectImageRenderPrompt(rawPrompt);
     const { data, error } = await supabase
       .from('chapter_images')
       .insert({ chapter_id: chapterId, story_id: storyId, prompt, status: 'queued' })
@@ -138,49 +148,22 @@ export async function queueChapterIllustration(chapterId: string, storyId: strin
       throw new Error(`Failed to queue chapter image: ${error.message}`);
     }
 
-    await generateChapterImage(data.id);
+    await renderChapterImage(data.id, prompt);
   }
 }
 
-/**
- * Owner/GM only. Reuses the chapter's existing `image_prompts` — does not
- * regenerate them — and queues fresh `chapter_images` rows regardless of
- * whether prior images exist.
- */
+/** Owner/GM only. Regenerate from current public prose, never stored prompt strings. */
 export async function regenerateChapterImages(chapterId: string, userId: string): Promise<void> {
   const supabase = createServiceRoleClient();
-
-  const { data: chapter, error: chapterError } = await supabase
-    .from('chapters')
-    .select('story_id, image_prompts')
-    .eq('id', chapterId)
-    .single();
-
-  if (chapterError !== null) {
-    throw new Error(`Failed to read chapter: ${chapterError.message}`);
-  }
-
+  const { data: chapter, error } = await supabase.from('chapters').select('story_id').eq('id', chapterId).single();
+  if (error !== null) throw new Error(`Failed to read chapter: ${error.message}`);
   await requireRole(chapter.story_id, userId, ['owner', 'gm']);
-
-  const prompts = Array.isArray(chapter.image_prompts) ? (chapter.image_prompts as string[]) : [];
-
-  if (prompts.length === 0) {
-    throw new Error('Chapter has no image prompts to regenerate from.');
-  }
-
-  for (const prompt of prompts) {
-    const { data, error } = await supabase
-      .from('chapter_images')
-      .insert({ chapter_id: chapterId, story_id: chapter.story_id, prompt, status: 'queued' })
-      .select('id')
-      .single();
-
-    if (error !== null) {
-      throw new Error(`Failed to queue chapter image: ${error.message}`);
-    }
-
-    await generateChapterImage(data.id);
-  }
+  const { generatePrompts } = await import('@/lib/engine/image-prompts');
+  const prompts = await generatePrompts(chapterId, chapter.story_id);
+  if (prompts === null) return;
+  const { error: writeError } = await supabase.from('chapters').update({ image_prompts: toJson([...prompts]) }).eq('id', chapterId);
+  if (writeError !== null) throw new Error(`Failed to write fresh image prompts: ${writeError.message}`);
+  await queueChapterIllustration(chapterId, chapter.story_id, prompts);
 }
 
 /**
@@ -189,6 +172,10 @@ export async function regenerateChapterImages(chapterId: string, userId: string)
  * chapter, the prompt queue, or any other `chapter_images` row.
  */
 export async function generateChapterImage(chapterImageId: string): Promise<ChapterImageRecord> {
+  return renderChapterImage(chapterImageId);
+}
+
+async function renderChapterImage(chapterImageId: string, freshPrompt?: string): Promise<ChapterImageRecord> {
   const supabase = createServiceRoleClient();
 
   const { data: row, error: readError } = await supabase
@@ -201,20 +188,35 @@ export async function generateChapterImage(chapterImageId: string): Promise<Chap
     throw new Error(`Failed to read chapter_images row: ${readError.message}`);
   }
 
-  const storyResult = await supabase.from('stories').select('model_config').eq('id', row.story_id).single();
+  const storyResult = await supabase.from('stories').select('model_config, owner_id, turn_config').eq('id', row.story_id).single();
   if (storyResult.error !== null) {
     throw new Error(`Failed to read story: ${storyResult.error.message}`);
   }
 
   try {
+    const ownerId = storyResult.data.owner_id;
+    if (!ownerId) throw new Error('Image generation requires a story owner.');
+    if (!isIllustrationEnabled(storyResult.data.turn_config as Record<string, unknown> | null)) {
+      throw new Error('Chapter illustration is disabled.');
+    }
+    if (freshPrompt === undefined) throw new Error('Image prompt provenance is unverified; regenerate from current public prose.');
+    // Hidden between prompt writing and rendering: the prompt must not reach the image route.
+    const chapterResult = await supabase.from('chapters').select('hidden_at').eq('id', row.chapter_id).single();
+    if (chapterResult.error !== null) throw new Error(`Failed to read chapter: ${chapterResult.error.message}`);
+    if ((chapterResult.data.hidden_at ?? null) !== null) throw new Error('Chapter is hidden; image not generated.');
+    const prompt = projectImageRenderPrompt(freshPrompt);
+    // Routes served by a local bridge (agy/) need no OpenRouter key.
+    const keyless = needsNoOpenRouterKey(resolveModel('illustrator', storyResult.data.model_config as never).model);
+    const apiKey = keyless ? '' : (await resolveUserApiKey(ownerId)).key;
+    if (!keyless && apiKey.trim().length === 0) throw new Error('Image generation requires an API key.');
     const result = await generateImage(
       {
-        openRouterApiKey: (await resolveStoryApiKey(row.story_id)).key,
+        openRouterApiKey: apiKey,
         videoProviderApiKey: '',
-        usage: createUsageRecorder(row.story_id, null),
-        budget: createBudgetGuard(row.story_id, null),
+        usage: createUsageRecorder(row.story_id, ownerId),
+        budget: createBudgetGuard(row.story_id, ownerId),
       },
-      { modelConfig: storyResult.data.model_config as never, prompt: row.prompt ?? '', storyId: row.story_id },
+      { modelConfig: storyResult.data.model_config as never, prompt, storyId: row.story_id },
     );
 
     const extension = result.contentType.split('/')[1] ?? 'png';

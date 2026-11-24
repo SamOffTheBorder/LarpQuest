@@ -191,7 +191,47 @@ vi.mock('@/lib/supabase/server', () => {
   }
 
   return {
-    createServiceRoleClient: () => ({ from }),
+    createServiceRoleClient: () => ({
+      from,
+      async rpc(name: string, args: Record<string, unknown>) {
+        if (['begin_turn_moderation', 'complete_turn_moderation', 'fail_turn_moderation'].includes(name)) {
+          const id = args.p_turn_id as string;
+          const target = state.turns.get(id);
+          if (!target || !state.members.has(`${target.story_id}:${args.p_actor_id}`)) {
+            return { data: null, error: { message: 'moderation actor refused' } };
+          }
+          const fingerprint = JSON.stringify(state.submissions.filter((s) => s.turn_id === id)
+            .map((s) => JSON.stringify([s.entity_id ?? null, s.user_id, s.content, s.proposals ?? null, s.take_as_fact ?? false])).sort());
+          const save = (patch: Record<string, unknown>) => {
+            const row = { ...target, ...patch };
+            state.turns.set(id, row);
+            return { data: row, error: null };
+          };
+          if (name === 'begin_turn_moderation') {
+            if (target.status !== (args.p_lock ? 'open' : 'failed') || target.moderation_claim) {
+              return { data: null, error: null };
+            }
+            const story = state.stories.get(target.story_id as string);
+            return save({ status: args.p_lock ? 'locked' : 'failed', moderation_claim: `moderation-${id}`,
+              moderation_input_hash: fingerprint, moderation_status: null, moderation_reason: null,
+              failure_reason: 'moderation_pending', moderation_config: {
+                content_rating: story?.content_rating ?? 'teen', model_config: story?.model_config ?? null,
+              } });
+          }
+          if (!args.p_claim || target.moderation_claim !== args.p_claim || !['locked', 'failed'].includes(target.status as string)) {
+            return { data: null, error: null };
+          }
+          if (name === 'fail_turn_moderation') {
+            return save({ status: 'failed', moderation_status: null, moderation_reason: null,
+              moderation_claim: null, failure_reason: 'moderation_pending' });
+          }
+          if (target.moderation_input_hash !== fingerprint) return { data: null, error: null };
+          return save({ moderation_status: args.p_verdict, moderation_reason: args.p_reason,
+            moderation_claim: null, failure_reason: null, status: args.p_verdict === 'block' ? 'open' : target.status });
+        }
+        return { data: null, error: null };
+      },
+    }),
   };
 });
 

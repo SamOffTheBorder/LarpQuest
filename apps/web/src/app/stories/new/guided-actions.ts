@@ -4,9 +4,10 @@ import { redirect } from 'next/navigation';
 
 import { readWorldPitch } from '@/lib/ai/world-pitch-call';
 import { resolvePlatformApiKey } from '@/lib/ai/api-key';
-import { localModelConfig } from '@/lib/ai/roles';
-import { nullBudgetGuard } from '@/lib/ai/spend';
-import { nullUsageRecorder } from '@/lib/ai/usage';
+import { resolveCreationPreset, subscriptionChoiceSchema } from '@/lib/ai/roles';
+import { readSubscriptionChoice } from '@/lib/engine/premise-schema';
+import { createBudgetGuard } from '@/lib/ai/spend';
+import { createUsageRecorder } from '@/lib/ai/usage';
 import { requireUser } from '@/lib/auth';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
 import { createDraft } from '@/lib/research/drafts';
@@ -57,7 +58,11 @@ export async function startGuidedWorldAction(
   //
   // `modelPreset` is submitted by the guided button itself, so an explicit
   // 'hosted' still opts out; anything else, including absence, stays local.
-  const useLocal = formData.get('modelPreset') !== 'hosted';
+  const rawChoice = readSubscriptionChoice(formData);
+  const parsedChoice = subscriptionChoiceSchema.optional().safeParse(rawChoice);
+  if (!parsedChoice.success) return { status: 'error', message: parsedChoice.error.issues[0]?.message ?? 'Invalid subscription choice.' };
+  if (rawChoice && formData.get('useLocalModelPreset') === 'on') return { status: 'error', message: 'Choose either the local or Claude subscription preset.' };
+  const modelPreset = rawChoice ? 'claude' : formData.get('modelPreset') === 'hosted' ? 'hosted' : 'local';
 
   try {
     await assertWithinRateLimit('universe_draft_create', user.id);
@@ -74,11 +79,11 @@ export async function startGuidedWorldAction(
     const { pitch: world } = await readWorldPitch(
       {
         apiKey: resolvePlatformApiKey().key,
-        usage: nullUsageRecorder,
-        budget: nullBudgetGuard,
+        usage: createUsageRecorder(null, user.id),
+        budget: createBudgetGuard(null, user.id),
       },
       pitch.trim(),
-      useLocal ? localModelConfig() : null,
+      resolveCreationPreset(modelPreset, parsedChoice.data),
     );
 
     const draft = await createDraft(user.id, {
@@ -89,7 +94,8 @@ export async function startGuidedWorldAction(
         ? { sourceText: sourceText.trim() }
         : {}),
       // Every research stage runs on this preset; see runStage.
-      modelPreset: useLocal ? ('local' as const) : ('hosted' as const),
+      modelPreset,
+      ...(parsedChoice.data ? { subscriptionChoice: parsedChoice.data } : {}),
     });
 
     draftId = draft.id;

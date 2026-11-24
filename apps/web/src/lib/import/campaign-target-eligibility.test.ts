@@ -1,0 +1,20 @@
+﻿import { beforeEach, expect, it, vi } from 'vitest';
+const state = vi.hoisted(() => ({ owner: true, story: { owner_id: 'owner', universe_id: null as string | null, universe_first_pinned_at: null as string | null, current_turn: 0 }, populated: '' as string, universeCalls: 0 }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/env', () => ({ clientEnv: {}, serverEnv: () => ({}) }));
+vi.mock('@/lib/engine/membership', () => ({ isOwner: async () => state.owner }));
+vi.mock('@/lib/engine/universes', () => ({ createUniverse: async () => { state.universeCalls++; throw new Error('unexpected universe creation'); } }));
+vi.mock('@/lib/supabase/server', () => ({ createServiceRoleClient: () => ({ from: (table: string) => ({ select: () => ({ eq: () => table === 'stories' ? { maybeSingle: async () => ({ data: state.story, error: null }) } : { limit: async () => ({ data: table === state.populated ? [{ id: 'x' }] : [], error: null }) } }) }) }) }));
+import { assertUnusedCampaignTarget, importCampaign } from './campaign-importer';
+beforeEach(() => { state.owner = true; state.story = { owner_id: 'owner', universe_id: null, universe_first_pinned_at: null, current_turn: 0 }; state.populated = ''; state.universeCalls = 0; });
+it('accepts a virgin owned target', async () => { await expect(assertUnusedCampaignTarget('owner', 'story')).resolves.toBeUndefined(); });
+it.each(['owner', 'pin', 'previous pin', 'current turn', 'chapters', 'entities', 'turns'])('refuses %s before universe creation', async (condition) => {
+  if (condition === 'owner') state.owner = false;
+  else if (condition === 'pin') state.story.universe_id = 'universe';
+  else if (condition === 'previous pin') state.story.universe_first_pinned_at = 'date';
+  else if (condition === 'current turn') state.story.current_turn = 1;
+  else state.populated = condition;
+  const expected: Record<string, RegExp> = { owner: /owner/, pin: /universe pin/, 'previous pin': /previously pinned/, 'current turn': /current_turn/, chapters: /chapters/, entities: /entities/, turns: /turns/ };
+  await expect(importCampaign('owner', 'story', { transcript: '', characterSheets: {}, rulesFiles: { 'a.md': 'rule' } })).rejects.toThrow(expected[condition]);
+  expect(state.universeCalls).toBe(0);
+});

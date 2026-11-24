@@ -27,7 +27,8 @@ import { toJson } from '@/lib/supabase/json';
  *     also records the change in the World tab's request history and as a
  *     `gm_canon_edit` canon-exception.
  *   - `getArcPlan` / `setArcPlan` — a structured story-trajectory plan stored on
- *     `stories.turn_config.arc_plan`, member-readable, owner/GM-writable, feeding
+ *     `stories.turn_config.arc_plan`, owner/GM-writable (non-GMs read only shared
+ *     arcs with fired beats), feeding
  *     the narrator's context via `readArcPlan` / `liveArcs`.
  *
  * Plus `draftArcPlan` / `reviseArcPlan` — model-assisted arc planning that
@@ -234,7 +235,9 @@ export async function getArcPlan(storyId: string, userId: string): Promise<ArcPl
 
   const plan = readArcPlan(data.turn_config);
   const privileged = await holdsRole(storyId, userId, ['owner', 'gm']);
-  return privileged ? plan : stripPrivateArcs(plan);
+  // Strict player view: shared arcs, fired beats only. Applied here, on the
+  // server, so unfired beats never enter a client component's props.
+  return privileged ? plan : stripPrivateArcDirection(plan);
 }
 
 /**
@@ -345,6 +348,10 @@ export async function stashArcPlanDraft(storyId: string, plan: unknown): Promise
 /** Read the unconfirmed starter draft, if one is waiting. Member-gated. */
 export async function getArcPlanDraft(storyId: string, userId: string): Promise<ArcPlan | null> {
   await assertMember(storyId, userId);
+  // The unconfirmed draft is authorial material with unfired beats: GM only.
+  if (!(await holdsRole(storyId, userId, ['owner', 'gm']))) {
+    return null;
+  }
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from('stories')
@@ -424,8 +431,9 @@ export function sharedArcs(plan: ArcPlan): ArcEntry[] {
 }
 
 /**
- * A plan with every `gm_private` arc removed — the member-facing view for a
- * player or spectator. Single named stripping point, the same discipline
+ * A plan with every `gm_private` arc removed. NOT sufficient for a player view
+ * on its own (shared arcs keep their unfired beats): member-facing reads use
+ * `stripPrivateArcDirection`. Single named stripping point, the same discipline
  * `stripGmNotes` applies to prose.
  */
 export function stripPrivateArcs(plan: ArcPlan): ArcPlan {
@@ -438,10 +446,19 @@ export function stripPrivateArcs(plan: ArcPlan): ArcPlan {
  * `pending` beat is authorial foreknowledge and never reaches a player.
  */
 export function stripPrivateArcDirection(plan: ArcPlan): ArcPlan {
-  return sharedArcs(plan).map((arc) => ({
-    ...arc,
-    beats: arc.beats?.filter((beat) => beat.status === 'fired'),
-  }));
+  return sharedArcs(plan).map((arc) => {
+    const { beats, ...rest } = arc;
+    // Fired beats only, without the GM's audit trail (`revisionNote`). When no
+    // beat has fired the `beats` key is omitted entirely, so even an empty
+    // array can't reveal that beats were scheduled.
+    const fired = (beats ?? [])
+      .filter((beat) => beat.status === 'fired')
+      .map(({ revisionNote: _note, ...beat }) => {
+        void _note;
+        return beat;
+      });
+    return fired.length > 0 ? { ...rest, beats: fired } : rest;
+  });
 }
 
 // --- AI drafting & revision ---

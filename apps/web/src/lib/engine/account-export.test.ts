@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
+  dice: { rolls: [] as unknown[], overrides: [] as unknown[] },
   profiles: new Map<string, { username: string }>(),
   preferences: new Map<string, Record<string, unknown>>(),
   storyMembers: [] as Record<string, unknown>[],
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/engine/dice', () => ({ listDiceDataForAccountExport: async () => state.dice }));
 
 vi.mock('@/lib/supabase/server', () => {
   function from(table: string) {
@@ -66,6 +68,7 @@ const OTHER_USER = 'user-2';
 const STORY = 'story-1';
 
 beforeEach(() => {
+  state.dice = { rolls: [], overrides: [] };
   state.profiles.clear();
   state.preferences.clear();
   state.storyMembers.length = 0;
@@ -76,6 +79,10 @@ beforeEach(() => {
 });
 
 describe('requestAccountExport', () => {
+  it('includes the account dice data returned by the projection service', async () => {
+    state.dice = { rolls: [{ kind: 'hidden', id: 'own' }, { storyId: 'left', checkKey: 'check', objective: 'mine' }], overrides: [{ rollId: 'own', reason: 'my reason' }] };
+    expect((await requestAccountExport(USER)).dice).toEqual(state.dice);
+  });
   it('returns empty collections for a user with no history', async () => {
     const result = await requestAccountExport(USER);
 

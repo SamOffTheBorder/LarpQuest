@@ -16,6 +16,7 @@
  */
 
 import { untrustedSections, type NonceSource } from '@/lib/ai/untrusted';
+import { renderBindingSections, type BindingFact, type UnavailableCheckFact } from './dice-binding';
 import { stripGmNotes } from '@/lib/markdown/gm-notes';
 
 /** Entity `data` is opaque to the story engine's gameplay rules. */
@@ -98,6 +99,7 @@ export interface AssembleContextInput {
    * rendering, so the same chapter never appears twice. */
   retrievedSummaries?: readonly ContextRetrievedSummary[];
   submissions: readonly ContextSubmission[];
+  dice?: { facts: readonly BindingFact[]; unavailable: readonly UnavailableCheckFact[] };
   /**
    * The GM-authored arcs the story is currently building toward (world-authoring
    * capability) — the live arc per track. Empty or omitted when the story has no
@@ -339,6 +341,9 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
     .filter((part): part is string => part !== null)
     .join('\n');
 
+  const diceSections = input.dice ? renderBindingSections(input.dice.facts, input.dice.unavailable) : [];
+  const diceSection = diceSections.length ? untrustedSections(diceSections, fence) : null;
+
   const constraints = [
     '## Constraints',
     '- Every player action must be meaningfully addressed',
@@ -346,7 +351,7 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
     '- Write the chapter as prose, not a summary',
   ].join('\n');
 
-  const requiredParts = [header, canonSection, tone, entitySection, ledgerSection, turnSection, constraints].filter(
+  const requiredParts = [header, canonSection, tone, entitySection, ledgerSection, turnSection, diceSection, constraints].filter(
     (part): part is string => part !== null,
   );
 
@@ -433,6 +438,7 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
     recentSection,
     retrievedSection,
     turnSection,
+    diceSection,
     constraints,
   ].filter((part): part is string => part !== null);
 

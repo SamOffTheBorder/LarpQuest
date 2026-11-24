@@ -113,11 +113,11 @@ describe('campaign canon and validation-rule builders', () => {
     });
   });
 
-  it('declares one stable blocking rule for each supplied source', () => {
+  it('declares one stable warning rule for each supplied source', () => {
     const all = buildCampaignValidationRules(files);
     expect(all).toHaveLength(3);
     expect(new Set(all.map((rule) => rule.id)).size).toBe(all.length);
-    expect(all.every((rule) => rule.source === 'user' && rule.severity === 'block')).toBe(true);
+    expect(all.every((rule) => rule.source === 'user' && rule.severity === 'warn')).toBe(true);
     expect(all.map((rule) => rule.id)).toEqual([
       'campaign-source-house-rules-md',
       'campaign-source-progression-md',
@@ -127,5 +127,40 @@ describe('campaign canon and validation-rule builders', () => {
     expect(buildCampaignValidationRules({ 'universe.md': files['universe.md'] })).toEqual([
       expect.objectContaining({ id: 'campaign-source-universe-md', check: expect.stringContaining(files['universe.md']) }),
     ]);
+  });
+
+  it('splits H2 sections, preserves nested headings, GFM and preamble, and ignores fenced headings', () => {
+    const rules = buildCampaignValidationRules({ 'guide.md': '# Guide\nPreamble.\n\n## Turn structure\n- **Choose**.\n\n```md\n## Example only\n```\n\n### Details\nKeep details.\n\n## Costs\n| Cost | Value |\n|---|---|\n| Move | 2 |' });
+    expect(rules.map((rule) => rule.id)).toEqual(['campaign-source-guide-md-turn-structure', 'campaign-source-guide-md-costs']);
+    expect(rules[0]?.check).toContain('Preamble.');
+    expect(rules[0]?.check).toContain('### Details');
+    expect(rules[0]?.check).toContain('## Example only');
+    expect(rules[1]?.check).toContain('| Move | 2 |');
+    expect(rules.every((rule) => rule.source === 'user' && rule.severity === 'warn')).toBe(true);
+  });
+
+  it('keeps duplicate section IDs unique and stable', () => {
+    const files = { 'guide.md': '## Same\nOne.\n## Same\nTwo.' };
+    const rules = buildCampaignValidationRules(files);
+    expect(rules.map((rule) => rule.id)).toEqual(['campaign-source-guide-md-same', 'campaign-source-guide-md-same-2']);
+    expect(buildCampaignValidationRules(files)).toEqual(rules);
+  });
+
+  it('imports numbered exceptions without unratified prose or splitting nested routes', () => {
+    const rules = buildCampaignValidationRules({}, '# Canon Exceptions\n## Ratified\n### #1 — A truth\nKept.\n#### Route A\nAlso kept.\n### #2 — Another truth\nKept too.\n## Not ratified\nNever imported.');
+    expect(rules).toHaveLength(2);
+    expect(rules.every((rule) => rule.severity === 'block')).toBe(true);
+    expect(rules[0]?.check).toContain('#### Route A');
+    expect(rules[1]?.check).not.toContain('Never imported.');
+    expect(buildCampaignValidationRules({}, '# Canon Exceptions\nNo numbered exceptions.')).toEqual([]);
+  });
+
+  it('produces 30 rule-file sections plus 12 numbered real campaign exceptions', () => {
+    const dir = join(REPO_ROOT, 'NarutoLarp');
+    const files = Object.fromEntries(['universe.md', 'house-rules.md', 'progression.md', 'chakra-tracking.md']
+      .map((name) => [name, readFileSync(join(dir, 'rules', name), 'utf8')]));
+    const exceptions = readFileSync(join(dir, 'canon-exceptions.md'), 'utf8');
+    expect(buildCampaignValidationRules(files)).toHaveLength(30);
+    expect(buildCampaignValidationRules(files, exceptions)).toHaveLength(42);
   });
 });

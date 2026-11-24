@@ -1,0 +1,22 @@
+{
+  // Cloudflare Workers config for the OpenNext adapter. See
+  // docs/docs/architecture/cloudflare-deployment.md. No secrets or project ids
+  // belong in this file; secrets are set in the Cloudflare dashboard.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "storyforge",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Must equal "name" above.
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "storyforge"
+    }
+  ],
+  "observability": { "enabled": true }
+}

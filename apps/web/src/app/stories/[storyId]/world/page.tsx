@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { requireUser } from '@/lib/auth';
@@ -6,13 +5,12 @@ import { isOwner, listMembers } from '@/lib/engine/membership';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { listWorldAdvisorRequests } from '@/lib/engine/world-advisor';
 import { getArcPlan, getArcPlanDraft } from '@/lib/engine/world-authoring';
-import { buttonVariants } from '@/components/ui/button';
 import { WorldAdvisorPanel } from '@/app/stories/[storyId]/world/world-advisor-panel';
 import { CanonFactForm } from '@/app/stories/[storyId]/world/canon-fact-form';
 import { ArcPlanEditor, ArcPlanView, ArmedBeatsPanel } from '@/app/stories/[storyId]/world/arc-plan';
 import { SchemaEditor } from '@/app/stories/[storyId]/world/schema-editor';
 import { getUniverseVersion } from '@/lib/engine/universes';
-import { resolveModel } from '@/lib/ai/roles';
+import { previewModel } from '@/lib/ai/roles';
 
 export default async function WorldPage({ params }: { params: Promise<{ storyId: string }> }) {
   const { storyId } = await params;
@@ -44,23 +42,39 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
   const entityTypes = Object.keys(universeVersion?.entitySchema.entity_types ?? {});
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 p-4 sm:p-6">
+      <div className="flex flex-col gap-2">
         <div>
           <h1 className="text-xl font-semibold sm:text-2xl">World</h1>
           <p className="text-sm text-muted-foreground">Consult the pinned universe and the story&apos;s current state.</p>
         </div>
-        <Link href={`/stories/${storyId}`} className={buttonVariants({ variant: 'outline' })}>Back to story</Link>
+        <nav aria-label="On this page" className="flex gap-4 text-sm">
+          <a href="#canon-plan" className="underline underline-offset-4">Canon &amp; plan</a>
+          {isGM && (
+            <a href="#author" className="underline underline-offset-4">Author</a>
+          )}
+        </nav>
       </div>
+
+      <section id="canon-plan" className="flex scroll-mt-4 flex-col gap-6">
+        <h2 className="text-lg font-semibold">Canon &amp; plan</h2>
+        <ArcPlanView plan={arcPlan} />
+        <WorldAdvisorPanel storyId={storyId} requests={requests} isGM={isGM} />
+      </section>
+
       {isGM && (
-        <div className="flex flex-col gap-6">
+        <section id="author" className="flex scroll-mt-4 flex-col gap-6">
+          <h2 className="text-lg font-semibold">Author</h2>
           <CanonFactForm storyId={storyId} />
           {entityTypes.length > 0 && (
+            <>
+            {previewModel('world_builder', story.modelConfig).message && <p role="alert">{previewModel('world_builder', story.modelConfig).message}</p>}
             <SchemaEditor
               storyId={storyId}
               entityTypes={entityTypes}
-              effectiveModel={resolveModel('world_builder', story.modelConfig).model}
+              effectiveModel={previewModel('world_builder', story.modelConfig).model}
             />
+            </>
           )}
           {arcPlanDraft !== null && arcPlan.length === 0 && (
             <p className="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm">
@@ -74,10 +88,8 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
             storyId={storyId}
             plan={arcPlan.length > 0 ? arcPlan : (arcPlanDraft ?? [])}
           />
-        </div>
+        </section>
       )}
-      {!isGM && <ArcPlanView plan={arcPlan} />}
-      <WorldAdvisorPanel storyId={storyId} requests={requests} isGM={isGM} />
     </main>
   );
 }

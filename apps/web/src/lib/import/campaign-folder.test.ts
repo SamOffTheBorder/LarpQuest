@@ -46,6 +46,7 @@ describe('readCampaignRuleFiles', () => {
     const contents = readCampaignFolder(join(REPO_ROOT, 'NarutoLarp'));
 
     expect(contents.transcript).toBe(contents.sourceDocuments['OGFile.md']);
+    expect(contents.canonExceptions).toBe(contents.sourceDocuments['canon-exceptions.md']);
     expect(Object.keys(contents.sourceDocuments)).toEqual(expect.arrayContaining([
       'GM.md',
       'GMTestingOGFile.md',

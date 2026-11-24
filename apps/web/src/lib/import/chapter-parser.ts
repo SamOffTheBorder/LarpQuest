@@ -109,12 +109,12 @@ function normalizeColumnKey(header: string): string | null {
  * after its `# Chapter N — Title` header line and running up to (not
  * including) the next chapter header or end of file.
  */
-function splitIntoChapterBlocks(transcript: string): { number: number; title: string; body: string }[] {
+function splitIntoChapterBlocks(transcript: string, boundaries = transcript): { number: number; title: string; body: string }[] {
   const headers: { number: number; title: string; index: number; headerLength: number }[] = [];
   let match: RegExpExecArray | null;
 
   CHAPTER_HEADER_RE.lastIndex = 0;
-  while ((match = CHAPTER_HEADER_RE.exec(transcript)) !== null) {
+  while ((match = CHAPTER_HEADER_RE.exec(boundaries)) !== null) {
     headers.push({
       number: Number.parseInt(match[1]!, 10),
       title: match[2]!.trim(),
@@ -346,13 +346,39 @@ function hasRetconOrProvisionalMarker(body: string): boolean {
  * Parses a full campaign transcript. Read-only, no filesystem access here —
  * callers read the file and pass its contents; see design D6.
  */
-export function parseChapterTranscript(transcript: string): ChapterParseResult {
-  const blocks = splitIntoChapterBlocks(transcript);
+export interface ChapterParserOptions {
+  /** Enable configured boundary validation, including optional pre-session transcripts. */
+  allowEmptyTranscript: boolean;
+}
+
+export function parseChapterTranscript(transcript: string, options?: ChapterParserOptions): ChapterParseResult {
+  // Mask fenced examples without changing offsets into the original source.
+  let fence: { character: string; length: number } | undefined;
+  const boundaries = options === undefined ? transcript : transcript.split('\n').map((line) => {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (fence) {
+      if (marker && marker[1]![0] === fence.character && marker[1]!.length >= fence.length && /^\s*$/.test(line.slice(marker[0].length))) fence = undefined;
+      return ' '.repeat(line.length);
+    }
+    if (marker) {
+      fence = { character: marker[1]![0]!, length: marker[1]!.length };
+      return ' '.repeat(line.length);
+    }
+    return line;
+  }).join('\n');
+  const blocks = splitIntoChapterBlocks(transcript, boundaries);
   const issues: ChapterParseIssue[] = [];
   const chapters: ParsedChapter[] = [];
 
+  if (options !== undefined) {
+    for (const line of boundaries.split('\n')) {
+      if (/^\s*#{1,6}\s+chapter\b/i.test(line) && !/^# Chapter [1-9]\d* — \S.*\s*$/.test(line)) {
+        issues.push({ chapterNumber: null, kind: 'unparseable-boundary', detail: 'Malformed chapter heading.' });
+      }
+    }
+  }
   if (blocks.length === 0) {
-    issues.push({
+    if (!options?.allowEmptyTranscript && issues.length === 0) issues.push({
       chapterNumber: null,
       kind: 'unparseable-boundary',
       detail: 'No "# Chapter N — Title" headers found in the transcript.',

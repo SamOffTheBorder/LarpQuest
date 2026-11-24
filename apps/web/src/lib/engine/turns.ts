@@ -3,7 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 
 import { streamNarration } from '@/lib/ai/gateway';
-import type { ModelConfig } from '@/lib/ai/roles';
+import { resolveModel, type ModelConfig } from '@/lib/ai/roles';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { newFenceNonce } from '@/lib/ai/untrusted';
@@ -14,7 +14,7 @@ import {
   type ContextEntity,
   type ContextPolicy,
 } from '@/lib/engine/context';
-import { evaluateProposal } from '@/lib/engine/gatekeeper';
+import { evaluateProposal, evaluateProposals } from '@/lib/engine/gatekeeper';
 import { assertMember, requireRole } from '@/lib/engine/membership';
 import { DEFAULT_PROGRESSION_MODEL } from '@/lib/engine/progression-models';
 import { ruleSchema, type CanonException, type Rule } from '@/lib/engine/rules/types';
@@ -41,10 +41,13 @@ import {
 } from '@/lib/engine/validator';
 import type { ContextPolicy as StoredContextPolicy } from '@/lib/memory/schemas';
 import { retrieveRelevantSummaries } from '@/lib/memory/retrieval';
+import { shouldSkipRetrieval } from '@/lib/memory/retrieval-policy';
 import { moderateTurnSubmissions } from '@/lib/moderation/moderate';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { serverEnv } from '@/lib/env';
 import { createServiceRoleClient } from '@/lib/supabase/server';
+import { loadPrivateUniverseForEngine } from './private-universe';
+import { splitPrivateFlags } from './rule-visibility';
 import { toJson } from '@/lib/supabase/json';
 
 /**
@@ -307,6 +310,17 @@ export async function recoverStaleGeneration(turnId: string, userId: string): Pr
   const turn = await loadTurn(turnId);
   await requireRole(turn.storyId, userId, ['owner', 'gm']);
 
+  if (turn.status === 'locked') {
+    const { data, error } = await createServiceRoleClient().rpc('recover_turn_moderation', {
+      p_turn_id: turnId, p_actor_id: userId,
+    });
+    if (error !== null) throw new Error('Failed to recover moderation; retry this turn.');
+    if (data === null) {
+      throw new TurnStateError(turnId, turn.status, 'moderation is still in progress or the turn changed state.');
+    }
+    return toTurn(data);
+  }
+
   if (turn.status !== 'generating' && turn.status !== 'validating') {
     throw new TurnStateError(turnId, turn.status, 'the turn is not currently generating.');
   }
@@ -494,7 +508,7 @@ export async function updateSubmission(
 
   const { data: existing, error: readError } = await supabase
     .from('submissions')
-    .select('id, turn_id, user_id, story_id')
+    .select('id, turn_id, user_id, story_id, source_creator_poll_id')
     .eq('id', submissionId)
     .maybeSingle();
 
@@ -504,6 +518,10 @@ export async function updateSubmission(
 
   if (existing === null) {
     throw new Error(`Submission ${submissionId} not found.`);
+  }
+
+  if (existing.source_creator_poll_id != null) {
+    throw new Error('Poll-origin actions are immutable after confirmation.');
   }
 
   const turn = await loadTurn(existing.turn_id);
@@ -539,6 +557,38 @@ export async function updateSubmission(
   }
 
   return toSubmission(data);
+}
+
+/** Typed outcomes from the atomic, service-only poll acceptance boundary. */
+export type ConfirmCreatorPollOutcome =
+  | { outcome: 'success' | 'repeat'; submission: Submission }
+  | { outcome: 'conflict' | 'refused_state' | 'refused_actor' | 'refused_poll' | 'invalid_content' };
+
+const confirmationResultSchema = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.enum(['success', 'repeat']),
+    submission: z.object({
+      id: z.string(), turn_id: z.string(), user_id: z.string().nullable(),
+      entity_id: z.string().nullable(), content: z.string(),
+      proposals: z.unknown(), take_as_fact: z.boolean(),
+    }),
+  }),
+  z.object({ outcome: z.enum(['conflict', 'refused_state', 'refused_actor', 'refused_poll', 'invalid_content']) }),
+]);
+
+export async function confirmCreatorPoll(
+  pollId: string,
+  actorId: string,
+  entityId: string,
+  content: string,
+): Promise<ConfirmCreatorPollOutcome> {
+  const { data, error } = await createServiceRoleClient().rpc('confirm_creator_poll', {
+    p_poll_id: pollId, p_actor_id: actorId, p_entity_id: entityId, p_content: content,
+  });
+  if (error !== null) throw new Error(`Failed to confirm creator poll: ${error.message}`);
+  const result = confirmationResultSchema.parse(data);
+  if ('submission' in result) return { outcome: result.outcome, submission: toSubmission(result.submission) };
+  return result;
 }
 
 /** All submissions for a turn, in submission order. */
@@ -609,71 +659,41 @@ export async function lockTurn(
     );
   }
 
-  const { data, error } = await supabase
-    .from('turns')
-    .update({ status: 'locked' })
-    .eq('id', turnId)
-    .eq('status', 'open') // Optimistic guard against a concurrent lock.
-    .select(TURN_COLUMNS)
-    .maybeSingle();
-
-  if (error !== null) {
-    throw new Error(`Failed to lock turn: ${error.message}`);
-  }
-
-  if (data === null) {
-    throw new TurnStateError(turnId, turn.status, 'the turn changed state concurrently.');
-  }
-
-  const moderation = await moderateLockedTurn(turnId, turn.storyId);
-
-  if (moderation.verdict === 'block') {
-    const { data: reopened, error: reopenError } = await supabase
-      .from('turns')
-      .update({ status: 'open', moderation_status: 'block', moderation_reason: moderation.reason })
-      .eq('id', turnId)
-      .select(TURN_COLUMNS)
-      .maybeSingle();
-
-    if (reopenError !== null || reopened === null) {
-      throw new Error(`Failed to reopen blocked turn: ${reopenError?.message ?? 'no row returned'}`);
-    }
-
-    throw new TurnBlockedByModerationError(turnId, moderation.reason);
-  }
-
-  const { data: withModeration } = await supabase
-    .from('turns')
-    .update({ moderation_status: moderation.verdict, moderation_reason: moderation.reason })
-    .eq('id', turnId)
-    .select(TURN_COLUMNS)
-    .maybeSingle();
-
-  return toTurn(withModeration ?? data);
+  return completeModeration(turn, userId, true);
 }
 
-/**
- * Fail-open: a moderator call that errors after its internal retry is
- * treated as 'flag' rather than blocking the lock — see moderate.ts.
- */
-async function moderateLockedTurn(turnId: string, storyId: string) {
+/** The claim freezes the inputs/config; only its current holder may commit. */
+async function completeModeration(turn: Turn, userId: string, lock: boolean): Promise<Turn> {
   const supabase = createServiceRoleClient();
-  const { data: story, error } = await supabase
-    .from('stories')
-    .select('content_rating, model_config')
-    .eq('id', storyId)
-    .single();
-
-  if (error !== null) {
-    throw new Error(`Failed to read story for moderation: ${error.message}`);
+  const { data: claim, error } = await supabase.rpc('begin_turn_moderation', {
+    p_turn_id: turn.id, p_actor_id: userId, p_lock: lock,
+  });
+  if (error !== null || claim === null) {
+    throw new TurnStateError(turn.id, turn.status, 'moderation_pending; moderation is still in progress or the turn changed state.');
   }
-
-  return moderateTurnSubmissions(
-    turnId,
-    story.content_rating,
-    story.model_config as ModelConfig | null,
-    storyId,
-  );
+  let completed;
+  try {
+    const config = claim.moderation_config as { content_rating: string; model_config: ModelConfig | null };
+    const moderation = await moderateTurnSubmissions(turn.id, config.content_rating, config.model_config, turn.storyId);
+    const result = await supabase.rpc('complete_turn_moderation', {
+      p_turn_id: turn.id, p_actor_id: userId, p_claim: claim.moderation_claim!,
+      p_verdict: moderation.verdict, p_reason: moderation.reason,
+    });
+    if (result.error !== null || result.data === null) {
+      throw new Error('Moderation completion was not committed.');
+    }
+    completed = result.data;
+  } catch (cause) {
+    // A failed persistence attempt is pending too. Never store provider diagnostics.
+    await supabase.rpc('fail_turn_moderation', {
+      p_turn_id: turn.id, p_actor_id: userId, p_claim: claim.moderation_claim!,
+    });
+    throw new Error('Moderation could not complete; retry this turn.', { cause });
+  }
+  if (completed.moderation_status === 'block') {
+    throw new TurnBlockedByModerationError(turn.id, completed.moderation_reason ?? 'Content blocked.');
+  }
+  return toTurn(completed);
 }
 
 /* ------------------------------------------------------------------ *
@@ -725,20 +745,23 @@ export async function generateTurn(
 
   const supabase = createServiceRoleClient();
 
-  const { data: claimed, error: claimError } = await supabase
-    .from('turns')
-    .update({ status: 'generating', attempt_count: turn.attemptCount + 1 })
-    .eq('id', turnId)
-    .eq('status', turn.status) // Only one caller wins the claim.
-    .select(TURN_COLUMNS)
-    .maybeSingle();
+  let { data: claimed, error: claimError } = await supabase.rpc('claim_moderated_generation', {
+    p_turn_id: turnId, p_actor_id: userId,
+  });
+
+  if (claimError === null && claimed === null && turn.status === 'failed') {
+    await completeModeration(turn, userId, false);
+    ({ data: claimed, error: claimError } = await supabase.rpc('claim_moderated_generation', {
+      p_turn_id: turnId, p_actor_id: userId,
+    }));
+  }
 
   if (claimError !== null) {
-    throw new Error(`Failed to start generation: ${claimError.message}`);
+    throw new Error('Failed to start generation; retry this turn.');
   }
 
   if (claimed === null) {
-    throw new TurnStateError(turnId, turn.status, 'another generation is already running.');
+    throw new TurnStateError(turnId, turn.status, 'moderation_pending or another generation is already running.');
   }
 
   let streamed = '';
@@ -755,7 +778,7 @@ export async function generateTurn(
     // block-severity retry, since the proposal itself hasn't changed between
     // attempts (design.md Decision 4: the ruling must be in the Narrator's
     // hands before it writes, for either attempt).
-    const gatekeeperRulings = await evaluateTurnProposals(turn.storyId, context, canonExceptions, userId);
+    const gatekeeperRulings = await evaluateTurnProposals(turn.storyId, turn.id, context, canonExceptions, userId);
 
     // fight-chapter-split: computed once, from submission structure alone —
     // never re-evaluated per retry attempt, and enforced again below
@@ -835,19 +858,26 @@ export async function generateTurn(
         attemptCount,
         progressionModel: context.progressionModel,
         researchRules: context.validationRules,
+        canonText: context.publicCanonBibleText,
+        privateCanonText: context.privateCanonBibleText,
         entities: context.entities,
+        entitySchema: context.entitySchema,
         canonExceptions,
         modelConfig: context.modelConfig,
         userId,
       });
 
       if (outcome.action === 'publish') {
-        const { data: published, error: publishError } = await supabase.rpc('publish_chapter', {
+        const split = splitPrivateFlags(outcome.flags);
+        const publicArgs = {
           p_turn_id: turnId,
           p_prose: result.prose,
           p_entity_ids: context.entityIds,
-          p_validation_report: toValidationReportJson(outcome.flags),
-        });
+          p_validation_report: toValidationReportJson(split.memberFlags),
+        };
+        const { data: published, error: publishError } = split.privateFlags.length
+          ? await supabase.rpc('publish_chapter_with_private_flags', { ...publicArgs, p_private_flags: toJson(split.privateFlags) })
+          : await supabase.rpc('publish_chapter', publicArgs);
 
         if (publishError !== null || published === null) {
           throw new Error(publishError?.message ?? 'publish returned no row');
@@ -973,6 +1003,9 @@ async function continueFight(chapterId: string, storyId: string): Promise<void> 
   }
 
   const turn = toTurn(created as unknown as TurnRow);
+
+  // Missing parent proof is recovered on an explicit retry, off publication's path.
+  if (turn.status === 'failed') return;
 
   // No acting user drives this call, and generateTurn's own assertMember
   // check would fail without one — pass the story's owner. loadTurn/
@@ -1110,6 +1143,9 @@ export function buildProposalSubmissions(
 
 interface TurnContext {
   prompt: string;
+  canonBibleText: string | null;
+  publicCanonBibleText: string | null;
+  privateCanonBibleText: string | null;
   entityIds: string[];
   entities: ContextEntity[];
   modelConfig: ModelConfig | null;
@@ -1123,7 +1159,9 @@ interface TurnContext {
   participants: { name: string }[];
   resourceLabel: string | null;
   progressionModel: string;
+  entitySchema: EntitySchema | null;
   validationRules: Rule[];
+  privateContext: boolean;
   proposalSubmissions: ProposalSubmission[];
   /** entity_id of every submission on this turn, for the fight-chapter-split
    * eligibility check (at most one distinct submitting entity — the fight's
@@ -1141,6 +1179,7 @@ interface TurnContext {
  */
 async function evaluateTurnProposals(
   storyId: string,
+  turnId: string,
   context: TurnContext,
   canonExceptions: CanonException[],
   userId: string,
@@ -1149,8 +1188,40 @@ async function evaluateTurnProposals(
     return [];
   }
 
-  const universeRulesText = JSON.stringify(context.validationRules);
+  const universeRulesText = JSON.stringify({ rules: context.validationRules, canon: context.canonBibleText });
   const entityById = new Map(context.entities.map((entity) => [entity.id, entity]));
+
+  if (context.modelConfig?.passes?.gatekeeper === 'batch') {
+    // Capture the mode from the generation's already-loaded config. Drain all
+    // bypass audits before admitting calls, then restore submission order.
+    const bypasses = await Promise.allSettled(context.proposalSubmissions.map(async (submission) =>
+      submission.takeAsFact && await recordTakeAsFactException(storyId, submission)));
+    const eligible = context.proposalSubmissions.filter((_, index) => {
+      const bypass = bypasses[index]!;
+      if (bypass.status === 'rejected') throw bypass.reason;
+      return !bypass.value;
+    });
+    const verdicts = await evaluateProposals(eligible.map((submission) => ({
+      storyId, turnId, submissionId: submission.submissionId, entityId: submission.entityId,
+      proposal: submission.proposal, progressionModel: context.progressionModel,
+      universeRulesText, privateContext: context.privateContext,
+      entity: submission.entityId === null ? null : entityById.get(submission.entityId) ?? null,
+      canonExceptions, modelConfig: context.modelConfig,
+      usage: createUsageRecorder(storyId, userId), budget: createBudgetGuard(storyId, userId),
+    })));
+    let rulingIndex = 0;
+    return context.proposalSubmissions.map((submission, index) => {
+      const entityLabel = entityById.get(submission.entityId ?? '')?.name ?? '(unclaimed entity)';
+      const bypass = bypasses[index]!;
+      if (bypass.status === 'fulfilled' && bypass.value) {
+        return `- ${entityLabel}: "${submission.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
+      }
+      const { verdict } = verdicts[rulingIndex++]!;
+      const limits = verdict.imposed_limits !== undefined && verdict.imposed_limits.length > 0
+        ? ` Limits: ${verdict.imposed_limits.join('; ')}.` : '';
+      return `- ${entityLabel} proposed: "${submission.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
+    });
+  }
 
   // Each submission's ruling is independent — the Gatekeeper call reads only
   // this submission's proposal against shared (read-only) context, and
@@ -1162,7 +1233,10 @@ async function evaluateTurnProposals(
   // most this batch's worth of calls — the same tolerance the sequential
   // loop already had for the single call that crosses the cap, just spread
   // across a few concurrent ones instead of one.
-  const rulings = await Promise.all(
+  // Drain every admitted action (including bypass audits) before the caller
+  // can mark generation failed and admit a retry. Successful siblings must
+  // finish saving their rulings even when another action has already failed.
+  const rulings = await Promise.allSettled(
     context.proposalSubmissions.map(async (submission) => {
       const entity = submission.entityId === null ? null : (entityById.get(submission.entityId) ?? null);
       const entityLabel = entity?.name ?? '(unclaimed entity)';
@@ -1170,17 +1244,19 @@ async function evaluateTurnProposals(
       // Owner/GM marked this action authoritative: skip the Gatekeeper, record
       // an append-only audit row (canon-exceptions capability), and tell the
       // Narrator it is a given rather than an attempt.
-      if (submission.takeAsFact) {
-        await recordTakeAsFactException(storyId, submission);
+      if (submission.takeAsFact && await recordTakeAsFactException(storyId, submission)) {
         return `- ${entityLabel}: "${submission.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
       }
 
       const { verdict } = await evaluateProposal({
         storyId,
+        turnId,
+        submissionId: submission.submissionId,
         entityId: submission.entityId,
         proposal: submission.proposal,
         progressionModel: context.progressionModel,
         universeRulesText,
+        privateContext: context.privateContext,
         entity,
         canonExceptions,
         modelConfig: context.modelConfig,
@@ -1196,7 +1272,11 @@ async function evaluateTurnProposals(
     }),
   );
 
-  return rulings;
+  return rulings.map((ruling) => {
+    // Settlements retain submission order, independently of completion order.
+    if (ruling.status === 'rejected') throw ruling.reason;
+    return ruling.value;
+  });
 }
 
 /**
@@ -1208,7 +1288,8 @@ async function evaluateTurnProposals(
 async function recordTakeAsFactException(
   storyId: string,
   submission: ProposalSubmission,
-): Promise<void> {
+): Promise<boolean> {
+  if (submission.createdBy === null) return false;
   const supabase = createServiceRoleClient();
   const { error } = await supabase.from('canon_exceptions').insert({
     story_id: storyId,
@@ -1219,11 +1300,14 @@ async function recordTakeAsFactException(
     submission_id: submission.submissionId,
   });
 
-  // A retry re-runs this pass; the unique index makes the second insert a
-  // no-op we deliberately swallow. Any other error is real.
+  // Attribution may disappear after context loading; a failed FK audit makes
+  // the action stricter (Gatekeeper), never an unaudited authoritative fact.
+  if (error?.code === '23503') return false;
+  // An already recorded bypass remains idempotent on retry.
   if (error !== null && error.code !== '23505') {
     throw new Error(`Failed to record take-as-fact exception: ${error.message}`);
   }
+  return true;
 }
 
 /**
@@ -1344,23 +1428,30 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
       .map((beat) => ({ summary: beat.summary, trigger: beat.trigger })),
   }));
 
-  const { contextPolicy, canonBibleText, entitySchema, progressionModel, validationRules } = await resolveUniverseContext(
+  const { contextPolicy, canonBibleText, publicCanonBibleText, privateCanonBibleText, entitySchema, progressionModel, validationRules, privateContext } = await resolveUniverseContext(
+    turn.storyId,
     story.universe_id,
     story.universe_version,
   );
 
   const queryText = submissions.map((submission) => submission.content).join('\n');
-  const retrievedSummaries =
-    queryText.length > 0 && (contextPolicy.retrievedChapters ?? 0) > 0
-      ? await retrieveRelevantSummaries({
-          storyId: turn.storyId,
-          queryText,
-          k: contextPolicy.retrievedChapters ?? 0,
-          modelConfig,
-          usage: createUsageRecorder(turn.storyId, null),
-          budget: createBudgetGuard(turn.storyId, null),
-        })
-      : [];
+  let retrievedSummaries: Awaited<ReturnType<typeof retrieveRelevantSummaries>> = [];
+  if (queryText.length > 0 && (contextPolicy.retrievedChapters ?? 0) > 0) {
+    const model = resolveModel('embedder', modelConfig).model;
+    const { key } = await resolveStoryApiKey(turn.storyId);
+    if (shouldSkipRetrieval(model, Boolean(key))) {
+      console.warn('Memory search of older chapters was skipped: no embedding provider is configured for this story.', { storyId: turn.storyId, turnId: turn.id });
+    } else {
+      retrievedSummaries = await retrieveRelevantSummaries({
+        storyId: turn.storyId,
+        queryText,
+        k: contextPolicy.retrievedChapters ?? 0,
+        modelConfig,
+        usage: createUsageRecorder(turn.storyId, null),
+        budget: createBudgetGuard(turn.storyId, null),
+      });
+    }
+  }
 
   const assembled = assembleContext({
     story: {
@@ -1387,6 +1478,10 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
 
   return {
     prompt: assembled.prompt,
+    canonBibleText,
+    publicCanonBibleText,
+    privateCanonBibleText,
+    privateContext,
     entityIds: entities.filter((entity) => entity.status === 'active').map((entity) => entity.id),
     entities,
     modelConfig,
@@ -1400,6 +1495,7 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
     participants,
     resourceLabel: resolveResourceLabel(entitySchema),
     progressionModel,
+    entitySchema,
     validationRules,
     proposalSubmissions,
     submissionEntityIds: submissionResult.data.map((row) => row.entity_id),
@@ -1420,9 +1516,12 @@ function readToneDirectives(turnConfig: unknown): string | null {
 interface UniverseContext {
   contextPolicy: ContextPolicy;
   canonBibleText: string | null;
+  publicCanonBibleText: string | null;
+  privateCanonBibleText: string | null;
   entitySchema: EntitySchema | null;
   progressionModel: string;
   validationRules: Rule[];
+  privateContext: boolean;
 }
 
 /**
@@ -1435,6 +1534,7 @@ interface UniverseContext {
  * "Story without a pinned universe version uses default policy."
  */
 async function resolveUniverseContext(
+  storyId: string,
   universeId: string | null | undefined,
   universeVersion: number | null | undefined,
 ): Promise<UniverseContext> {
@@ -1442,27 +1542,34 @@ async function resolveUniverseContext(
     return {
       contextPolicy: ENGINE_DEFAULT_CONTEXT_POLICY,
       canonBibleText: null,
+      publicCanonBibleText: null,
+      privateCanonBibleText: null,
       entitySchema: null,
       progressionModel: DEFAULT_PROGRESSION_MODEL,
       validationRules: [],
+      privateContext: false,
     };
   }
 
   const supabase = createServiceRoleClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('universe_versions')
     .select('context_policy, canon_bible_summary, canon_bible_rules_only, entity_schema, progression_model, validation_rules')
     .eq('universe_id', universeId)
     .eq('version', universeVersion)
     .maybeSingle();
 
+  if (error) throw new Error(`Failed to read universe context: ${error.message}`);
   if (data === null) {
     return {
       contextPolicy: ENGINE_DEFAULT_CONTEXT_POLICY,
       canonBibleText: null,
+      publicCanonBibleText: null,
+      privateCanonBibleText: null,
       entitySchema: null,
       progressionModel: DEFAULT_PROGRESSION_MODEL,
       validationRules: [],
+      privateContext: false,
     };
   }
 
@@ -1475,17 +1582,24 @@ async function resolveUniverseContext(
     canonCompression: stored?.canon_compression ?? 'full',
   };
 
-  const canonBibleText = resolveCanonBibleText(
+  const privateContent = await loadPrivateUniverseForEngine(universeId, universeVersion, { storyId });
+  const publicCanonBibleText = resolveCanonBibleText(
     contextPolicy.canonCompression,
     data.canon_bible_summary,
     data.canon_bible_rules_only,
   );
 
-  const validationRules = parseValidationRules(data.validation_rules);
+  const privateCanon = privateContent === null ? null
+    : contextPolicy.canonCompression === 'summary' ? privateContent.canon_bible_summary ?? privateContent.canon_documents
+    : contextPolicy.canonCompression === 'rules_only' ? privateContent.canon_bible_rules_only ?? privateContent.canon_documents
+    : privateContent.canon_documents;
+  const privateCanonBibleText = privateCanon && Object.keys(privateCanon).length ? JSON.stringify(privateCanon) : null;
+  const canonBibleText = [publicCanonBibleText, privateCanonBibleText].filter(Boolean).join('\n\n') || null;
+  const validationRules = [...parseValidationRules(data.validation_rules), ...(privateContent?.validation_rules ?? [])];
   const parsedEntitySchema = entitySchemaSchema.safeParse(data.entity_schema);
   const entitySchema = parsedEntitySchema.success ? parsedEntitySchema.data : null;
 
-  return { contextPolicy, canonBibleText, entitySchema, progressionModel: data.progression_model, validationRules };
+  return { contextPolicy, canonBibleText, publicCanonBibleText, privateCanonBibleText, entitySchema, progressionModel: data.progression_model, validationRules, privateContext: !!(privateContent?.validation_rules.length || privateCanonBibleText) };
 }
 
 /** Preserve first-submission order, omit unassigned/unknown ids, and include

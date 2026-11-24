@@ -24,11 +24,13 @@ export const ruleSchema = z.object({
   source: z.enum(['engine', 'research', 'user']),
   check: z.string().min(1),
   severity: severitySchema,
+  visibility: z.enum(['members', 'gm']).optional(),
   applies_when: ruleApplicabilitySchema.optional(),
 });
 export type Rule = z.infer<typeof ruleSchema>;
 
 export interface Flag {
+  visibility?: 'members' | 'gm';
   ruleId: string;
   severity: Severity;
   description: string;

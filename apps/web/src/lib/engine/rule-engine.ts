@@ -1,5 +1,6 @@
 import { applies } from '@/lib/engine/rules/applicability';
 import { isSuppressed } from '@/lib/engine/rules/exceptions';
+import { isReservedEngineRuleId } from '@/lib/engine/rules/reserved';
 import { STANDARD_RULE_PACK } from '@/lib/engine/rules/standard-pack';
 import type { CanonException, Flag, Rule } from '@/lib/engine/rules/types';
 import type { ValidatorViolation } from '@/lib/ai/validator-call';
@@ -28,7 +29,8 @@ import type { ValidatorViolation } from '@/lib/ai/validator-call';
  * whose `applies_when` matches the story's active progression model.
  */
 export function applicableRules(researchRules: Rule[], progressionModel: string): Rule[] {
-  return [...STANDARD_RULE_PACK, ...researchRules].filter((rule) => applies(rule, progressionModel));
+  return [...STANDARD_RULE_PACK, ...researchRules].filter((rule) =>
+    (rule.source === 'engine' || !isReservedEngineRuleId(rule.id)) && applies(rule, progressionModel));
 }
 
 export interface EvaluateRulesArgs {
@@ -43,7 +45,9 @@ export interface EvaluateRulesArgs {
  * effects on any argument.
  */
 export function evaluateRules(args: EvaluateRulesArgs): Flag[] {
-  const ruleById = new Map<string, Rule>(args.rules.map((rule) => [rule.id, rule]));
+  const ruleById = new Map<string, Rule>(args.rules
+    .filter((rule) => rule.source === 'engine' || !isReservedEngineRuleId(rule.id))
+    .map((rule) => [rule.id, rule]));
 
   const flags: Flag[] = args.violations
     .map((violation): Flag | null => {
@@ -57,6 +61,7 @@ export function evaluateRules(args: EvaluateRulesArgs): Flag[] {
       return {
         ruleId: rule.id,
         severity: rule.severity,
+        ...(rule.visibility === 'gm' ? { visibility: 'gm' as const } : {}),
         description: violation.description,
         // entity_id/capability_id are `.nullish()` on the model-facing schema
         // (see validator-call.ts) — a model emitting explicit `null` for "not
@@ -68,5 +73,5 @@ export function evaluateRules(args: EvaluateRulesArgs): Flag[] {
     })
     .filter((flag): flag is Flag => flag !== null);
 
-  return flags.filter((flag) => !isSuppressed(flag, args.canonExceptions));
+  return flags.filter((flag) => isReservedEngineRuleId(flag.ruleId) || !isSuppressed(flag, args.canonExceptions));
 }

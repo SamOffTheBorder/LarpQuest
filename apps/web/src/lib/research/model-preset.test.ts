@@ -59,3 +59,13 @@ describe('research model preset', () => {
     expect(() => draftInputSchema.parse({ name: 'Tokyo Ghoul', modelPreset: 'free' })).toThrow();
   });
 });
+
+it('resolves subscription research presets and preserves legacy configurations', async () => {
+  const { resolveCreationPreset, claudeSubscriptionModelConfig } = await import('@/lib/ai/roles');
+  expect(resolveCreationPreset('local')).toEqual(localModelConfig());
+  expect(resolveCreationPreset('hosted')).toBeNull();
+  expect(resolveCreationPreset(undefined)).toEqual(localModelConfig());
+  expect(resolveCreationPreset('claude')).toEqual(claudeSubscriptionModelConfig());
+  expect(resolveCreationPreset('claude', { model: 'opus', effort: 'high' })).toEqual(claudeSubscriptionModelConfig({ model: 'opus', effort: 'high' }));
+  expect(draftInputSchema.parse({ name: 'World', modelPreset: 'claude', subscriptionChoice: { model: 'opus', effort: 'high' } }).modelPreset).toBe('claude');
+});

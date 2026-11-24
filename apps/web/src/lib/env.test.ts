@@ -79,6 +79,17 @@ describe('server env validation', () => {
     expect(serverEnv().OPENROUTER_API_KEY).toBeUndefined();
   });
 
+  it('treats CREATOR_SESSION_SECRET as optional and passes a present value through', async () => {
+    delete process.env.CREATOR_SESSION_SECRET;
+    const { serverEnv } = await import('./env');
+    expect(serverEnv().CREATOR_SESSION_SECRET).toBeUndefined();
+
+    vi.resetModules();
+    process.env.CREATOR_SESSION_SECRET = 'a'.repeat(40);
+    const again = await import('./env');
+    expect(again.serverEnv().CREATOR_SESSION_SECRET).toBe('a'.repeat(40));
+  });
+
   it('defaults OLLAMA_BASE_URL to the standard local port', async () => {
     const { serverEnv } = await import('./env');
     expect(serverEnv().OLLAMA_BASE_URL).toBe('http://localhost:11434');

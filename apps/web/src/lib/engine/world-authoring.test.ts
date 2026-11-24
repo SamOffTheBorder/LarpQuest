@@ -10,6 +10,7 @@ const hoisted = vi.hoisted(() => {
   return {
     FakeStructuredOutputError,
     role: 'gm' as 'gm' | 'player',
+    turnConfig: {} as Record<string, unknown>,
     structured: 'ok' as 'ok' | 'unparseable' | 'transport',
     lastCall: null as { role: string; systemPrompt: string; userPrompt: string } | null,
   };
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          single: async () => ({ data: { turn_config: {} }, error: null }),
+          single: async () => ({ data: { turn_config: hoisted.turnConfig }, error: null }),
         }),
       }),
     }),
@@ -101,6 +102,7 @@ import {
   currentArc,
   draftArcPlan,
   fireBeat,
+  getArcPlan,
   getArcPlanDraft,
   gmPrivateArcs,
   liveArcs,
@@ -351,6 +353,73 @@ describe('visibility helpers', () => {
       },
     ]);
     expect(stripPrivateArcDirection(sharedWithBeats)[0]?.beats?.map((b) => b.summary)).toEqual(['entry']);
+  });
+});
+
+describe('getArcPlan role views', () => {
+  const stored = [
+    {
+      name: 'Tournament',
+      summary: 'Shared arc.',
+      characters: [],
+      kind: 'plot',
+      chaptersAway: 0,
+      active: true,
+      beats: [
+        { summary: 'entry', trigger: 'they sign up', status: 'fired', revisionNote: 'GM note' },
+        { summary: 'twist', trigger: 'a rival cheats', status: 'armed' },
+        { summary: 'finale', trigger: 'the last bout', status: 'pending' },
+      ],
+    },
+    {
+      name: 'SA-1',
+      summary: 'Private arc.',
+      characters: [],
+      kind: 'plot',
+      chaptersAway: 0,
+      active: true,
+      visibility: 'gm_private',
+      beats: [{ summary: 'awaken', trigger: 'near death', status: 'armed' }],
+    },
+  ];
+
+  it('a player sees the shared arc with only its fired beat, and no private arc', async () => {
+    hoisted.role = 'player';
+    hoisted.turnConfig = { arc_plan: stored };
+    const plan = await getArcPlan('s', 'u');
+    expect(plan.map((a) => a.name)).toEqual(['Tournament']);
+    expect(plan[0]?.beats?.map((b) => b.summary)).toEqual(['entry']);
+    const json = JSON.stringify(plan);
+    for (const secret of ['twist', 'finale', 'rival cheats', 'last bout', 'awaken', 'GM note']) {
+      expect(json).not.toContain(secret);
+    }
+  });
+
+  it('a player sees no beats key when nothing has fired', async () => {
+    hoisted.role = 'player';
+    hoisted.turnConfig = {
+      arc_plan: [{ ...stored[0], beats: [{ summary: 'twist', trigger: 'x', status: 'armed' }] }],
+    };
+    const plan = await getArcPlan('s', 'u');
+    expect('beats' in (plan[0] ?? {})).toBe(false);
+  });
+
+  it('a GM sees every arc and every beat', async () => {
+    hoisted.role = 'gm';
+    hoisted.turnConfig = { arc_plan: stored };
+    const plan = await getArcPlan('s', 'u');
+    expect(plan.map((a) => a.name)).toEqual(['Tournament', 'SA-1']);
+    expect(plan[0]?.beats?.map((b) => b.status)).toEqual(['fired', 'armed', 'pending']);
+    hoisted.turnConfig = {};
+  });
+
+  it('a player cannot read the unconfirmed draft', async () => {
+    hoisted.role = 'player';
+    hoisted.turnConfig = { arc_plan_draft: stored };
+    await expect(getArcPlanDraft('s', 'u')).resolves.toBeNull();
+    hoisted.role = 'gm';
+    await expect(getArcPlanDraft('s', 'u')).resolves.not.toBeNull();
+    hoisted.turnConfig = {};
   });
 });
 

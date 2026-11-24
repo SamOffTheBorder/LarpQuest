@@ -20,6 +20,9 @@ describe('turn state machine', () => {
   });
 
   it('permits failure and retry', () => {
+    expect(canTransition('locked', 'failed')).toBe(true);
+    expect(canTransition('locked', 'open')).toBe(true);
+    expect(canTransition('failed', 'open')).toBe(true);
     expect(canTransition('generating', 'failed')).toBe(true);
     expect(canTransition('failed', 'generating')).toBe(true);
   });

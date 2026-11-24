@@ -2,7 +2,7 @@
 
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import Link from 'next/link';
-import { SettingsIcon, LogOutIcon, ChevronDownIcon, WalletIcon, UserIcon, KeyIcon } from 'lucide-react';
+import { SettingsIcon, LogOutIcon, ChevronDownIcon, WalletIcon, UserIcon, KeyIcon, RadioIcon } from 'lucide-react';
 
 import { signOutAction } from '@/lib/auth-actions';
 import { cn } from '@/lib/utils';
@@ -49,6 +49,13 @@ export function UserMenu({ displayName }: { displayName: string }) {
             >
               <UserIcon className="size-4" />
               Account
+            </MenuPrimitive.Item>
+            <MenuPrimitive.Item
+              render={<Link href="/settings/creator" />}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+            >
+              <RadioIcon className="size-4" />
+              Creator mode
             </MenuPrimitive.Item>
             <MenuPrimitive.Separator className="my-1 h-px bg-border" />
             <MenuPrimitive.Item

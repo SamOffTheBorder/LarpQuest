@@ -3,8 +3,8 @@ import 'server-only';
 import { streamNarration } from '@/lib/ai/gateway';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { untrustedSections } from '@/lib/ai/untrusted';
-import { nullUsageRecorder } from '@/lib/ai/usage';
-import { assertMember } from '@/lib/engine/membership';
+import { createUsageRecorder } from '@/lib/ai/usage';
+import { requireRole } from '@/lib/engine/membership';
 import { resolveTurnMode } from '@/lib/engine/turn-modes';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { stripGmNotes } from '@/lib/markdown/gm-notes';
@@ -43,7 +43,7 @@ export async function generateBaseline(
   userId: string,
   turnNumber: number,
 ): Promise<BaselineComparison> {
-  await assertMember(storyId, userId);
+  await requireRole(storyId, userId, ['owner']);
 
   const supabase = createServiceRoleClient();
 
@@ -118,10 +118,8 @@ export async function generateBaseline(
   const result = await streamNarration(
     {
       apiKey: (await resolveStoryApiKey(storyId)).key,
-      // Deliberately unlogged (this comparison should not distort the story's
-      // cost stats) but still capped: it is a real, user-triggerable call
-      // against the same budget.
-      usage: nullUsageRecorder,
+      // This real, user-triggered call counts toward the story and user budgets.
+      usage: createUsageRecorder(storyId, userId),
       budget: createBudgetGuard(storyId, userId),
     },
     {

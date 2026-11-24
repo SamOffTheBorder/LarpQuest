@@ -1,4 +1,5 @@
 import 'server-only';
+import { loadPrivateUniverseForEngine } from './private-universe';
 
 import { z } from 'zod';
 
@@ -189,7 +190,8 @@ export async function publishSchemaEdit(
   const entitySchema = applySchemaEdits(previous.entitySchema, operations);
 
   const supabase = createServiceRoleClient();
-  const { data, error } = await supabase.rpc('publish_universe_version', {
+  const privateContent = await loadPrivateUniverseForEngine(universeId, fromVersion, { ownerId });
+  const publicArgs = {
     p_universe_id: universeId,
     p_owner_id: ownerId,
     p_entity_schema: toJson(entitySchema),
@@ -201,7 +203,17 @@ export async function publishSchemaEdit(
     p_canon_bible_summary: toJson(previous.canonBibleSummary),
     p_canon_bible_rules_only: toJson(previous.canonBibleRulesOnly),
     p_validation_rules: toJson(previous.validationRules),
-  });
+    // Dice settings are carried forward unchanged: a schema edit never alters them.
+    p_resolution_model: previous.resolutionModel,
+    p_resolution_config: toJson(previous.resolutionConfig),
+  };
+  const { data, error } = privateContent
+    ? await supabase.rpc('save_universe_version', {
+        p_owner_id: ownerId, p_universe_id: universeId,
+        p_version_data: toJson(Object.fromEntries(Object.entries(publicArgs).filter(([key]) => !['p_owner_id', 'p_universe_id'].includes(key)).map(([key, value]) => [key.slice(2), value]))),
+        p_private_data: toJson(privateContent),
+      })
+    : await supabase.rpc('publish_universe_version', publicArgs);
 
   if (error !== null || data === null) {
     throw new SchemaEditError(`Could not save this change: ${error?.message ?? 'no row returned'}`);

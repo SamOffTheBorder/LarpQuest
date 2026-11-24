@@ -8,7 +8,10 @@ import 'server-only';
 import PDFDocument from 'pdfkit';
 import JSZip from 'jszip';
 
-import { assertMember } from '@/lib/engine/membership';
+import { listDiceRollsForStoryExport } from '@/lib/engine/dice';
+import { rollText, rollView } from '@/components/dice-roll-view';
+import { assertMember, holdsRole } from '@/lib/engine/membership';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export type ExportFormat = 'markdown' | 'pdf' | 'epub';
@@ -50,19 +53,27 @@ interface ExportableChapter {
   prose: string;
 }
 
-async function readExportableChapters(storyId: string): Promise<{ title: string; chapters: ExportableChapter[] }> {
+/**
+ * `includeGmContent` is true only for an owner or GM. It mirrors listChapters:
+ * hidden chapters and GM-note paragraphs are for managers only; archived and
+ * rolled-back chapters are never exported.
+ */
+async function readExportableChapters(
+  storyId: string,
+  { includeGmContent }: { includeGmContent: boolean },
+): Promise<{ title: string; chapters: ExportableChapter[] }> {
   const supabase = createServiceRoleClient();
+
+  let chapterQuery = supabase
+    .from('chapters')
+    .select('turn_id, turn_number, prose, rolled_back_at')
+    .eq('story_id', storyId)
+    .is('rolled_back_at', null);
+  if (!includeGmContent) chapterQuery = chapterQuery.is('hidden_at', null);
 
   const [storyResult, chaptersResult] = await Promise.all([
     supabase.from('stories').select('title').eq('id', storyId).single(),
-    supabase
-      .from('chapters')
-      .select('turn_number, prose, rolled_back_at')
-      .eq('story_id', storyId)
-      .is('rolled_back_at', null)
-      .is('hidden_at', null)
-      .is('archived_at', null)
-      .order('turn_number', { ascending: true }),
+    chapterQuery.is('archived_at', null).order('turn_number', { ascending: true }),
   ]);
 
   if (storyResult.error !== null) {
@@ -72,15 +83,35 @@ async function readExportableChapters(storyId: string): Promise<{ title: string;
     throw new Error(`Failed to read chapters: ${chaptersResult.error.message}`);
   }
 
-  return {
-    title: storyResult.data.title,
-    chapters: chaptersResult.data.map((row) => ({ turnNumber: row.turn_number, prose: row.prose })),
-  };
+  const chapterRolls = await Promise.all(chaptersResult.data.map(row => row.turn_id ? listDiceRollsForStoryExport(storyId, row.turn_id) : []));
+  const names: Record<string, string> = {};
+  if (chapterRolls.some(rolls => rolls.length > 0)) {
+    for (let first = 0; ; first += 100) {
+      const { data: members, error } = await supabase.from('story_members').select('user_id, role').eq('story_id', storyId).order('user_id').range(first, first + 99);
+      if (error) throw new Error(`Failed to read members: ${error.message}`);
+      if (members.length) {
+        const { data: profiles, error: profileError } = await supabase.from('profiles').select('id, username').in('id', members.map(m => m.user_id));
+        if (profileError) throw new Error(`Failed to read member names: ${profileError.message}`);
+        const usernames = new Map(profiles.map(p => [p.id, p.username]));
+        for (const member of members) names[member.user_id] = usernames.get(member.user_id) || member.role;
+      }
+      if (members.length < 100) break;
+    }
+  }
+  const chapters = chaptersResult.data.map((row, index) => {
+    const rolls = chapterRolls[index]!;
+    const dice = rolls.length ? `\n\nDice rolls (hidden rolls are not included in exports):\n${rolls.map(roll => `- ${rollText(rollView(roll, names), time => new Date(time).toISOString())}`).join('\n')}` : '';
+    return { turnNumber: row.turn_number, prose: (includeGmContent ? row.prose : stripGmNotes(row.prose)) + dice };
+  });
+  return { title: storyResult.data.title, chapters };
 }
 
-/** Renders a story's published (non-rolled-back) chapters as a single Markdown document, in turn order. */
-export async function renderStoryMarkdown(storyId: string): Promise<string> {
-  const { title, chapters } = await readExportableChapters(storyId);
+/**
+ * Renders a story's published (non-rolled-back) chapters as a single Markdown document, in turn order.
+ * Player-safe by default: no GM notes and no hidden chapters unless `includeGmContent` is passed.
+ */
+export async function renderStoryMarkdown(storyId: string, options: { includeGmContent?: boolean } = {}): Promise<string> {
+  const { title, chapters } = await readExportableChapters(storyId, { includeGmContent: options.includeGmContent === true });
 
   const sections = chapters.map((chapter) => `## Chapter ${chapter.turnNumber}\n\n${chapter.prose}`);
 
@@ -178,6 +209,7 @@ async function renderStoryEpub(storyId: string, title: string, chapters: readonl
 /** Owner/GM/any member with read access — scoped to chapters that member can already read. */
 export async function requestExport(storyId: string, userId: string, format: ExportFormat): Promise<ExportJobRecord> {
   await assertMember(storyId, userId);
+  const includeGmContent = await holdsRole(storyId, userId, ['owner', 'gm']);
 
   const supabase = createServiceRoleClient();
 
@@ -199,13 +231,13 @@ export async function requestExport(storyId: string, userId: string, format: Exp
   // wait. The job row still exists so status/download is queryable the same
   // way regardless of format.
   try {
-    const { title, chapters } = await readExportableChapters(storyId);
+    const { title, chapters } = await readExportableChapters(storyId, { includeGmContent });
     let bytes: Buffer;
     let contentType: string;
     let extension: string;
 
     if (format === 'markdown') {
-      bytes = Buffer.from(await renderStoryMarkdown(storyId), 'utf8');
+      bytes = Buffer.from([`# ${title}`, ...chapters.map(chapter => `## Chapter ${chapter.turnNumber}\n\n${chapter.prose}`)].join('\n\n'), 'utf8');
       contentType = 'text/markdown';
       extension = 'md';
     } else if (format === 'pdf') {
@@ -258,16 +290,19 @@ export async function requestExport(storyId: string, userId: string, format: Exp
   }
 }
 
-/** List a story's export jobs, most recent first. Any member may read. */
+/** List a story's export jobs, most recent first. Owner/GM see all; other members see their own. */
 export async function listExportJobs(storyId: string, userId: string): Promise<ExportJobRecord[]> {
   await assertMember(storyId, userId);
+  const isManager = await holdsRole(storyId, userId, ['owner', 'gm']);
 
   const supabase = createServiceRoleClient();
-  const { data, error } = await supabase
+  // A manager export carries GM notes and hidden chapters, so a player sees only their own jobs.
+  let query = supabase
     .from('export_jobs')
     .select(EXPORT_JOB_COLUMNS)
-    .eq('story_id', storyId)
-    .order('created_at', { ascending: false });
+    .eq('story_id', storyId);
+  if (!isManager) query = query.eq('requested_by', userId);
+  const { data, error } = await query.order('created_at', { ascending: false });
 
   if (error !== null) {
     throw new Error(`Failed to list export jobs: ${error.message}`);
@@ -276,13 +311,13 @@ export async function listExportJobs(storyId: string, userId: string): Promise<E
   return data.map(toExportJobRecord);
 }
 
-/** A short-expiry signed download URL for a completed export job. Any member may read. */
+/** A short-expiry signed download URL for a completed export job. The requester or an owner/GM may read. */
 export async function getExportDownloadUrl(exportJobId: string, userId: string): Promise<string> {
   const supabase = createServiceRoleClient();
 
   const { data: job, error: readError } = await supabase
     .from('export_jobs')
-    .select('story_id, storage_path, status')
+    .select('story_id, storage_path, status, requested_by')
     .eq('id', exportJobId)
     .single();
 
@@ -291,6 +326,9 @@ export async function getExportDownloadUrl(exportJobId: string, userId: string):
   }
 
   await assertMember(job.story_id, userId);
+  if (job.requested_by !== userId && !(await holdsRole(job.story_id, userId, ['owner', 'gm']))) {
+    throw new Error('Export not found.');
+  }
 
   if (job.status !== 'complete' || job.storage_path === null) {
     throw new Error('Export is not complete.');

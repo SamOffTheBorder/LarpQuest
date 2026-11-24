@@ -34,6 +34,432 @@ export type Database = {
   }
   public: {
     Tables: {
+      creator_viewer_links: {
+        Row: {
+          story_id: string
+          creator_id: string
+          viewer_token_hash: string
+          overlay_token_hash: string
+          created_at: string
+          rotated_at: string
+          revoked_at: string | null
+          overlay_rotated_at: string
+          overlay_revoked_at: string | null
+        }
+        Insert: {
+          story_id: string
+          creator_id: string
+          viewer_token_hash: string
+          overlay_token_hash: string
+          created_at?: string
+          rotated_at?: string
+          revoked_at?: string | null
+          overlay_rotated_at?: string
+          overlay_revoked_at?: string | null
+        }
+        Update: {
+          story_id?: string
+          creator_id?: string
+          viewer_token_hash?: string
+          overlay_token_hash?: string
+          created_at?: string
+          rotated_at?: string
+          revoked_at?: string | null
+          overlay_rotated_at?: string
+          overlay_revoked_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_viewer_links_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dice_rolls: {
+        Row: {
+          id: string
+          story_id: string
+          turn_id: string | null
+          turn_number: number
+          entity_id: string | null
+          submission_id: string | null
+          check_key: string | null
+          objective: string | null
+          request_key: string
+          input_hash: string
+          notation: string
+          dice_count: number
+          dice_sides: number
+          constant: number
+          faces: number[]
+          die_sum: number
+          modifier_total: number
+          total: number
+          modifiers: Json
+          success_count: number | null
+          difficulty: string | null
+          target: number | null
+          outcome: string | null
+          resolution_model: string | null
+          resolution_config: Json | null
+          requested_by: string | null
+          requested_via: string
+          binding: boolean
+          hidden: boolean
+          hidden_audience: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          story_id: string
+          turn_id?: string | null
+          turn_number: number
+          entity_id?: string | null
+          submission_id?: string | null
+          check_key?: string | null
+          objective?: string | null
+          request_key: string
+          input_hash: string
+          notation: string
+          dice_count: number
+          dice_sides: number
+          constant: number
+          faces: number[]
+          die_sum: number
+          modifier_total?: number
+          total: number
+          modifiers?: Json
+          success_count?: number | null
+          difficulty?: string | null
+          target?: number | null
+          outcome?: string | null
+          resolution_model?: string | null
+          resolution_config?: Json | null
+          requested_by?: string | null
+          requested_via: string
+          binding?: boolean
+          hidden?: boolean
+          hidden_audience?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          turn_id?: string | null
+          turn_number?: number
+          entity_id?: string | null
+          submission_id?: string | null
+          check_key?: string | null
+          objective?: string | null
+          request_key?: string
+          input_hash?: string
+          notation?: string
+          dice_count?: number
+          dice_sides?: number
+          constant?: number
+          faces?: number[]
+          die_sum?: number
+          modifier_total?: number
+          total?: number
+          modifiers?: Json
+          success_count?: number | null
+          difficulty?: string | null
+          target?: number | null
+          outcome?: string | null
+          resolution_model?: string | null
+          resolution_config?: Json | null
+          requested_by?: string | null
+          requested_via?: string
+          binding?: boolean
+          hidden?: boolean
+          hidden_audience?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dice_rolls_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dice_rolls_turn_fkey"
+            columns: ["story_id", "turn_id"]
+            isOneToOne: false
+            referencedRelation: "turns"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "dice_rolls_entity_fkey"
+            columns: ["story_id", "entity_id"]
+            isOneToOne: false
+            referencedRelation: "entities"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "dice_rolls_submission_fkey"
+            columns: ["story_id", "submission_id"]
+            isOneToOne: false
+            referencedRelation: "submissions"
+            referencedColumns: ["story_id", "id"]
+          },
+        ]
+      }
+      dice_roll_overrides: {
+        Row: {
+          id: string
+          story_id: string
+          roll_id: string
+          prior_override_id: string | null
+          replacement_outcome: string
+          created_by: string | null
+          public_reason: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          story_id: string
+          roll_id: string
+          prior_override_id?: string | null
+          replacement_outcome: string
+          created_by?: string | null
+          public_reason: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          roll_id?: string
+          prior_override_id?: string | null
+          replacement_outcome?: string
+          created_by?: string | null
+          public_reason?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dice_roll_overrides_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dice_roll_overrides_roll_fkey"
+            columns: ["story_id", "roll_id"]
+            isOneToOne: false
+            referencedRelation: "dice_rolls"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "dice_roll_overrides_prior_fkey"
+            columns: ["story_id", "prior_override_id"]
+            isOneToOne: false
+            referencedRelation: "dice_roll_overrides"
+            referencedColumns: ["story_id", "id"]
+          },
+        ]
+      }
+      dice_roll_events: {
+        Row: {
+          id: string
+          story_id: string
+          turn_id: string | null
+          roll_id: string
+          override_id: string | null
+          event_kind: string
+          actor_id: string | null
+          public_reason: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          story_id: string
+          turn_id?: string | null
+          roll_id: string
+          override_id?: string | null
+          event_kind: string
+          actor_id?: string | null
+          public_reason?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          turn_id?: string | null
+          roll_id?: string
+          override_id?: string | null
+          event_kind?: string
+          actor_id?: string | null
+          public_reason?: string | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dice_roll_events_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dice_roll_events_turn_fkey"
+            columns: ["story_id", "turn_id"]
+            isOneToOne: false
+            referencedRelation: "turns"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "dice_roll_events_roll_fkey"
+            columns: ["story_id", "roll_id"]
+            isOneToOne: false
+            referencedRelation: "dice_rolls"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "dice_roll_events_override_fkey"
+            columns: ["story_id", "override_id"]
+            isOneToOne: false
+            referencedRelation: "dice_roll_overrides"
+            referencedColumns: ["story_id", "id"]
+          },
+        ]
+      }
+      creator_polls: {
+        Row: {
+          id: string
+          story_id: string
+          creator_id: string
+          turn_id: string | null
+          entity_id: string | null
+          title: string
+          options: Json
+          status: string
+          require_sign_in: boolean
+          closes_at: string | null
+          counts: Json
+          winning_option: string | null
+          submission_id: string | null
+          created_at: string
+          opened_at: string | null
+          closed_at: string | null
+          cancelled_at: string | null
+        }
+        Insert: {
+          id?: string
+          story_id: string
+          creator_id: string
+          turn_id?: string | null
+          entity_id?: string | null
+          title: string
+          options: Json
+          status?: string
+          require_sign_in?: boolean
+          closes_at?: string | null
+          counts?: Json
+          winning_option?: string | null
+          submission_id?: string | null
+          created_at?: string
+          opened_at?: string | null
+          closed_at?: string | null
+          cancelled_at?: string | null
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          creator_id?: string
+          turn_id?: string | null
+          entity_id?: string | null
+          title?: string
+          options?: Json
+          status?: string
+          require_sign_in?: boolean
+          closes_at?: string | null
+          counts?: Json
+          winning_option?: string | null
+          submission_id?: string | null
+          created_at?: string
+          opened_at?: string | null
+          closed_at?: string | null
+          cancelled_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_polls_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "creator_polls_turn_fkey"
+            columns: ["story_id", "turn_id"]
+            isOneToOne: false
+            referencedRelation: "turns"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "creator_polls_entity_fkey"
+            columns: ["story_id", "entity_id"]
+            isOneToOne: false
+            referencedRelation: "entities"
+            referencedColumns: ["story_id", "id"]
+          },
+          {
+            foreignKeyName: "creator_polls_submission_fkey"
+            columns: ["story_id", "submission_id"]
+            isOneToOne: true
+            referencedRelation: "submissions"
+            referencedColumns: ["story_id", "id"]
+          },
+        ]
+      }
+      creator_poll_votes: {
+        Row: {
+          poll_id: string
+          voter_digest: string
+          option_id: string
+          created_at: string
+        }
+        Insert: {
+          poll_id: string
+          voter_digest: string
+          option_id: string
+          created_at?: string
+        }
+        Update: {
+          poll_id?: string
+          voter_digest?: string
+          option_id?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_poll_votes_poll_id_fkey"
+            columns: ["poll_id"]
+            isOneToOne: false
+            referencedRelation: "creator_polls"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      universe_version_private: {
+        Row: { universe_id: string; version: number; validation_rules: Json; canon_documents: Json; canon_bible_summary: Json | null; canon_bible_rules_only: Json | null }
+        Insert: { universe_id: string; version: number; validation_rules?: Json; canon_documents?: Json; canon_bible_summary?: Json | null; canon_bible_rules_only?: Json | null }
+        Update: { validation_rules?: Json; canon_documents?: Json; canon_bible_summary?: Json | null; canon_bible_rules_only?: Json | null }
+        Relationships: []
+      }
+      chapter_private_flags: {
+        Row: { chapter_id: string; story_id: string; flags: Json }
+        Insert: { chapter_id: string; story_id: string; flags: Json }
+        Update: { flags?: Json }
+        Relationships: []
+      }
+
       api_keys: {
         Row: {
           created_at: string
@@ -743,18 +1169,21 @@ export type Database = {
       }
       profiles: {
         Row: {
+          creator_enabled: boolean
           created_at: string
           id: string
           updated_at: string
           username: string
         }
         Insert: {
+          creator_enabled?: boolean
           created_at?: string
           id: string
           updated_at?: string
           username: string
         }
         Update: {
+          creator_enabled?: boolean
           created_at?: string
           id?: string
           updated_at?: string
@@ -762,8 +1191,67 @@ export type Database = {
         }
         Relationships: []
       }
+      gatekeeper_rulings: {
+        Row: {
+          id: string
+          story_id: string
+          turn_id: string
+          submission_id: string
+          adjudication_revision: number
+          input_hash: string
+          mode: string
+          source: string
+          verdict: Json
+          resolved_model: string | null
+          entity_id: string | null
+          proposal: string
+          private_context: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          story_id: string
+          turn_id: string
+          submission_id: string
+          adjudication_revision: number
+          input_hash: string
+          mode: string
+          source: string
+          verdict: Json
+          resolved_model?: string | null
+          entity_id?: string | null
+          proposal: string
+          private_context: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          turn_id?: string
+          submission_id?: string
+          adjudication_revision?: number
+          input_hash?: string
+          mode?: string
+          source?: string
+          verdict?: Json
+          resolved_model?: string | null
+          entity_id?: string | null
+          proposal?: string
+          private_context?: boolean
+          created_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "gatekeeper_rulings_story_id_fkey"; columns: ["story_id"]; isOneToOne: false; referencedRelation: "stories"; referencedColumns: ["id"] },
+          { foreignKeyName: "gatekeeper_rulings_entity_id_fkey"; columns: ["entity_id"]; isOneToOne: false; referencedRelation: "entities"; referencedColumns: ["id"] },
+          { foreignKeyName: "gatekeeper_rulings_turn_fkey"; columns: ["story_id", "turn_id"]; isOneToOne: false; referencedRelation: "turns"; referencedColumns: ["story_id", "id"] },
+          { foreignKeyName: "gatekeeper_rulings_submission_fkey"; columns: ["story_id", "submission_id", "turn_id"]; isOneToOne: false; referencedRelation: "submissions"; referencedColumns: ["story_id", "id", "turn_id"] },
+        ]
+      }
       proposals: {
         Row: {
+          turn_id: string | null
+          submission_id: string | null
+          adjudication_revision: number | null
           created_at: string
           entity_id: string | null
           gm_override: boolean
@@ -777,6 +1265,9 @@ export type Database = {
           verdict: string | null
         }
         Insert: {
+          turn_id?: string | null
+          submission_id?: string | null
+          adjudication_revision?: number | null
           created_at?: string
           entity_id?: string | null
           gm_override?: boolean
@@ -790,6 +1281,9 @@ export type Database = {
           verdict?: string | null
         }
         Update: {
+          turn_id?: string | null
+          submission_id?: string | null
+          adjudication_revision?: number | null
           created_at?: string
           entity_id?: string | null
           gm_override?: boolean
@@ -803,6 +1297,8 @@ export type Database = {
           verdict?: string | null
         }
         Relationships: [
+          { foreignKeyName: "proposals_turn_fkey"; columns: ["story_id", "turn_id"]; isOneToOne: false; referencedRelation: "turns"; referencedColumns: ["story_id", "id"] },
+          { foreignKeyName: "proposals_submission_fkey"; columns: ["story_id", "submission_id"]; isOneToOne: false; referencedRelation: "submissions"; referencedColumns: ["story_id", "id"] },
           {
             foreignKeyName: "proposals_entity_id_fkey"
             columns: ["entity_id"]
@@ -929,12 +1425,16 @@ export type Database = {
           created_at: string
           current_turn: number
           id: string
+          inherits_private_universe: boolean
           model_config: Json
           owner_id: string | null
+          resolution_config: Json | null
+          resolution_model: string | null
           spend_cap_usd: number | null
           status: string
           title: string
           turn_config: Json
+          universe_first_pinned_at: string | null
           universe_id: string | null
           universe_version: number | null
           updated_at: string
@@ -946,12 +1446,16 @@ export type Database = {
           created_at?: string
           current_turn?: number
           id?: string
+          inherits_private_universe?: boolean
           model_config?: Json
           owner_id?: string | null
+          resolution_config?: Json | null
+          resolution_model?: string | null
           spend_cap_usd?: number | null
           status?: string
           title: string
           turn_config?: Json
+          universe_first_pinned_at?: string | null
           universe_id?: string | null
           universe_version?: number | null
           updated_at?: string
@@ -963,12 +1467,16 @@ export type Database = {
           created_at?: string
           current_turn?: number
           id?: string
+          inherits_private_universe?: boolean
           model_config?: Json
           owner_id?: string | null
+          resolution_config?: Json | null
+          resolution_model?: string | null
           spend_cap_usd?: number | null
           status?: string
           title?: string
           turn_config?: Json
+          universe_first_pinned_at?: string | null
           universe_id?: string | null
           universe_version?: number | null
           updated_at?: string
@@ -1126,6 +1634,7 @@ export type Database = {
       }
       story_members: {
         Row: {
+          creator_settings: Json
           joined_at: string
           joined_via_invite: string | null
           role: string
@@ -1133,6 +1642,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          creator_settings?: Json
           joined_at?: string
           joined_via_invite?: string | null
           role: string
@@ -1140,6 +1650,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          creator_settings?: Json
           joined_at?: string
           joined_via_invite?: string | null
           role?: string
@@ -1270,6 +1781,7 @@ export type Database = {
       }
       submissions: {
         Row: {
+          source_creator_poll_id: string | null
           content: string
           entity_id: string | null
           id: string
@@ -1282,6 +1794,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          source_creator_poll_id?: string | null
           content: string
           entity_id?: string | null
           id?: string
@@ -1294,6 +1807,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          source_creator_poll_id?: string | null
           content?: string
           entity_id?: string | null
           id?: string
@@ -1306,6 +1820,13 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "submissions_source_creator_poll_id_fkey"
+            columns: ["source_creator_poll_id"]
+            isOneToOne: true
+            referencedRelation: "creator_polls"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "submissions_entity_id_fkey"
             columns: ["entity_id"]
@@ -1373,6 +1894,11 @@ export type Database = {
           failure_reason: string | null
           id: string
           mode: string
+          moderation_input_hash: string | null
+          moderation_source_turn_id: string | null
+          moderation_config: Json | null
+          moderation_claim: string | null
+          moderation_claim_until: string | null
           moderation_reason: string | null
           moderation_status: string | null
           partial_prose: string | null
@@ -1390,6 +1916,11 @@ export type Database = {
           failure_reason?: string | null
           id?: string
           mode?: string
+          moderation_input_hash?: string | null
+          moderation_source_turn_id?: string | null
+          moderation_config?: Json | null
+          moderation_claim?: string | null
+          moderation_claim_until?: string | null
           moderation_reason?: string | null
           moderation_status?: string | null
           partial_prose?: string | null
@@ -1407,6 +1938,11 @@ export type Database = {
           failure_reason?: string | null
           id?: string
           mode?: string
+          moderation_input_hash?: string | null
+          moderation_source_turn_id?: string | null
+          moderation_config?: Json | null
+          moderation_claim?: string | null
+          moderation_claim_until?: string | null
           moderation_reason?: string | null
           moderation_status?: string | null
           partial_prose?: string | null
@@ -1417,6 +1953,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "turns_moderation_source_fkey"
+            columns: ["story_id", "moderation_source_turn_id"]
+            isOneToOne: false
+            referencedRelation: "turns"
+            referencedColumns: ["story_id", "id"]
+          },
           {
             foreignKeyName: "turns_continues_chapter_id_fkey"
             columns: ["continues_chapter_id"]
@@ -1488,6 +2031,8 @@ export type Database = {
           progression_config: Json
           progression_model: string
           published_at: string
+          resolution_config: Json
+          resolution_model: string
           universe_id: string
           validation_rules: Json
           version: number
@@ -1502,6 +2047,8 @@ export type Database = {
           progression_config?: Json
           progression_model: string
           published_at?: string
+          resolution_config?: Json
+          resolution_model?: string
           universe_id: string
           validation_rules?: Json
           version: number
@@ -1516,6 +2063,8 @@ export type Database = {
           progression_config?: Json
           progression_model?: string
           published_at?: string
+          resolution_config?: Json
+          resolution_model?: string
           universe_id?: string
           validation_rules?: Json
           version?: number
@@ -1718,6 +2267,128 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_read_creator_data: {
+        Args: { p_story_id: string; p_creator_id: string }
+        Returns: boolean
+      }
+      confirm_creator_poll: {
+        Args: { p_poll_id: string; p_actor_id: string; p_entity_id: string; p_content: string }
+        Returns: Json
+      }
+      rotate_creator_link_token: {
+        Args: { p_story_id: string; p_creator_id: string; p_kind: string; p_token_hash: string }
+        Returns: Json
+      }
+      revoke_creator_link_token: {
+        Args: { p_story_id: string; p_creator_id: string; p_kind: string; p_actor_id: string }
+        Returns: Json
+      }
+      resolve_creator_link_token: {
+        Args: { p_token_hash: string }
+        Returns: Json
+      }
+      create_creator_poll_draft: {
+        Args: { p_story_id: string; p_creator_id: string; p_turn_id: string; p_entity_id: string; p_title: string; p_options: Json }
+        Returns: Json
+      }
+      open_creator_poll: {
+        Args: { p_poll_id: string; p_story_id: string; p_actor_id: string; p_duration_seconds: number; p_require_sign_in: boolean }
+        Returns: Json
+      }
+      cast_creator_poll_vote: {
+        Args: { p_poll_id: string; p_story_id: string; p_creator_id: string; p_voter_digest: string; p_option_id: string; p_signed_in: boolean }
+        Returns: Json
+      }
+      close_creator_poll: {
+        Args: { p_poll_id: string; p_story_id: string; p_actor_id: string }
+        Returns: Json
+      }
+      cancel_creator_poll: {
+        Args: { p_poll_id: string; p_story_id: string; p_actor_id: string }
+        Returns: Json
+      }
+      read_creator_poll_for_creator: {
+        Args: { p_poll_id: string; p_story_id: string; p_actor_id: string }
+        Returns: Json
+      }
+      read_creator_poll_snapshot: {
+        Args: { p_story_id: string; p_creator_id: string; p_poll_id?: string }
+        Returns: Json
+      }
+      set_creator_member_plugins: {
+        Args: { p_story_id: string; p_actor_id: string; p_plugins: Json }
+        Returns: Json
+      }
+      set_creator_member_approved: {
+        Args: { p_story_id: string; p_actor_id: string; p_member_id: string; p_approved: Json }
+        Returns: Json
+      }
+      set_story_resolution: {
+        Args: { p_story_id: string; p_actor_id: string; p_model: string | null; p_config: Json | null }
+        Returns: Database["public"]["Tables"]["stories"]["Row"]
+      }
+      record_dice_roll: {
+        Args: {
+          p_story_id: string; p_actor_id: string; p_turn_id: string; p_request_key: string
+          p_input_hash: string; p_dice_count: number; p_dice_sides: number; p_constant: number
+          p_faces: number[]; p_die_sum: number; p_modifier_total: number; p_total: number
+          p_modifiers: Json; p_entity_id: string | null; p_submission_id: string | null
+          p_check_key: string | null; p_objective: string | null; p_difficulty: string | null
+          p_target: number | null; p_outcome: string | null; p_success_count: number | null
+          p_binding: boolean; p_hidden: boolean; p_resolution_model: string | null
+          p_resolution_config: Json | null
+        }
+        Returns: Database["public"]["Tables"]["dice_rolls"]["Row"]
+      }
+      record_dice_override: {
+        Args: {
+          p_story_id: string; p_actor_id: string; p_roll_id: string
+          p_expected_head: string | null; p_replacement_outcome: string; p_reason: string
+        }
+        Returns: Database["public"]["Tables"]["dice_roll_overrides"]["Row"]
+      }
+      record_gatekeeper_ruling: {
+        Args: {
+          p_story_id: string; p_turn_id: string; p_submission_id: string; p_input_hash: string
+          p_mode: string; p_source: string; p_verdict: Json; p_resolved_model: string | null
+          p_entity_id: string | null; p_proposal: string; p_private_context: boolean
+        }
+        Returns: Database["public"]["Tables"]["gatekeeper_rulings"]["Row"]
+      }
+
+      moderation_submission_hash: { Args: { p_turn_id: string }; Returns: string }
+      recover_turn_moderation: {
+        Args: { p_turn_id: string; p_actor_id: string }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+      }
+      begin_turn_moderation: {
+        Args: { p_turn_id: string; p_actor_id: string; p_lock?: boolean }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+      }
+      complete_turn_moderation: {
+        Args: { p_turn_id: string; p_actor_id: string; p_claim: string; p_verdict: string; p_reason: string }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+      }
+      fail_turn_moderation: {
+        Args: { p_turn_id: string; p_actor_id: string; p_claim: string }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+      }
+      claim_moderated_generation: {
+        Args: { p_turn_id: string; p_actor_id: string }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+      }
+
+      can_read_private_story: { Args: { target_story: string }; Returns: boolean }
+      can_read_private_universe: { Args: { target_universe: string; target_version: number }; Returns: boolean }
+      save_universe_version: {
+        Args: { p_owner_id: string; p_universe_id: string | null; p_version_data: Json; p_private_data: Json }
+        Returns: Database["public"]["Tables"]["universe_versions"]["Row"]
+      }
+      publish_chapter_with_private_flags: {
+        Args: { p_turn_id: string; p_prose: string; p_entity_ids: string[]; p_validation_report: Json; p_private_flags: Json }
+        Returns: Database["public"]["Tables"]["chapters"]["Row"]
+      }
+
       _apply_ledger_operations: {
         Args: { p_ledger: Json; p_operations: Json }
         Returns: Json
@@ -1909,6 +2580,8 @@ export type Database = {
           progression_config: Json
           progression_model: string
           published_at: string
+          resolution_config: Json
+          resolution_model: string
           universe_id: string
           validation_rules: Json
           version: number
@@ -1922,23 +2595,7 @@ export type Database = {
       }
       continue_fight_turn: {
         Args: { p_chapter_id: string; p_story_id: string }
-        Returns: {
-          attempt_count: number
-          continues_chapter_id: string | null
-          created_at: string
-          deadline: string | null
-          failure_reason: string | null
-          id: string
-          mode: string
-          moderation_reason: string | null
-          moderation_status: string | null
-          partial_prose: string | null
-          scene_setup: string | null
-          status: string
-          story_id: string
-          turn_number: number
-          updated_at: string
-        }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
         SetofOptions: {
           from: "*"
           to: "turns"
@@ -2000,6 +2657,46 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      pin_first_universe_for_story: {
+        Args: { p_story_id: string; p_owner_id: string; p_universe_id: string; p_version: number }
+        Returns: Database["public"]["Tables"]["stories"]["Row"]
+        SetofOptions: {
+          from: "*"
+          to: "stories"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      load_private_universe_for_story: {
+        Args: { p_story_id: string; p_universe_id: string; p_version: number }
+        Returns: Database["public"]["Tables"]["universe_version_private"]["Row"][]
+        SetofOptions: {
+          from: "*"
+          to: "universe_version_private"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      load_private_universe_for_owner: {
+        Args: { p_owner_id: string; p_universe_id: string; p_version: number }
+        Returns: Database["public"]["Tables"]["universe_version_private"]["Row"][]
+        SetofOptions: {
+          from: "*"
+          to: "universe_version_private"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      load_private_universe_for_viewer: {
+        Args: { p_story_id: string; p_universe_id: string; p_version: number }
+        Returns: Database["public"]["Tables"]["universe_version_private"]["Row"][]
+        SetofOptions: {
+          from: "*"
+          to: "universe_version_private"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       create_story: {
         Args: {
           p_content_rating: string
@@ -2016,6 +2713,7 @@ export type Database = {
           created_at: string
           current_turn: number
           id: string
+          inherits_private_universe: boolean
           model_config: Json
           owner_id: string | null
           spend_cap_usd: number | null
@@ -2044,6 +2742,8 @@ export type Database = {
           p_owner_id: string
           p_progression_config?: Json
           p_progression_model: string
+          p_resolution_config?: Json
+          p_resolution_model?: string
           p_validation_rules?: Json
         }
         Returns: {
@@ -2056,6 +2756,8 @@ export type Database = {
           progression_config: Json
           progression_model: string
           published_at: string
+          resolution_config: Json
+          resolution_model: string
           universe_id: string
           validation_rules: Json
           version: number
@@ -2135,23 +2837,8 @@ export type Database = {
       }
       open_turn: {
         Args: { p_mode?: string; p_scene_setup?: string; p_story_id: string }
-        Returns: {
-          attempt_count: number
-          continues_chapter_id: string | null
-          created_at: string
-          deadline: string | null
-          failure_reason: string | null
-          id: string
-          mode: string
-          moderation_reason: string | null
-          moderation_status: string | null
-          partial_prose: string | null
-          scene_setup: string | null
-          status: string
-          story_id: string
-          turn_number: number
-          updated_at: string
-        }
+        Returns: Database["public"]["Tables"]["turns"]["Row"]
+
         SetofOptions: {
           from: "*"
           to: "turns"
@@ -2208,6 +2895,8 @@ export type Database = {
           p_owner_id: string
           p_progression_config?: Json
           p_progression_model: string
+          p_resolution_config?: Json
+          p_resolution_model?: string
           p_universe_id: string
           p_validation_rules?: Json
         }
@@ -2221,6 +2910,8 @@ export type Database = {
           progression_config: Json
           progression_model: string
           published_at: string
+          resolution_config: Json
+          resolution_model: string
           universe_id: string
           validation_rules: Json
           version: number
@@ -2300,6 +2991,7 @@ export type Database = {
           created_at: string
           current_turn: number
           id: string
+          inherits_private_universe: boolean
           model_config: Json
           owner_id: string | null
           spend_cap_usd: number | null

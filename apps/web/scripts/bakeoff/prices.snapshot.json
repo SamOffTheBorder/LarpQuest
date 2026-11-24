@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-22",
+  "note": "Copied from handoffs/2026-11-22-done-model-role-research.md section 4. Manager refreshes this snapshot from the live list. Quality, policy, speed and image maxima UNVERIFIED.",
+  "models": {
+    "anthropic/claude-opus-5.5": {
+      "inputPerMillion": 4,
+      "outputPerMillion": 20
+    },
+    "google/gemini-4-neon": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15
+    },
+    "anthropic/claude-sonnet-5.5": {
+      "inputPerMillion": 2,
+      "outputPerMillion": 10
+    },
+    "x-ai/grok-4.7": {
+      "inputPerMillion": 2,
+      "outputPerMillion": 6
+    },
+    "openai/gpt-6.1-terra": {
+      "inputPerMillion": 1,
+      "outputPerMillion": 5
+    },
+    "deepseek/deepseek-v4-pro-0813": {
+      "inputPerMillion": 1.32,
+      "outputPerMillion": 3.96
+    },
+    "google/gemini-3.8-flash": {
+      "inputPerMillion": 0.825,
+      "outputPerMillion": 4.125
+    },
+    "mistralai/mistral-large-4-0": {
+      "inputPerMillion": 0.7,
+      "outputPerMillion": 2.1
+    },
+    "z-ai/glm-5.3": {
+      "inputPerMillion": 0.07,
+      "outputPerMillion": 1.4
+    },
+    "deepseek/deepseek-v4.1-flash": {
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.199
+    },
+    "aion-labs/aion-2.0": {
+      "inputPerMillion": 0.8,
+      "outputPerMillion": 1.6
+    },
+    "aion-labs/aion-3.5": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 6
+    },
+    "thedrummer/cydonia-24b-v4.1": {
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 0.5
+    },
+    "anthropic/claude-haiku-5.5": {
+      "inputPerMillion": 0.1,
+      "outputPerMillion": 0.5
+    },
+    "openai/gpt-6-luna": {
+      "inputPerMillion": 0.1,
+      "outputPerMillion": 0.5
+    },
+    "nvidia/nemotron-3.5-lightning": {
+      "inputPerMillion": 0.07,
+      "outputPerMillion": 0.2
+    },
+    "inference-net/schematron-v2-turbo": {
+      "inputPerMillion": 0.03,
+      "outputPerMillion": 0.15
+    },
+    "z-ai/glm-5.3-flash": {
+      "inputPerMillion": 0.15,
+      "outputPerMillion": 0.5
+    },
+    "inclusionai/ling-3.2-flash:free": {
+      "inputPerMillion": 0,
+      "outputPerMillion": 0
+    },
+    "baidu/ernie-5.5-flash-preview:free": {
+      "inputPerMillion": 0,
+      "outputPerMillion": 0
+    },
+    "particle-ai/particle-1:free": {
+      "inputPerMillion": 0,
+      "outputPerMillion": 0
+    },
+    "typesafe/jev-router": null,
+    "google/gemini-2.5-flash-image": {
+      "imageOutputPerMillion": 30,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "google/gemini-3.1-flash-lite-image": {
+      "imageOutputPerMillion": 30,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "google/gemini-3.1-flash-image": {
+      "imageOutputPerMillion": 60,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "google/gemini-nano-banana-2.1": {
+      "imageOutputPerMillion": 30,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "google/gemini-3-pro-image": {
+      "imageOutputPerMillion": 120,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "openai/gpt-5.4-image-2": {
+      "imageOutputPerMillion": 30,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    },
+    "openai/gpt-5-image-mini": {
+      "imageOutputPerMillion": 8,
+      "inputPerMillion": null,
+      "outputPerMillion": null
+    }
+  }
+}

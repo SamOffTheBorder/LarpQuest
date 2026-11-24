@@ -223,6 +223,22 @@ const {
 const { PremiseDraftNotFoundError } = await import('@/lib/engine/premise-drafts');
 const { effectiveContent, fromGenerated } = await import('@/lib/engine/premise-schema');
 
+describe('premise model configuration', () => {
+  it.each([false, true])('preserves each legacy preset model (local=%s)', async (useLocalModelPreset) => {
+    const { premiseModelConfig } = await import('@/lib/engine/premise');
+    const { premiseInputSchema } = await import('@/lib/engine/premise-schema');
+    const { MODEL_ROLES, resolveModel } = await import('@/lib/ai/roles');
+    const strict = 'ollama/huihui_ai/dolphin3-abliterated:8b-llama3.1-q4_K_M';
+    const text = 'ollama/huihui_ai/qwen3-abliterated:14b-q4_K_M';
+    const fast = [strict, 'anthropic/claude-haiku-4.5', 'anthropic/claude-haiku-4.5', 'openrouter/free', 'openrouter/free', 'openrouter/free', 'openrouter/free', strict, text, text, strict, 'openai/text-embedding-3-small', strict, 'google/gemini-2.5-flash-image', 'kling-v2.1', text];
+    const local = [strict, strict, strict, strict, strict, strict, text, strict, text, text, strict, 'openai/text-embedding-3-small', text, 'google/gemini-2.5-flash-image', 'kling-v2.1', text];
+    const input = premiseInputSchema.parse({ pitch: 'A story', contentRating: 'teen', useLocalModelPreset });
+    const resolved = MODEL_ROLES.map((role) => resolveModel(role, premiseModelConfig(input)));
+    expect(resolved.map((item) => item.model)).toEqual(useLocalModelPreset ? local : fast);
+    expect(resolved.map((item) => item.usedFallback)).toEqual([false, false, false, false, false, false, false, false, false, false, false, true, false, true, true, false]);
+  });
+});
+
 const OWNER = 'user-1';
 
 /** Let a fire-and-forget `void promise.catch(...)` settle before asserting. */
@@ -337,6 +353,14 @@ describe('generatePremise', () => {
     const config = state.modelConfigs[0] as Record<string, string>;
     expect(config.premise).toBe('openrouter/free');
     expect(config.validator).toContain('ollama/');
+  });
+
+  it.each([{}, { model: 'opus' as const, effort: 'high' as const }])('uses subscription for premise generation: %o', async (subscriptionChoice) => {
+    const id = seedDraft({ input: { pitch: 'A heist', settingSketch: '', toneNotes: '', mustInclude: '', mustAvoid: '', castSize: 2, contentRating: 'teen', universeId: null, useLocalModelPreset: false, subscriptionChoice } });
+    state.modelResponses.push(generated);
+    await generatePremise(id, OWNER);
+    const { claudeSubscriptionModelConfig } = await import('@/lib/ai/roles');
+    expect(state.modelConfigs[0]).toEqual(claudeSubscriptionModelConfig(subscriptionChoice.model ? { model: subscriptionChoice.model, effort: subscriptionChoice.effort } : undefined));
   });
 
   it('resolves the premise model from the local preset when the GM chose it', async () => {
