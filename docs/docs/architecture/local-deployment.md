@@ -60,9 +60,45 @@ Supabase's local mail server (Mailpit), printed as part of `supabase start`'s
 own output under `MAILPIT_URL` (defaults to `http://127.0.0.1:54324`).
 
 A double-clickable launcher, `storyforge-local.bat` at the repo root,
-automates all of the above (prerequisite checks, `supabase start`, generating
-`.env.development.local` on first run, starting the dev server, opening the
-browser) — see its own comments for what it assumes.
+automates all of the above. It checks Docker, Ollama, Node and the `claude`
+command, runs `supabase start`, generates `.env.development.local` on first
+run, then opens three console windows: the Claude bridge
+(`apps/web/scripts/claude-bridge.mjs`), Inngest (`npm run dev:inngest`, which
+runs the universe research pipeline; without it "Build the world" queues its
+jobs and nothing picks them up) and the web UI. The web UI runs on port 3100,
+not 3000, and the launcher opens `http://localhost:3100`. Closing the three
+windows stops the app; Supabase keeps running until `npx supabase stop`. See
+the launcher's own comments for what it assumes.
+
+### Launching with Voice Lab
+
+`storyforge-voice-lab.bat` at the repo root starts two existing launchers in
+separate windows: `storyforge-local.bat` and
+`experiments/voice-lab/voice-lab.bat`. It refuses to start either if one of
+the two files is missing. The Voice Lab launcher checks for its Python
+environment (`tts-service/.venv`) and Node, then starts the text-to-speech
+service and the Voice Lab web UI (`http://localhost:5173`); the combined
+launcher sets `VOICE_LAB_NO_BROWSER=1` so only StoryForge opens a browser.
+
+A GM reaches Voice Lab from the story page through the **Voice Lab** button,
+which opens `/stories/<storyId>/voice-lab`. That page checks the Voice Lab
+service at `http://localhost:8000/health`, syncs the story's active character
+entities (`/api/stories/<storyId>/voice-lab/snapshot`) and embeds the Voice Lab
+UI in a frame. The `experiments/` folder is git-ignored, so the standalone
+Voice Lab app is not part of the tracked repository; the StoryForge side of
+the integration is.
+
+## Using your Claude subscription
+
+You can use your Claude subscription for StoryForge's text roles on this computer. Install the Claude Code program and sign in on this computer, then start StoryForge with `storyforge-local.bat`. The launcher starts a small local helper program (the Claude bridge, listening on `http://127.0.0.1:8791`) and passes it a new token for that session. If `claude` is not on the path, the launcher warns that subscription roles will fail. This option works on this computer, not on a hosted site.
+
+Story settings shows the bridge's health in the deployment preflight badge: "Claude bridge available" with a version, or "Claude bridge unavailable" with the step to fix it (start with `storyforge-local.bat`, or run `node scripts/claude-bridge.mjs` in `apps/web`).
+
+In a story's Model settings, choose **Use my Claude subscription for everything**. Pick **Recommended mix**, or choose a model and an effort level; **Default** uses the program's default effort. You can also choose a Claude subscription model and effort for an individual text tier or role. Explicit role choices take precedence over tiers.
+
+If the subscription usage limit is reached, the turn fails with a clear message and can be retried after the limit resets; submissions are retained. Calls record zero cost, so spend caps do not see subscription usage. Embeddings, images and video do not use the subscription. When no OpenRouter key is configured, memory search of older chapters is skipped if the memory search model uses OpenRouter, as all memory search models do today.
+
+The helper cannot stop the Claude Code program from adding its working folder name, the date, the model name and the owner's email address to what the model sees. The model is told never to mention them, but could still repeat them in prose.
 
 ## Which models, and why
 

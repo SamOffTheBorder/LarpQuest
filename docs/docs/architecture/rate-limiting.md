@@ -40,12 +40,21 @@ skip is not a limit.
 | `universe_draft_create` | 5 / hour | user id |
 | `turn_generate` | 30 / hour | user id |
 | `invite_create` | 20 / hour | user id |
+| `viewer_join` | 20 / 5 min | IP |
+| `viewer_vote` | 30 / min | scoped browser digest |
+| `viewer_vote_ip` | 120 / min | IP |
+| `creator_poll_start` | 10 / hour | creator and story |
+| `creator_link_create` | 20 / hour | creator and story |
+| `creator_public_ip` | 1200 / min | IP |
+| `creator_public_read` | 120 / min | scoped browser identity or overlay token hash |
 
 Not tuned against production traffic — none exists yet. Set to be generous for
 someone working normally and tight for a script; revisit once real usage data
 exists.
 
 ## Fails open
+
+Each policy explicitly declares `failClosed`; all current policies set it to `false`.
 
 A `UsageRecorder` failure is swallowed and a `BudgetGuard` failure refuses the
 call — deliberately opposite choices, explained in `spend-caps.md`. Rate
@@ -57,8 +66,8 @@ unenforced seconds of a rate limit is not a comparable risk.
 
 ## Sign-in has no session to key on
 
-Every other limited action runs after `requireUser()`, so it is keyed by
-`user.id`. Sign-in is how a session comes to exist, so it is keyed by IP
+Sign-in is keyed by IP before a session exists; creator public routes also use IP and verified audience identities.
+Sign-in
 instead — `lib/request-ip.ts` reads `x-forwarded-for`, set by Vercel's edge
 network and most reverse proxies. A request that reaches the app directly
 (local dev, a misconfigured proxy) has no such header and falls back to a

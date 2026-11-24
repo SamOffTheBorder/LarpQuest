@@ -2,6 +2,7 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 
 const sidebars: SidebarsConfig = {
   docsSidebar: [
+    'showcase',
     'intro',
     {
       type: 'category',
@@ -19,8 +20,10 @@ const sidebars: SidebarsConfig = {
         'architecture/context-assembly',
         'architecture/memory-and-context',
         'architecture/validation-gatekeeping',
+        'architecture/model-bakeoff',
         'architecture/world-advisor',
         'architecture/multiplayer',
+        'architecture/creator-mode-and-viewer-polls',
         'architecture/turn-modes',
         'architecture/media-generation',
         'architecture/search-export-sharing',
@@ -29,6 +32,7 @@ const sidebars: SidebarsConfig = {
         'architecture/account-deletion',
         'architecture/rate-limiting',
         'architecture/error-tracking',
+        'architecture/cloudflare-deployment',
       ],
     },
     {

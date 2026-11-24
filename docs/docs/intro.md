@@ -6,6 +6,10 @@ title: Introduction
 
 # StoryForge
 
+:::tip Start here
+New to this project? The **[Showcase](/showcase)** gives a short tour: a plain-English overview, the architecture, the AI gateway, data safety, and a real bug fix.
+:::
+
 **A universe-agnostic, multiplayer, AI-driven collaborative fiction engine.**
 
 StoryForge runs long-form collaborative stories in any fictional universe. A group creates a universe, claims characters, submits what they do each turn, and the engine writes the chapter — while keeping the world coherent across dozens of chapters.
@@ -34,7 +38,7 @@ Every architectural decision in this project traces back to one of these. If a d
 ## Repository layout
 
 ```
-apps/web/     Next.js 15 App Router — the engine and UI
+apps/web/     Next.js 16 App Router — the engine and UI
 docs/         This documentation site (Docusaurus)
 openspec/     Spec-driven change proposals
 STORYFORGE_BUILD_PLAN.md      The authoritative implementation spec
@@ -47,4 +51,4 @@ UNIVERSAL_STORY_GM_PROMPT.md  The single-chat prototype this productizes
 
 ## Current status
 
-Phase 1 (Generic Core) is specified and ready to implement. See [Phase 1](/phases/phase-1-generic-core) for the proposal, specs, design, and task breakdown, all tracked in `openspec/changes/phase-1-generic-core/`.
+All eight build phases have working code in `apps/web`. The [Build Order](/phases/build-order) page lists each phase, and each phase page covers its proposal, specs, design, and tasks.

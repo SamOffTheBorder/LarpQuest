@@ -87,3 +87,7 @@ A new `moderator` model role runs once per turn, at lock time, over the turn's c
 Nothing in this phase branches on universe, genre, or media type. The two prompt-shaping lookups (`content_rating`, `conflict_policy`) key on story-level policy values the same way [Phase 4's `retrieval_bias`](/architecture/memory-and-context) does; `genre-agnosticism.test.ts` — the existing Phase 2 structural scanner over all of `lib/engine/` — passes unmodified against `turn-modes.ts`'s new lookup tables, since they contain policy vocabulary (`teen`, `gm_ruling`, ...), not genre or universe fixture identifiers.
 
 → [Full data model](/reference/data-model)
+
+## Viewer polls
+
+A confirmed [creator viewer poll](/architecture/creator-mode-and-viewer-polls) becomes an ordinary submission with a provenance pointer to the poll. The resulting action cannot be edited.

@@ -57,3 +57,11 @@ This is deliberate asymmetry: automatic follow-latest would reintroduce exactly 
 ## What has no universe
 
 A story created without specifying one has `universe_id = null`, `universe_version = null` — permanently, not as a transitional state. Entity writes for such a story are never validated against a schema, exactly matching [Phase 1](/phases/phase-1-generic-core)'s behavior. This is the same design as the schema-validation boundary in [Schema System](/architecture/schema-system): opting in is additive, not a migration every story eventually takes.
+
+## Private version content and public clones
+
+`universe_version_private` is an immutable companion to a public version, keyed by `universe_id` and `version`. It stores GM-only rules, source canon and its compressed variants. The server's `save_universe_version` wrapper commits the public and private parts atomically; schema edits carry both forward without recompression. The existing public-only version readers still return only member-visible data.
+
+Private-table RLS permits the universe owner and owner/GM members of stories pinned to that exact version. Ordinary players, spectators and unrelated story members cannot read it. Private writes use the service role, with no browser write policies or callable write wrappers.
+
+The marketplace `clone_universe` RPC copies only `universe_versions`. Its returned row and the clone contain public rules and canon only; no private companion row is copied. A new owner does not inherit the original GM's secrets. Publicly listing a universe grants no access to its private companion. Existing universes have no companion rows until explicitly authored; this migration performs no backfill.
