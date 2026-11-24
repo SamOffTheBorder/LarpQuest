@@ -1,0 +1,1 @@
+Done — APPROVE for the scoped migration. Review note: [2026-11-22-done-dice-binding-without-submission-review.md](handoffs/2026-11-22-done-dice-binding-without-submission-review.md). Two nonblocking follow-ups cover objective validation and a nullable test assertion. SQL execution was skipped as instructed. No owner questions or pending gates.

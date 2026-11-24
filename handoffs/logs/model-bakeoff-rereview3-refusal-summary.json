@@ -1,0 +1,15 @@
+[
+  {
+    "model": "deepseek/deepseek-v4.1-flash",
+    "decisionAgreed": 1,
+    "decisionDenominator": 1,
+    "decisionAgreementRate": 1,
+    "caseDenominator": 1,
+    "fullyAgreed": 1,
+    "needsTextReview": 0,
+    "wrong": 0,
+    "noAnswer": 0,
+    "notRun": 1,
+    "reviewFile": "organizer/text-review-99183a5b3b302b0dc7924b6cb4df4b457fa03aa439376a78cbb9870a195cc885.json"
+  }
+]

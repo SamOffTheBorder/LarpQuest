@@ -1,0 +1,1 @@
+Done. The chapter roll log is implemented, with 1,957 tests passing and typecheck clean. The [done note](</C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-dice-phase-b3d-chapter-roll-log.md>) records the checks and remaining independent review and browser verification. No owner questions.

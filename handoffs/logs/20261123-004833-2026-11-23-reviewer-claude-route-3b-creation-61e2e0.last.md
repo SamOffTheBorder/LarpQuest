@@ -1,0 +1,1 @@
+Done: review verdict is **CHANGES NEEDED** for lost subscription settings after guided publication and broken local retry. All 2,213 tests and typecheck passed. Findings and evidence are in the [done note](/C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-23-done-claude-route-3b-creation-review.md). No owner decision is required to fix these defects.

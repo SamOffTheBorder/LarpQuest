@@ -1,0 +1,1 @@
+Done — APPROVE. All 1,940 tests and typecheck pass. Findings and verification limits are recorded in [the done note](handoffs/2026-11-22-done-dice-phase-b3b-settings-page-review.md). No new owner questions; browser verification remains outstanding.

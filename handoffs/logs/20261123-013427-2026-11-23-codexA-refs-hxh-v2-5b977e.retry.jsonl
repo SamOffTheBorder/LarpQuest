@@ -1,0 +1,14 @@
+﻿{"type":"thread.started","thread_id":"01a20753-f766-7ac1-ae68-d42af7abb8bb"}
+codex.exe : 2026-11-23T07:34:34.371969Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel 
+closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer 
+resource_metadata=\"https://mcp.higgsfield.ai/.well-known/oauth-protected-resource/mcp\", scope=\"openid email 
+offline_access\"" })
+At C:\Users\blaze\.agents\bin\codex-dispatch.ps1:296 char:17
++       $prompt | & $exe exec @(Get-Common $last) - *> $events
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (2026-11-23T07:3...ne_access\"" }):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+{"type":"turn.started"}
+{"type":"error","message":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 28th, 2026 1:09 PM."}
+{"type":"turn.failed","error":{"message":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 28th, 2026 1:09 PM."}}

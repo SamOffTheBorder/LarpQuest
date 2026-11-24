@@ -1,0 +1,60 @@
+describe('Reviewer re-review 4 independent accounting scenarios',()=>{
+  const scenarios=[
+    {name:'previous-second-case-refusal',refuse:2},
+    {name:'first-case-refusal',refuse:1},
+    {name:'middle-case-refusal',refuse:26},
+    {name:'last-case-refusal',refuse:51},
+    {name:'billing-stop',stop:'billing'},
+    {name:'route-stop',stop:'route'},
+    {name:'sent-transport-failure',stop:'transport'},
+    {name:'preflight-excluded',stop:'excluded'},
+    {name:'clean',stop:'clean'},
+    {name:'parse-failures',stop:'parse'},
+    {name:'text-review',stop:'text-review'},
+  ];
+  it.each(scenarios)('$name',async(scenario)=>{
+    const box=sandbox([{id,mode:'judge'}]);
+    const mock=provider({absent:scenario.stop==='excluded',malformed:scenario.stop==='parse'});
+    const preflight=await runBakeoff([...box.args,'--offline'],{print:()=>{}});
+    const bound=preflight.plan[0]!.bound!;
+    const ledger={spentUsd:scenario.refuse===1?100:0};let sent=0;
+    const fetchImpl:typeof fetch=async(url,init)=>{
+      if(String(url).endsWith('/models'))return mock.fetchImpl(url,init);
+      sent++;
+      if(scenario.stop==='transport'&&sent===2)throw new Error('Synthetic transport rejection');
+      const response=await mock.fetchImpl(url,init);
+      if(scenario.refuse&&sent===scenario.refuse-1)ledger.spentUsd=100-bound/2;
+      if((scenario.stop==='billing'||scenario.stop==='route')&&sent===2){
+        const data=await response.json();if(scenario.stop==='billing')delete data.usage;else data.model='other/model';return Response.json(data);
+      }
+      if(scenario.stop==='text-review'&&sent===1){const data=await response.json();const answer=JSON.parse(data.choices[0].message.content);answer.reason='Fresh prose for a human to assess.';data.choices[0].message.content=JSON.stringify(answer);return Response.json(data);}
+      return response;
+    };
+    const result=await runBakeoff(box.paid,{fetchImpl,budgetState:ledger,apiKey:'test-secret',print:()=>{}});
+    const summary=JSON.parse(readFileSync(join(result.out!,'organizer/scoring-summary.json'),'utf8'))[0];
+    const model=JSON.parse(readFileSync(join(result.out!,'organizer/model-metrics.json'),'utf8'))[0];
+    const planned=scenario.stop==='excluded'?0:51;
+    let expected=[51,0,0,0,0];
+    if(scenario.refuse)expected=[scenario.refuse-1,0,0,1,51-scenario.refuse];
+    else if(['billing','route'].includes(scenario.stop??''))expected=[2,0,0,0,49];
+    else if(scenario.stop==='transport')expected=[1,0,1,0,49];
+    else if(scenario.stop==='excluded')expected=[0,0,0,0,0];
+    else if(scenario.stop==='parse')expected=[0,0,51,0,0];
+    else if(scenario.stop==='text-review')expected=[50,1,0,0,0];
+    const counts=summary.caseCounts;
+    expect([counts.sentFullyAgreed,counts.sentNeedsTextReview,counts.sentWrong,counts.notSentReservationRefused,counts.notSentRunStopped]).toEqual(expected);
+    expect(expected.reduce((a,b)=>a+b,0)).toBe(planned);expect(counts.planned).toBe(planned);expect(model.caseCounts).toEqual(counts);
+    expect(result.metrics).toHaveLength(planned);expect(new Set(result.metrics.map(m=>m.caseKey)).size).toBe(planned);
+    const sentRows=result.metrics.filter(m=>m.attempts>0),unsentRows=result.metrics.filter(m=>m.attempts===0);
+    expect(sentRows).toHaveLength(expected[0]+expected[1]+expected[2]);
+    expect(unsentRows.every(m=>m.score===null&&m.firstZod===null&&m.eventualZod===null&&m.outcomes.length===0)).toBe(true);
+    expect(summary.caseDenominator).toBe(sentRows.length);expect(summary.wrong).toBe(expected[2]);
+    expect(summary.notRun).toBe(expected[3]+expected[4]);
+    expect(summary.decisionDenominator).toBe(sentRows.filter(m=>m.score?.decision.applicable).length);
+    const report=readFileSync(join(result.out!,'report.md'),'utf8');
+    expect(report).toContain(`${expected[0]} fully; ${expected[1]} review; ${expected[2]} wrong; ${expected[3]} refused; ${expected[4]} stopped of ${planned} planned`);
+    const evidence={scenario:scenario.name,sentPhysicalRequests:sent,counts,decisionAgreed:summary.decisionAgreed,decisionDenominator:summary.decisionDenominator,sentDenominator:summary.caseDenominator,noAnswer:summary.noAnswer,uniqueCaseKeys:new Set(result.metrics.map(m=>m.caseKey)).size};
+    writeFileSync(`../../handoffs/logs/model-bakeoff-rereview4-${scenario.name}.json`,JSON.stringify(evidence,null,2));
+    writeFileSync(`../../handoffs/logs/model-bakeoff-rereview4-${scenario.name}-report.md`,report);
+  });
+});

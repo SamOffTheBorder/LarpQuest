@@ -1,0 +1,1 @@
+Partly done: implementation complete; 1,502 tests, typecheck, and OpenSpec pass. SQL remains unrun. [Done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-creator-polls-part1-schema.md). Manager question: authorize the out-of-scope RLS audit exception required for the policy-free votes table.

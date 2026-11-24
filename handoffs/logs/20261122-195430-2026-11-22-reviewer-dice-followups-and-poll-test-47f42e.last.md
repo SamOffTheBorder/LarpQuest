@@ -1,0 +1,1 @@
+Done. Part A: CHANGES NEEDED for one test gap; Part B: APPROVE. All 1,877 tests and typecheck passed. Findings recorded in [the done note](handoffs/2026-11-22-done-dice-followups-and-poll-test-review.md). No owner questions.

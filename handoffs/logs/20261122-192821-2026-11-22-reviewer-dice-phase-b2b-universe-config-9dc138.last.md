@@ -1,0 +1,1 @@
+Blocked: the named reviewer handoff is missing. Recorded the blocker and skipped checks in the [done note](handoffs/2026-11-22-done-dice-phase-b2b-universe-config-review.md). No owner questions; the Manager must restore the handoff or provide the correct path and redispatch.

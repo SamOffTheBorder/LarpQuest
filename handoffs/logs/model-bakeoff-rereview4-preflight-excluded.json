@@ -1,0 +1,17 @@
+{
+  "scenario": "preflight-excluded",
+  "sentPhysicalRequests": 0,
+  "counts": {
+    "planned": 0,
+    "sentFullyAgreed": 0,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 0,
+    "notSentReservationRefused": 0,
+    "notSentRunStopped": 0
+  },
+  "decisionAgreed": 0,
+  "decisionDenominator": 0,
+  "sentDenominator": 0,
+  "noAnswer": 0,
+  "uniqueCaseKeys": 0
+}

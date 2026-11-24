@@ -1,0 +1,17 @@
+{
+  "scenario": "text-review",
+  "sentPhysicalRequests": 51,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 50,
+    "sentNeedsTextReview": 1,
+    "sentWrong": 0,
+    "notSentReservationRefused": 0,
+    "notSentRunStopped": 0
+  },
+  "decisionAgreed": 51,
+  "decisionDenominator": 51,
+  "sentDenominator": 51,
+  "noAnswer": 0,
+  "uniqueCaseKeys": 51
+}

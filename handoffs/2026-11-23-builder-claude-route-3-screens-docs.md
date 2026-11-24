@@ -1,0 +1,47 @@
+# Handoff: Claude subscription route, part 3: choosing it in the app, and the docs
+
+**From:** Manager  **To:** Builder  **Date:** 2026-11-23
+**Project:** C:\Users\blaze\OneDrive\Desktop\Projects\LarpQuest  **Task id:** `claude-subscription-route` tasks 2.4 and 2.5
+**Depends on:** part 2 (`handoffs/2026-11-23-done-claude-route-2-gateway.md`): read its list of exported names first and import them; do not redefine any.
+
+## Goal
+The engine can now run a text role on the owner's Claude subscription when its model string is `claude-code/<model>[@<effort>]`. This job lets a person choose that without typing strings: one preset for everything, and a model and an effort level per role or per tier, both when creating a story and in a story's model settings. The owner's words: "my Claude subscription, but I should be allowed to pick model and effort too". Then document the route.
+
+## Read first
+- `openspec/changes/claude-subscription-route/design.md` (D1, D3a, D5, D6) and the spec requirement "Choosing Claude subscription models and effort"
+- Part 2's done note and `apps/web/src/lib/ai/roles.ts` (the new exports, `MODEL_TIER_ROLES`, `CONFIGURABLE_TEXT_ROLES`, the existing presets)
+- Story settings: `apps/web/src/app/stories/[storyId]/role-model-picker.tsx`, `model-settings.tsx`, `settings-actions.ts` (`applyProfile` and the three preset actions near lines 260 to 320), `settings-actions.test.ts`, `settings/page.tsx`
+- Story creation: `apps/web/src/app/stories/new/premise-model-grid.tsx`, `intent-form.tsx`, `actions.ts`, `guided-actions.ts` and its test, `page.tsx`; follow `useLocalModelPreset` and `modelPreset` (`'local' | 'hosted'`) everywhere they go (story creation in `apps/web/src/lib/engine/stories.ts`, the premise call, the research pipeline's `runStage` and its stored preset): list every place in the done note
+- `apps/web/AGENTS.md` (Next.js 16), `apps/web/src/lib/engine/field-vocabulary.ts` only as an example of plain wording kept in one place
+- Docs: `docs/docs/architecture/local-deployment.md`, `docs/docs/reference/model-roles.md`; docs rules in `CLAUDE.md` (root-relative links, no brace outside code, no custom heading ids)
+
+## Manager decisions (binding)
+1. **Picker.** In `role-model-picker.tsx` the choices gain a group "Claude subscription (this computer)" listing `CLAUDE_CODE_MODELS`. When a subscription model is selected, a second control "Effort" appears with "Default" plus `CLAUDE_CODE_EFFORTS`; the submitted value for the role or tier is the string built by `formatClaudeCodeModel`. A stored `claude-code/…` value is shown as selected with its effort (parse with `parseClaudeCodeModel`); a stored value whose model is not in the list (a full model id) shows through the existing custom path. The custom text field accepts any valid `claude-code/…` string and shows the parser's error for an invalid one. The line under the picker says "(Claude subscription; runs only on this computer, uses your Claude usage limit)". The picker for a role that may not use the route does not show the group.
+2. **One-click preset in settings.** Beside the existing preset buttons: "Use my Claude subscription for everything", with two controls, model ("Recommended mix" plus the models) and effort ("Default" plus the levels; disabled for the recommended mix). It calls a new server action that applies `claudeSubscriptionModelConfig()` or `claudeSubscriptionModelConfig({ model, effort })` through the same `applyProfile` path as the other presets (same role check, same preservation of the pass switches and of the media roles). Owner and GM only, as the other presets.
+3. **Story creation.** A third base preset "Claude subscription (this computer)" in the model section, with the same two controls. Chosen, it must drive everything the local preset drives today: the premise draft, the created story's `model_config`, and the research pipeline's stages. Where code carries the preset as `'local' | 'hosted'`, extend it to carry the subscription choice in the smallest way that keeps existing stored values valid (stored research drafts with `'local'` or `'hosted'` must still run). If that needs a database enum or column change, stop and report: no migration in this job. Per-role overrides on top of the base preset keep working.
+4. **No hardcoded model names in the screens:** lists and labels come from the exports. Wording is plain: say "Claude subscription", "model", "effort", never "bridge", "route" or "prefix" in what a person reads, except one help line that says the Claude Code program must be installed and signed in on this computer and that StoryForge must be started with the launcher.
+5. **Preflight badge** already reports the bridge (part 2). On the settings page, when any role uses the subscription and preflight says it is unavailable, show the fixed step from part 2 next to the preset. No new health call from the browser.
+6. **Docs.** `local-deployment.md`: a section "Using your Claude subscription" covering: what it is; that it needs the Claude Code program installed and signed in; that the launcher starts a small local helper program and passes it a one-session token; how to pick model and effort; what happens at the usage limit (the turn fails with a clear message and can be retried; nothing is lost); that calls record zero cost so spend caps do not see them; that embeddings, images and video do not use it; that it works only on this computer and not on a hosted site; and the residual context stated plainly per design D3a (the helper cannot stop the Claude Code program from adding the working folder name, the date, the model name and the owner's email address to what the model sees; the model is told never to mention them). `model-roles.md`: the model string form and the two lists. Check each statement against the code and give file and line in the done note.
+6a. **Two additions found by part 2.** (i) `role-model-picker.tsx` labels any model that is not Ollama as OpenRouter: a subscription model must get the label in decision 1. (ii) The test `cf-safety.test.ts` (about line 96) fails because the two new environment variables `CLAUDE_BRIDGE_URL` and `CLAUDE_BRIDGE_TOKEN` are not listed in `docs/docs/architecture/cloudflare-deployment.md`: add them to that page's variable table in the form the test expects, stating that they are for local use only, are not set on Cloudflare, and that a story using the subscription cannot run on the hosted site. That page is added to your scope for this purpose only. Also add one sentence to the new local deployment section: when no OpenRouter key is configured, memory search of older chapters is skipped (another builder is making that change in `turns.ts`; describe it as the spec's last requirement states it).
+7. **Tests** in the style of the neighbouring ones (no DOM library: render to static markup or test the pure helpers and the actions): the picker's value composition and parsing; the preset action (role check, media roles and pass switches preserved, both forms); creation with the subscription preset (premise config, story config, research preset); an invalid custom string refused server-side, not only in the browser.
+
+## Scope
+- **Do:** the settings and creation files above and their tests; the smallest changes in `stories.ts` and the research pipeline needed for decision 3 (list them); the two docs pages; tick tasks 2.4 and 2.5 when the checks pass; the done note.
+- **Do not touch:** `gateway.ts`, `roles.ts` except an additive export the screens truly need (say which), `apps/web/scripts/`, the launchers, `turns.ts`, `gatekeeper.ts`, `context.ts`, anything dice, migrations, `package.json`, any `.env*` file. No new dependency.
+- Checks from `apps/web`: the changed test files, the full suite (`npm test -- --configLoader native --pool threads`), `npm run typecheck`; from `docs`: `npm run build` with `NO_UPDATE_NOTIFIER=1`; from the repository root `npx --no-install openspec validate claude-subscription-route`. No network or model call, no database commands, no web build, no dev server, no git branch or commit steps.
+
+## Acceptance checks
+- [ ] Selecting model `opus` and effort `high` for the narrator stores `claude-code/opus@high` and nothing else changes; "Default" effort stores `claude-code/opus`.
+- [ ] The preset, in both forms, sets `premise` and every configurable text role, leaves `embedder`, `illustrator`, `videographer` and the pass switches as they were, and is refused for a player.
+- [ ] A story created with the subscription preset has a subscription `model_config`, its premise draft used it, and its research stages resolve subscription models; a stored draft with the old `'local'` and `'hosted'` values still resolves as before.
+- [ ] `claude-code/sonnet@turbo` typed as a custom value is refused by the server action with the parser's message.
+- [ ] Each new behaviour test shown failing before the change where there is a before; full suite green, typecheck exit 0, docs build exit 0, spec valid (paste totals).
+
+## Return format
+Write `handoffs/2026-11-23-done-claude-route-3-screens-docs.md` from `~/.agents/templates/done-note.md`: what a person now sees and clicks in each of the two places, the list from "follow the preset everywhere", the doc statements with code locations, real check output, anything not done as decided.
+
+## If blocked
+Stop on that item, finish the others, and write the question in the done note. Do not widen scope.
+
+## Gate
+None.

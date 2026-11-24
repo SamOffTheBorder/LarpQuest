@@ -1,0 +1,11 @@
+Exit code: 0
+
+ RUN  v4.1.10 C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  15:24:16
+   Duration  457ms (transform 175ms, setup 0ms, import 46ms, tests 309ms, environment 0ms)
+
+

@@ -1,0 +1,1 @@
+Done — APPROVE; no fix-now findings. Review note: [2026-11-22-done-membership-write-grants-review.md](handoffs/2026-11-22-done-membership-write-grants-review.md). Typecheck passed; unrelated suite failures and verification limits are documented. No new owner questions; hosted application remains the owner’s decision.

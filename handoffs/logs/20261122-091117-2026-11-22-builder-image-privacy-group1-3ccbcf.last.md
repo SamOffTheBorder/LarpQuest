@@ -1,0 +1,1 @@
+Partly done: implementation, 52 image tests, typecheck and OpenSpec validation pass; full-suite acceptance remains blocked by concurrent bake-off failures. Details: [done note](handoffs/2026-11-22-done-image-privacy-group1.md). Independent review is pending. No owner questions.

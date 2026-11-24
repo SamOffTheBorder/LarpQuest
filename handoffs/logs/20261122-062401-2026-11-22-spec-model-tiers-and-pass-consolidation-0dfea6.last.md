@@ -1,0 +1,1 @@
+Done: the OpenSpec change passes validation and awaits Manager review. Details are in [the done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-spec-model-tiers.md). Owner decisions remain on bake-off candidates, spending ceiling and eventual model defaults; none blocked the spec.

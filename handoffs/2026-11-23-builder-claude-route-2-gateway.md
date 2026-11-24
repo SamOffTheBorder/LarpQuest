@@ -1,0 +1,48 @@
+# Handoff: Claude subscription route, part 2: model strings, gateway routing and preflight
+
+**From:** Manager  **To:** Builder  **Date:** 2026-11-23
+**Project:** C:\Users\blaze\OneDrive\Desktop\Projects\LarpQuest  **Task id:** `claude-subscription-route` tasks 2.1, 2.2 and 2.3
+
+## Goal
+The owner wants every text role of a story to be able to run on the Claude subscription of this PC, choosing the Claude model and effort per role. Another builder is writing a local server ("bridge") that accepts the same chat request the gateway already sends and runs the Claude Code program. This job teaches the web app the new model string `claude-code/<model>[@<effort>]`, routes it to the bridge at the gateway's existing routing point, stops the app from demanding an OpenRouter key for it, and makes preflight report whether the bridge is up. The settings and creation screens are a later job: this one is the engine side and must export what they will need.
+
+## Read first
+- `openspec/changes/claude-subscription-route/proposal.md`, `design.md` (D1, D2, D4, D5, D6 bind this job) and `specs/claude-subscription-route/spec.md`
+- `apps/web/src/lib/ai/roles.ts` (the whole file: `OLLAMA_PREFIX`, `isOllamaModel`, `stripOllamaPrefix`, `knownModelModality`, the presets, `modelConfigSchema`, `MODEL_TIER_ROLES`, `CONFIGURABLE_TEXT_ROLES`), `roles.test.ts`
+- `apps/web/src/lib/ai/gateway.ts` (`resolveEndpoint` near line 297, the request body, every use of `isOllamaModel`, the error mapping near lines 250 to 280, `streamNarration`, the embedding call), `gateway.test.ts`
+- `apps/web/src/lib/env.ts` (`OLLAMA_BASE_URL`, how optional variables are declared), `apps/web/src/lib/ai/api-key.ts` (where a key is or is not required), `apps/web/src/lib/ai/deployment-preflight.ts` with its test and `apps/web/src/app/stories/[storyId]/deployment-preflight-badge.tsx`
+- Search `apps/web/src` for every other use of `isOllamaModel`, `OLLAMA_PREFIX` and `'ollama/'` (pickers, labels, spend, settings actions, budget): list each in the done note with what you did or why nothing was needed
+- `CLAUDE.md` constraints 1, 6, 7, 8 and `apps/web/AGENTS.md`
+
+## Manager decisions (binding)
+1. **`roles.ts`.** Export `CLAUDE_CODE_PREFIX` (`'claude-code/'`), `isClaudeCodeModel(model)`, `parseClaudeCodeModel(model)` returning `{ model, effort }` (effort `undefined` when absent) or throwing a typed `ClaudeCodeModelError` for a malformed string, `formatClaudeCodeModel({ model, effort })`, `CLAUDE_CODE_MODELS` (a readonly list of `{ id, label }` for `fable`, `opus`, `sonnet`, `haiku`: labels are plain words such as "Claude Fable (most capable)"; do not invent version numbers or prices), `CLAUDE_CODE_EFFORTS` (`low`, `medium`, `high`, `xhigh`, `max`), and `claudeSubscriptionModelConfig(choice?)` per design D5 (with no argument: `sonnet@medium` for the writer and author tiers and `premise`, `haiku@low` for the judge and bookkeeper tiers, taken from `MODEL_TIER_ROLES`, not from a second list of role names; with `{ model, effort? }`: that choice for `premise` and every configurable text role). Grammar per design D1. `knownModelModality` treats a valid Claude Code string as text. A `claude-code/` string for `embedder`, `illustrator` or `videographer` is refused wherever `modelConfigSchema` or the settings validation can refuse it today for a comparable case (find how an Ollama string for a media role is handled and do the equivalent; if nothing refuses it today, add the refusal to the schema's existing refinement point and say so).
+2. **Local routes are one table.** In `roles.ts` (or a small new file beside it) define the local routes once: each entry has its prefix, a label for error messages, and how to strip the prefix. Export `localRouteFor(model)` (the entry or undefined) and `needsNoOpenRouterKey(model)`. Rewrite `isOllamaModel`-based decisions that are really "this is a local route" to use the table; keep `isOllamaModel` where the decision is truly about Ollama (keep-alive, Ollama's own request fields, the Ollama model catalog). The done note lists every call site and which kind it was.
+3. **`env.ts`.** `CLAUDE_BRIDGE_URL` (URL, default `http://127.0.0.1:8791`) and `CLAUDE_BRIDGE_TOKEN` (optional string), declared like the Ollama variables, server only.
+4. **`gateway.ts`.** `resolveEndpoint` resolves through the table: for a Claude Code model the base URL is `CLAUDE_BRIDGE_URL` + `/v1`, the bearer token is `CLAUDE_BRIDGE_TOKEN` or the placeholder `claude-bridge-local`, the wire model is the string with the prefix removed (so the bridge receives `opus@high`), and the string is validated with `parseClaudeCodeModel` before any request is sent. `GatewayDeps` gains optional `claudeBridgeUrl` and `claudeBridgeToken` for tests, like `ollamaBaseUrl`. The request body for this route omits the fields the bridge ignores only if omitting them needs no new branch; otherwise send the body as it is (the bridge accepts and ignores them). Error mapping: a 429 from this route is the existing retryable rate-limit error with the message "Claude subscription limit reached. Try again after it resets, or switch this role to another model in settings."; a connection failure to the bridge is an error whose message says the Claude bridge is not running and how to start it (fixed text, no URL secrets); credit errors (402) never apply. The provider label in generic errors is "Claude bridge". Embedding calls never use this route: an embedder that somehow resolves to it fails with a typed error before any request.
+5. **OpenRouter and Ollama behaviour is unchanged,** byte for byte in the requests they send and in their error mapping. Pin it: before changing `gateway.ts`, add tests (or identify existing ones) that capture the exact request URL, headers and body for one OpenRouter structured call, one OpenRouter stream, one Ollama structured call and one Ollama stream, and keep them green.
+6. **`api-key.ts`.** Wherever a key is resolved for a call, a story whose resolved model needs no OpenRouter key must not fail for a missing key. Follow how the Ollama case is handled today; do not weaken the check for OpenRouter models.
+7. **Preflight.** When any text role of the story resolves to this route, call `GET {CLAUDE_BRIDGE_URL}/health` (short timeout, no model call) and report the route as available with the bridge's version, or unavailable with the fixed step "Start StoryForge with storyforge-local.bat, or run node scripts/claude-bridge.mjs in apps/web". The badge shows it in the same style as the Ollama result. A story that does not use the route makes no health call.
+8. **Usage rows and budget:** unchanged code paths. Confirm in a test that a successful and a failed call on this route each record one row with the full `claude-code/…` string as the model and zero cost.
+9. **Report, do not fix:** what a story with no OpenRouter key does today when the embedder is called (memory retrieval and embedding on publish): where it fails, whether the turn still completes. One paragraph with file and line.
+
+## Scope
+- **Do:** `apps/web/src/lib/ai/roles.ts`, `roles.test.ts`, a small new file for the route table if you prefer, `gateway.ts`, `gateway.test.ts`, `apps/web/src/lib/env.ts` (and its test if one exists), `api-key.ts` and its test, `deployment-preflight.ts`, its test and the badge; other files only where a call site of `isOllamaModel` must switch to the table (list them); tick tasks 2.1 to 2.3 when the checks pass; the done note.
+- **Do not touch:** `apps/web/scripts/` (another builder is writing the bridge there now), the model settings and story creation screens (next job), `turns.ts`, `gatekeeper.ts`, `context.ts`, anything dice, migrations, docs, `package.json`, the launchers, any `.env*` file. No new dependency.
+- Checks from `apps/web`: the changed test files, the full suite (`npm test -- --configLoader native --pool threads`), `npm run typecheck`; from the repository root `npx --no-install openspec validate claude-subscription-route`. No network or model call, no database commands, no build, no dev server, no git branch or commit steps.
+
+## Acceptance checks
+- [ ] Parser table: valid strings (`claude-code/sonnet`, `claude-code/opus@high`, a full model id with dots and brackets) and invalid ones (empty model, unknown effort, spaces, quotes, `&`, a second `@`, over-long) each give the decided result; `formatClaudeCodeModel` round-trips.
+- [ ] `claudeSubscriptionModelConfig()` and with a choice: every configurable text role and `premise` set, media roles and `embedder` absent, result passes `modelConfigSchema`; a test fails if a new configurable text role is added without being covered.
+- [ ] Gateway: a structured call and a stream on this route go to the bridge URL with the bearer token and the stripped model; no OpenRouter key is needed; 429 and connection failure map as decided; a malformed string sends nothing; decision 5's pins are green.
+- [ ] Usage rows per decision 8.
+- [ ] Preflight: route in use and healthy, in use and down, not in use (no health call).
+- [ ] Each new behaviour test shown failing before the change where there is a before; full suite green, typecheck exit 0, spec valid (paste totals).
+
+## Return format
+Write `handoffs/2026-11-23-done-claude-route-2-gateway.md` from `~/.agents/templates/done-note.md`: the exported names with signatures (the screens job imports them), the call-site list from decision 2, the embedder paragraph from decision 9, real check output, anything not done as decided.
+
+## If blocked
+Stop on that item, finish the others, and write the question in the done note. Do not widen scope.
+
+## Gate
+None.

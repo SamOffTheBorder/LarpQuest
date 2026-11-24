@@ -1,0 +1,1 @@
+Blocked; partial implementation retained, with 87 focused tests passing and 7 failing. Details: [done note](handoffs/2026-11-22-done-gatekeeper-rulings-group8a.md). Manager decision needed: may hashing exclude random prompt fence IDs so unchanged retries reuse rulings? The handoff requires stopping on this contract conflict.

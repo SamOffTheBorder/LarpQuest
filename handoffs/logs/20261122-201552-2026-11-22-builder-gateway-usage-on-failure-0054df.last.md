@@ -1,0 +1,1 @@
+Done. The scoped gateway fix and regression tests pass the full suite and typecheck; independent review remains pending. The done note is [2026-11-22-done-gateway-usage-on-failure.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-gateway-usage-on-failure.md). No owner questions.

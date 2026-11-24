@@ -1,0 +1,1 @@
+Done — CHANGES NEEDED, with three findings recorded in [the done note](handoffs/2026-11-23-done-dice-phase-c7-binding-facts-context-review.md). Focused tests, full suite (2,126 tests), and typecheck pass. No owner questions.

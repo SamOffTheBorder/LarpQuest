@@ -1,0 +1,1 @@
+Partly done; blocked on expanding scope to update two integration-test fixtures. Scoped tests pass (82); full suite has 3 failures. Details: [done note](handoffs/2026-11-22-done-moderation-safety-group7.md). Manager authorization is needed for those fixture edits; no owner design questions. SQL remains unexecuted.

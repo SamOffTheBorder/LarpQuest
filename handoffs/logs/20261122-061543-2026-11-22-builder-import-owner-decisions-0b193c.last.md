@@ -1,0 +1,1 @@
+Blocked by the handoff’s migration/design stop condition: database reads and cloning expose full rule/canon content. Details and skipped checks are in [the done note](handoffs/2026-11-22-done-import-owner-decisions.md). Owner decisions needed: authorize database-boundary changes and decide whether public-universe clones inherit GM-only content. No application changes were made.

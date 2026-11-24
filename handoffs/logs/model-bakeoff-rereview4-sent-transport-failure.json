@@ -1,0 +1,17 @@
+{
+  "scenario": "sent-transport-failure",
+  "sentPhysicalRequests": 2,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 1,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 1,
+    "notSentReservationRefused": 0,
+    "notSentRunStopped": 49
+  },
+  "decisionAgreed": 1,
+  "decisionDenominator": 1,
+  "sentDenominator": 2,
+  "noAnswer": 1,
+  "uniqueCaseKeys": 51
+}

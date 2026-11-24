@@ -1,0 +1,1 @@
+Done — review verdict: CHANGES NEEDED, with two fix-now findings. Settings tests and typecheck passed; the full suite had eight failures in concurrently edited files. Details: [done note](handoffs/2026-11-23-done-claude-route-3a-settings-review.md). No owner questions.

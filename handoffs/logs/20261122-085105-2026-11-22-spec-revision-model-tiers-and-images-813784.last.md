@@ -1,0 +1,1 @@
+Done: both spec revisions validate successfully. The [done note](handoffs/2026-11-22-done-spec-revision-model-tiers-and-images.md) records finding coverage, task counts, validation output and skipped checks. Manager review remains pending. Later owner decisions concern image cap/defaults/budget, model winners, Jev eligibility and per-run spending; none blocks this revision.

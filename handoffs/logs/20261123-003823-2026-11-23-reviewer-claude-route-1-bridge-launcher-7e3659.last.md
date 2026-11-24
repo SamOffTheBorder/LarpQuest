@@ -1,0 +1,1 @@
+Done — review verdict: **CHANGES NEEDED**. All required automated checks passed; findings are recorded in [the done note](handoffs/2026-11-23-done-claude-route-1-bridge-launcher-review.md). Owner decision: whether startup should require a token, with an explicit opt-in for tokenless development.

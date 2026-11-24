@@ -1,0 +1,1 @@
+Done: the standalone binding-facts renderer and context input are implemented and tested. The done note is [2026-11-23-done-dice-phase-c7-binding-facts-context.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-23-done-dice-phase-c7-binding-facts-context.md). Task 4.5 remains open pending later integration and independent review. No owner questions.

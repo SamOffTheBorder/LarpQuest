@@ -1,0 +1,17 @@
+{
+  "scenario": "parse-failures",
+  "sentPhysicalRequests": 102,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 0,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 51,
+    "notSentReservationRefused": 0,
+    "notSentRunStopped": 0
+  },
+  "decisionAgreed": 0,
+  "decisionDenominator": 0,
+  "sentDenominator": 51,
+  "noAnswer": 51,
+  "uniqueCaseKeys": 51
+}

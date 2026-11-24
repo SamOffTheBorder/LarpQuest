@@ -1,0 +1,1 @@
+Partly done: the configured parser and tests are complete, and all import tests pass; typecheck fails in two out-of-scope scripts. The done note is at [2026-11-23-done-campaign-import-config-3a.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-23-done-campaign-import-config-3a.md). No owner questions.

@@ -1,0 +1,1 @@
+Done — **CHANGES NEEDED**. P2 fix-now: shared filtering removes public character-sheet relationships, including Gino’s and Tamarii’s. Full suite passes (1,099 tests); typecheck passes. Findings and evidence: [done note](handoffs/2026-11-22-done-import-polish-fixes-review.md). No new owner questions.

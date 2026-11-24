@@ -1,0 +1,1 @@
+Done — verdict: CHANGES NEEDED for key-lookup error handling and the premature task-completion tick. Findings and check results are in [the done note](handoffs/2026-11-23-done-claude-route-4-retrieval-without-key-review.md). No owner questions.

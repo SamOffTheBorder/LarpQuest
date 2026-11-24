@@ -1,0 +1,1 @@
+Partly done: implementation is complete; all 1,039 tests and typecheck pass. Build failed on Google Fonts network fetches. Done note: [2026-10-22-done-import-local-model-config.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-10-22-done-import-local-model-config.md). Independent review remains pending; the real import was not run. No owner questions.

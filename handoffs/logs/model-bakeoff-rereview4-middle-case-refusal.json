@@ -1,0 +1,17 @@
+{
+  "scenario": "middle-case-refusal",
+  "sentPhysicalRequests": 25,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 25,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 0,
+    "notSentReservationRefused": 1,
+    "notSentRunStopped": 25
+  },
+  "decisionAgreed": 25,
+  "decisionDenominator": 25,
+  "sentDenominator": 25,
+  "noAnswer": 0,
+  "uniqueCaseKeys": 51
+}

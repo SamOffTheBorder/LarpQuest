@@ -1,0 +1,1 @@
+Partly done: the four poll-generation cases and typecheck pass, but the full suite failed twice in an unrelated model bake-off test. The results are recorded in [the done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-creator-poll-gatekeeper-test.md). No owner questions.

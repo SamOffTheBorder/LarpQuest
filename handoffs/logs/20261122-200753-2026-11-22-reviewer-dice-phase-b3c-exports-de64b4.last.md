@@ -1,0 +1,1 @@
+Done — CHANGES NEEDED. Review note: [2026-11-22-done-dice-phase-b3c-exports-review.md](handoffs/2026-11-22-done-dice-phase-b3c-exports-review.md). Findings include account-history truncation and a failing export regression after concurrent helper changes. Typecheck passes; 11 tests still fail. No blocking owner questions.

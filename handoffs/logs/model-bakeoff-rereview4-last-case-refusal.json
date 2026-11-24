@@ -1,0 +1,17 @@
+{
+  "scenario": "last-case-refusal",
+  "sentPhysicalRequests": 50,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 50,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 0,
+    "notSentReservationRefused": 1,
+    "notSentRunStopped": 0
+  },
+  "decisionAgreed": 50,
+  "decisionDenominator": 50,
+  "sentDenominator": 50,
+  "noAnswer": 0,
+  "uniqueCaseKeys": 51
+}

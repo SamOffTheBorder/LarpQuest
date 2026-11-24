@@ -1,0 +1,43 @@
+Command: npx --no-install vitest run --config ../../handoffs/logs/gatekeeper-group8a-review-vitest.config.mts --configLoader native --pool threads
+Working directory: apps/web
+Exit code: 1
+
+ RUN  v4.1.10 C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/apps/web
+
+stdout | ../../handoffs/logs/gatekeeper-group8a-review-race.test.ts > review: retry must not overlap an unfinished sibling Gatekeeper call after an ordinary failure
+After first rejection: {"status":"failed","calls":2,"saved":0,"siblingStillPending":true}
+
+stdout | ../../handoffs/logs/gatekeeper-group8a-review-race.test.ts > review: retry must not overlap an unfinished sibling Gatekeeper call after an ordinary failure
+After immediate retry: {"status":"published","calls":4,"saved":2}
+
+ ❯ ../../handoffs/logs/gatekeeper-group8a-review-race.test.ts (3 tests | 1 failed) 246ms
+   × review: retry must not overlap an unfinished sibling Gatekeeper call after an ordinary failure 21ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  ../../handoffs/logs/gatekeeper-group8a-review-race.test.ts > review: retry must not overlap an unfinished sibling Gatekeeper call after an ordinary failure
+AssertionError: expected 4 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 4
+
+ ❯ ../../handoffs/logs/gatekeeper-group8a-review-race.test.ts:672:33
+    670|   expect(state.rulings).toHaveLength(2);
+    671|   expect(state.proposals).toHaveLength(2);
+    672|   expect(state.gatekeeperCalls).toBe(3); // Original A/B, then only fa…
+       |                                 ^
+    673| });
+    674|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  15:17:48
+   Duration  383ms (transform 165ms, setup 0ms, import 41ms, tests 246ms, environment 0ms)
+
+

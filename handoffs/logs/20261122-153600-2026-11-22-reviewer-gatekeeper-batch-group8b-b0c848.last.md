@@ -1,0 +1,1 @@
+Done — **CHANGES NEEDED**. [Done note](handoffs/2026-11-22-done-gatekeeper-batch-group8b-review.md). All 1,487 tests and typecheck pass. R1 requires an owner decision: may saved rulings remain unchanged when sibling proposals visible in their original batch later change?

@@ -1,0 +1,191 @@
+Chapters parsed: 0
+Chapter issues: 1
+  [ch. ?] unparseable-boundary: No "# Chapter N — Title" headers found in the transcript.
+
+Character sheets: 0
+
+Non-character entities: 7
+  The Verrow Reach `[O]` (faction) — entities/locations.md
+  The Spiders (rank and file) [C] (faction) — entities/npcs/canon.md
+  The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others [C] (faction) — entities/npcs/canon.md
+  The Zodiacs as a body [C] (faction) — entities/npcs/canon.md
+  The Kakin princes [C] (faction) — entities/npcs/canon.md
+  The fixer (faction) — entities/npcs/original.md
+  The Drowned Foreman (Absalom Pike) [O] (faction) — entities/npcs/original.md
+Skipped blocks: 111
+  1. The Hunter Association `[C]` — entities/factions.md — reference
+  1a. Internal factions `[C?]` — entities/factions.md — reference
+  2. The Zoldyck Family `[C]` — entities/factions.md — reference
+  3. The Phantom Troupe (Genei Ryodan) `[C]` — entities/factions.md — reference
+  4. The Mafia Community and the Ten Dons `[C]` — entities/factions.md — reference
+  5. The Nostrade Family `[C]` — entities/factions.md — reference
+  6. The Kakin Royal Family and its Mafia Families `[C?]` — entities/factions.md — reference
+  7. The Chimera Ants and Survivors `[C]` — entities/factions.md — reference
+  8. NGL's Hidden Leadership (Gyro's D2 trade) `[C?]` — entities/factions.md — reference
+  9. Kurta Survivors `[C?]` — entities/factions.md — reference
+  10. Beyond Netero's Expedition `[C?]` — entities/factions.md — reference
+  11. Heavens Arena's Floor Masters `[C?]` — entities/factions.md — reference
+  Original factions `[O]` — entities/factions.md — reference
+  12. The Quiet Ledger `[O]` — entities/factions.md — reference
+  13. Greywater Salvage Company `[O]` — entities/factions.md — reference
+  14. The Lantern Wardens `[O]` — entities/factions.md — reference
+  15. The Collectors' Table `[O]` — entities/factions.md — reference
+  16. The Null Choir `[O]` — entities/factions.md — reference
+  1. Whale Island `[C]` — entities/locations.md — reference
+  2. Dolle Harbor `[C?]` — entities/locations.md — reference
+  3. Zaban City and the Exam entrance `[C?]` — entities/locations.md — reference
+  4. The Milsy Wetlands (Swindlers' Swamp) `[C?]` — entities/locations.md — reference
+  5. Visca Forest Preserve and Split Mountain `[C?]` — entities/locations.md — reference
+  6. Trick Tower `[C]` — entities/locations.md — reference
+  7. Zevil Island `[C?]` — entities/locations.md — reference
+  8. Heavens Arena `[C]` — entities/locations.md — reference
+  9. Kukuroo Mountain (Republic of Padokea) `[C]` — entities/locations.md — reference
+  10. Yorknew City `[C]` — entities/locations.md — reference
+  11. Meteor City `[C]` — entities/locations.md — reference
+  12. Lukso Province (the Kurta lands) `[C]` — entities/locations.md — reference
+  13. Greed Island `[C]` — entities/locations.md — reference
+  14. Jappon `[C?]` — entities/locations.md — reference
+  15. The Mitene Union `[C?]` — entities/locations.md — reference
+  16. Swaldani City (Hunter Association HQ) `[C?]` — entities/locations.md — reference
+  17. The Kakin Empire `[C]` — entities/locations.md — reference
+  18. Lake Mobius and the Dark Continent's edge `[C?]` — entities/locations.md — reference
+  19. The Black Whale No. 1 `[C?]` — entities/locations.md — reference
+  20. Glam Gas Land `[C?]` — entities/locations.md — reference
+  21. The World Tree `[C?]` — entities/locations.md — reference
+  22. Port Verrow `[O]` — entities/locations.md — reference
+  23. Karsa Deep `[O]` — entities/locations.md — reference
+  24. The Ashfall Line `[O]` — entities/locations.md — reference
+  25. Tolme Monastery `[O]` — entities/locations.md — reference
+  Rules for using canon characters — entities/npcs/canon.md — reference
+  1. Hunter Association and examiners — entities/npcs/canon.md — reference
+  Isaac Netero [C] — entities/npcs/canon.md — reference
+  Satotz [C] — entities/npcs/canon.md — reference
+  Menchi [C] — entities/npcs/canon.md — reference
+  Cheadle Yorkshire [C] — entities/npcs/canon.md — reference
+  Pariston Hill [C] — entities/npcs/canon.md — reference
+  Ging Freecss [C] — entities/npcs/canon.md — reference
+  Kite [C] — entities/npcs/canon.md — reference
+  Mizaistom Nana [C] — entities/npcs/canon.md — reference
+  2. Teachers and fighters — entities/npcs/canon.md — reference
+  Wing [C] — entities/npcs/canon.md — reference
+  Zushi [C] — entities/npcs/canon.md — reference
+  Biscuit "Bisky" Krueger [C] — entities/npcs/canon.md — reference
+  Morel Mackernasey [C] — entities/npcs/canon.md — reference
+  Knuckle Bine and Shoot McMahon [C] — entities/npcs/canon.md — reference
+  Knov and Palm Siberia [C] — entities/npcs/canon.md — reference
+  3. The 287th cohort — entities/npcs/canon.md — reference
+  Gon Freecss [C] — entities/npcs/canon.md — reference
+  Killua Zoldyck [C] — entities/npcs/canon.md — reference
+  Kurapika [C] — entities/npcs/canon.md — reference
+  Leorio Paradinight [C] — entities/npcs/canon.md — reference
+  Hisoka Morow [C] — entities/npcs/canon.md — reference
+  Hanzo [C] — entities/npcs/canon.md — reference
+  Pokkle [C] — entities/npcs/canon.md — reference
+  Tonpa [C] — entities/npcs/canon.md — reference
+  4. The Zoldycks — entities/npcs/canon.md — reference
+  Illumi Zoldyck [C] — entities/npcs/canon.md — reference
+  Silva and Zeno Zoldyck [C] — entities/npcs/canon.md — reference
+  Gotoh and the butlers [C] — entities/npcs/canon.md — reference
+  5. The Phantom Troupe — entities/npcs/canon.md — reference
+  Chrollo Lucilfer [C] — entities/npcs/canon.md — reference
+  6. Mafia and the Nostrade circle — entities/npcs/canon.md — reference
+  Light and Neon Nostrade [C] — entities/npcs/canon.md — reference
+  Senritsu [C] — entities/npcs/canon.md — reference
+  The Ten Dons and the Shadow Beasts [C] — entities/npcs/canon.md — reference
+  7. Greed Island figures — entities/npcs/canon.md — reference
+  Battera and Tsezguerra [C] — entities/npcs/canon.md — reference
+  Genthru [C] — entities/npcs/canon.md — reference
+  Razor [C] — entities/npcs/canon.md — reference
+  8. Chimera Ant era — entities/npcs/canon.md — reference
+  9. Zodiacs and the election — entities/npcs/canon.md — reference
+  10. Kakin and the Black Whale — entities/npcs/canon.md — reference
+  Beyond Netero [C] — entities/npcs/canon.md — reference
+  How to run these people — entities/npcs/original.md — reference
+  Roster at a glance — entities/npcs/original.md — reference
+  Teachers — entities/npcs/original.md — reference
+  Matron Ilse Tamarind [O] — entities/npcs/original.md — reference
+  Corvo Gnocchi [O] — entities/npcs/original.md — reference
+  Dulse Ottavine [O] — entities/npcs/original.md — reference
+  Nib Calloway [O] — entities/npcs/original.md — reference
+  Antagonists — entities/npcs/original.md — reference
+  Sorrel Quist [O] — entities/npcs/original.md — reference
+  Ottoline Brack [O] — entities/npcs/original.md — reference
+  Stavros "Ballast" Kemp [O] — entities/npcs/original.md — reference
+  Halcyon Reed [O] — entities/npcs/original.md — reference
+  Mordecai Thistle, "the Taxidermist" [O] — entities/npcs/original.md — reference
+  Clients and allies — entities/npcs/original.md — reference
+  Vesper Greenaway [O] — entities/npcs/original.md — reference
+  Fennel Ashby [O] — entities/npcs/original.md — reference
+  Rivals — entities/npcs/original.md — reference
+  Pip Cardamom and the Mortar Set [O] — entities/npcs/original.md — reference
+  Juno Larkspur [O] — entities/npcs/original.md — reference
+  Examiners and auditors — entities/npcs/original.md — reference
+  Pomelo Grist [O] — entities/npcs/original.md — reference
+  Quince Lavalle [O] — entities/npcs/original.md — reference
+  Ida Coalfax [O] — entities/npcs/original.md — reference
+  Quick names for walk-ons [O] — entities/npcs/original.md — reference
+Possible aggregate, kept: 1
+  The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others [C] | entities/npcs/canon.md
+
+Private-content sections removed: 3
+  nen.md: [private section]
+  progression.md: 3. The ladder [O, with canon time references tagged]
+  progression.md: [private section]
+Entity merges: 0
+Campaign rules: 49
+  block: 0
+  warn: 49
+  log: 0
+  members: 49
+  gm: 0
+  campaign-source-house-rules-md-tags-used-in-every-world-file: Tags used in every world file
+  campaign-source-house-rules-md-power: Power
+  campaign-source-house-rules-md-fights: Fights
+  campaign-source-house-rules-md-remembering-what-you-were-told: Remembering what you were told
+  campaign-source-house-rules-md-staying-together: Staying together
+  campaign-source-house-rules-md-canon: Canon
+  campaign-source-house-rules-md-images: Images
+  campaign-source-house-rules-md-check-in: Check-in
+  campaign-source-nen-md-1-aura-and-nodes: 1. Aura and nodes
+  campaign-source-nen-md-2-awakening: 2. Awakening
+  campaign-source-nen-md-3-the-four-principles-c: 3. The four principles [C]
+  campaign-source-nen-md-4-the-applied-techniques: 4. The applied techniques
+  campaign-source-nen-md-5-the-six-categories: 5. The six categories
+  campaign-source-nen-md-6-the-hexagon-c: 6. The hexagon [C]
+  campaign-source-nen-md-7-finding-your-type: 7. Finding your type
+  campaign-source-nen-md-8-specialists: 8. Specialists
+  campaign-source-nen-md-9-conditions-limitations-and-vows: 9. Conditions, limitations and vows
+  campaign-source-nen-md-10-capacity-memory-o-reading-of-c: 10. Capacity ("memory") [O reading of C]
+  campaign-source-nen-md-11-the-hatsu-worksheet-o: 11. The Hatsu worksheet [O]
+  campaign-source-nen-md-12-mastery-tiers-in-fights-o: 12. Mastery tiers in fights [O]
+  campaign-source-nen-md-13-aura-bands-o: 13. Aura bands [O]
+  campaign-source-nen-md-14-how-fights-are-judged-at-this-table-o-grounded-in-c-f: 14. How fights are judged at this table [O, grounded in C/F]
+  campaign-source-nen-md-15-nen-after-death-curses-and-exorcists: 15. Nen after death, curses and exorcists
+  campaign-source-nen-md-16-nen-beasts-parasitic-and-joint-types-objects-and-contracts: 16. Nen beasts, parasitic and joint types, objects and contracts
+  campaign-source-nen-md-17-what-nen-cannot-do-at-this-table-hard-limits-o-grounded-in-c: 17. What Nen cannot do at this table (hard limits) [O, grounded in C]
+  campaign-source-nen-md-18-if-the-story-starts-before-nen: 18. If the story starts before Nen
+  campaign-source-progression-md-1-the-principle-o: 1. The principle [O]
+  campaign-source-progression-md-2-mastery-tiers-o: 2. Mastery tiers [O]
+  campaign-source-progression-md-3-the-ladder-o-with-canon-time-references-tagged: 3. The ladder [O, with canon time references tagged]
+  campaign-source-progression-md-4-what-earns-growth-and-what-does-not-o: 4. What earns growth and what does not [O]
+  campaign-source-progression-md-5-teachers-o-grounded-in-c: 5. Teachers [O, grounded in C]
+  campaign-source-progression-md-6-vows-the-player-chosen-shortcut-o-grounded-in-c: 6. Vows: the player-chosen shortcut [O, grounded in C]
+  campaign-source-progression-md-7-breakthroughs-player-facing-o: 7. Breakthroughs (player-facing) [O]
+  campaign-source-progression-md-8-non-nen-growth-o-grounded-in-c: 8. Non-Nen growth [O, grounded in C]
+  campaign-source-progression-md-9-where-you-sit-world-tiers-o-examples-c: 9. Where you sit: world tiers [O, examples C]
+  campaign-source-progression-md-10-time-skips-o: 10. Time skips [O]
+  campaign-source-universe-md-premise: Premise
+  campaign-source-universe-md-tone-and-texture: Tone and texture
+  campaign-source-universe-md-technology-travel-money-daily-life: Technology, travel, money, daily life
+  campaign-source-universe-md-the-hunter-association: The Hunter Association
+  campaign-source-universe-md-nen-in-one-paragraph: Nen in one paragraph
+  campaign-source-universe-md-the-map-in-words: The map in words
+  campaign-source-universe-md-era-table: Era table
+  campaign-source-universe-md-dangers: Dangers
+  campaign-source-universe-md-open-mysteries: Open mysteries
+  campaign-source-universe-md-things-worth-remembering: Things worth remembering
+  campaign-source-universe-md-hard-rules-of-this-world: Hard rules of this world
+  campaign-source-universe-md-canon-dials-to-set-together: Canon dials to set together
+  campaign-source-universe-md-confidence-report: Confidence report
+
+Result: issues found — review before writing.

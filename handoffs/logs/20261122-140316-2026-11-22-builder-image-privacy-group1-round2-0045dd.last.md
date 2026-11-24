@@ -1,0 +1,1 @@
+Partly done: F1–F5 fixes implemented; 117 focused tests and all 1,318 full-suite tests pass. Typecheck fails in two excluded bake-off files. Details: [done note](handoffs/2026-11-22-done-image-privacy-group1-round2.md). Independent review remains pending; no owner questions.

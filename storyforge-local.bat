@@ -21,12 +21,9 @@ echo [*] Checking Ollama...
 curl -s -o nul -w "" http://localhost:11434 >nul 2>nul
 if errorlevel 1 (
   echo [!] Ollama does not appear to be running at http://localhost:11434.
-  echo     Start it ^(ollama serve, or the background service^) and reopen
-  echo     this file. See openspec\changes\fully-local-deployment\tasks.md
-  echo     section 1 for which models to pull first.
+  echo     Roles set to local Ollama models will fail until Ollama runs.
+  echo     Start it ^(ollama serve, or the background service^) when needed.
   echo.
-  pause
-  exit /b 1
 )
 
 where node >nul 2>nul
@@ -42,6 +39,12 @@ if not exist "%~dp0apps\web\node_modules" (
   pushd "%~dp0apps\web"
   call npm install
   popd
+)
+
+where claude >nul 2>nul
+if errorlevel 1 (
+  echo [!] Claude Code was not found on PATH. Claude subscription roles will fail.
+  echo.
 )
 
 echo [*] Starting local Supabase stack...
@@ -97,10 +100,10 @@ if not exist "%~dp0apps\web\.env.development.local" (
     echo # an ollama/... model via the local preset ^(see stories\new^).
     echo OLLAMA_BASE_URL=http://localhost:11434
   ) > "%~dp0apps\web\.env.development.local"
-  for /f "delims=" %%k in ('node -e "console.log(require(''crypto'').randomBytes(32).toString(''base64''))"') do (
+  for /f "delims=" %%k in ('node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"') do (
     echo ENCRYPTION_MASTER_KEY=%%k>> "%~dp0apps\web\.env.development.local"
   )
-  for /f "delims=" %%w in ('node -e "console.log(require(''crypto'').randomBytes(24).toString(''base64''))"') do (
+  for /f "delims=" %%w in ('node -e "console.log(require('crypto').randomBytes(24).toString('base64'))"') do (
     echo WORKER_SECRET=%%w>> "%~dp0apps\web\.env.development.local"
   )
   echo.
@@ -118,6 +121,16 @@ rem and additional_redirect_urls, which GoTrue checks against on every
 rem magic-link redirect. Keep this in sync with that file and with
 rem .env.development.local's NEXT_PUBLIC_SITE_URL if you ever change it.
 
+set "CLAUDE_BRIDGE_TOKEN="
+for /f "delims=" %%b in ('node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"') do set "CLAUDE_BRIDGE_TOKEN=%%b"
+set "CLAUDE_BRIDGE_URL=http://127.0.0.1:8791"
+if not defined CLAUDE_BRIDGE_TOKEN (
+  echo [!] Claude bridge could not be started because no session token could be made.
+) else (
+  echo [*] Starting Claude bridge window...
+  start "storyforge claude bridge" /d "%~dp0apps\web" cmd /k node scripts\claude-bridge.mjs
+)
+
 rem The universe research pipeline is orchestrated through Inngest, so
 rem without this window "Build the world" creates the draft, queues its
 rem eight stage jobs, and nothing ever picks them up — the progress bar
@@ -134,12 +147,12 @@ timeout /t 8 /nobreak >nul
 start "" http://localhost:3100
 
 echo.
-echo  StoryForge is starting locally: local Supabase stack + local Ollama
-echo  models, no OpenRouter key required.
+echo  StoryForge is starting locally with the Claude bridge and local Supabase.
+echo  Local Ollama models are available when Ollama is running.
 echo  Studio: http://127.0.0.1:55323   Mail catcher: http://127.0.0.1:55324
 echo  Inngest: http://127.0.0.1:8288 (runs universe research)
 echo.
-echo  Close the web and Inngest console windows to stop the app. Supabase
+echo  Close the web, Inngest and Claude bridge console windows to stop the app. Supabase
 echo  keeps running in the background — stop it with: npx supabase stop
 echo.
 pause

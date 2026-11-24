@@ -1,0 +1,1 @@
+Done: the spec validates; implementation awaits Manager review and the sibling digest. Done note: [2026-11-22-done-spec-image-generation.md](handoffs/2026-11-22-done-spec-image-generation.md). Owner decisions remain on budget, image caps, style, automatic covers, member permissions, and renderer selection.

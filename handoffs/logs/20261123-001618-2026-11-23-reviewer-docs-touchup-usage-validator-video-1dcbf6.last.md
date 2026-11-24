@@ -1,0 +1,1 @@
+Done: review completed with CHANGES NEEDED for two accounting overstatements; docs build passed. Done note: [2026-11-23-done-docs-touchup-usage-validator-video-review.md](handoffs/2026-11-23-done-docs-touchup-usage-validator-video-review.md). No owner questions.

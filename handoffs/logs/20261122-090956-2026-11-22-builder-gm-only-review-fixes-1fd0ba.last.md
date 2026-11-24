@@ -1,0 +1,1 @@
+Partly done: all five fixes are implemented; 257 scoped tests pass. Full-suite failures in other active jobs and Manager SQL verification remain open. Done note: [2026-11-22-done-gm-only-review-fixes.md](/C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-gm-only-review-fixes.md). No new owner questions.

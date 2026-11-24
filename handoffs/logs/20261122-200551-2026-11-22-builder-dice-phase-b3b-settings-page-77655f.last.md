@@ -1,0 +1,1 @@
+Blocked: the existing settings read returns the same effective model for an unset value and a stored `none`, so the page cannot show the actual saved choice within the handoff’s file scope. The evidence and proposed follow-up are in the [done note](</C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-dice-phase-b3b-settings-page.md>). No owner questions.

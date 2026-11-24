@@ -1,0 +1,45 @@
+# Handoff: review creator mode, part 4a (link service, public viewer, vote and overlay routes)
+
+**From:** Manager  **To:** Reviewer (a different model than the author, Claude Sonnet)  **Date:** 2026-11-22
+**Project:** C:\Users\blaze\OneDrive\Desktop\Projects\LarpQuest  **Task id:** `creator-mode-and-viewer-polls` tasks 3.5, 3.6, 3.7, review 1
+
+## Goal
+These are the first routes of this app that work without an account. Decide whether a visitor holding a viewer link or an overlay link can do exactly what the design allows (see the current poll, vote once, watch the tally) and nothing else: no second vote, no vote after the deadline, no vote in someone else's name, no reading of anything but the poll, no way to learn or reuse a link token, and no way to make these routes act for another story or creator. This is a correctness review of our own application code and tests before it is exposed.
+
+## Read first
+- `handoffs/2026-11-22-builder-creator-polls-part4a-public-routes.md`: all of it, including the two sections appended at the end, which are binding and override the earlier text. Then `handoffs/2026-11-22-done-creator-polls-part4a-public-routes.md` (including the builder's own choices).
+- `openspec/changes/creator-mode-and-viewer-polls/design.md` sections 3, 4, 5, 7 and both Manager amendment sections at its end; `specs/creator-viewer-links/spec.md`, `specs/creator-viewer-polls/spec.md`, `specs/creator-stream-overlay/spec.md`
+- New code under `apps/web/src`: `lib/creator/links.ts`, `public-http.ts`, `viewer-session.ts`; `app/viewers/[token]/route.ts`, `app/viewers/page.tsx`, `app/viewers/viewer-client.tsx`; `app/api/creator/polls/[pollId]/route.ts` and `vote/route.ts`; `app/overlay/[token]/page.tsx`, `overlay-client.tsx`; `app/api/creator/overlay/[token]/route.ts`; tests `lib/creator/links.test.ts`, `viewer-routes.test.ts`, `poll-routes.test.ts`, `overlay.test.ts`, and the widened slug test in `settings.test.ts`
+- Changed: `apps/web/next.config.ts` (a `headers()` block; outside the brief's file list, the builder explains why), the last block of `supabase/tests/creator_poll_services.sql` (follow-up N4)
+- What they build on, approved earlier today: `lib/creator/audience.ts`, `polls.ts`, `public-view.ts`, `settings.ts`, `registry.ts`, `lib/rate-limit.ts`, `lib/request-ip.ts`, `src/proxy.ts`, migrations `20261123000014` to `…019`
+- `apps/web/AGENTS.md` and `node_modules/next/dist/docs/` where a Next.js 16 behaviour matters (route handler params, `cookies()`, `headers()`, redirects, config headers)
+- Sentry setup in `apps/web` (config files and `withSentryConfig` in `next.config.ts`)
+
+## Manager evidence (5:42 PM)
+Full suite 133 files / 1676 tests pass; typecheck clean; `creator_poll_services.sql` passes against the local database (migration 019 applied) and leaves the creator tables empty. An app build was started by the Manager; its result is in `handoffs/STATUS.md` when finished. No browser check has been done by anyone.
+
+## Questions to answer
+1. **Tokens.** How is each kind of token hashed when it is created and when it is presented? The builder hashes overlay tokens with plain SHA-256 in the route because the keyed helper needs the session secret: does the hash stored at rotation match the hash computed at lookup for both kinds, with and without the secret, and is an unkeyed hash of a 32-byte random token acceptable? Can a token ever reach a response body, a redirect target, a cookie, a log line, an error message or a thrown error? Do unknown, rotated, revoked and wrong-kind tokens get byte-identical answers?
+2. **Token leakage through tooling.** The builder flags that Sentry may capture token-bearing URLs (`/viewers/<token>`, `/overlay/<token>`, `/api/creator/overlay/<token>`) in breadcrumbs, transactions or request data. The spec says token URLs are redacted from logs. Read the Sentry configuration: is this real, on which runtimes, and what is the smallest correct fix? Also check request logging elsewhere in the app and whether the overlay page's own 2-second requests put the token in a Referer header despite the policy.
+3. **Join.** Rate limit before any work; identical not-found answers; existing valid browser identity kept, invalid one replaced; cookie attributes (HttpOnly, Secure except localhost, SameSite, path, max age); redirect status and target without the token; behaviour without the secret.
+4. **Snapshot and vote.** Is the audience cookie verified against the creator's current viewer-token hash on every request, with story and creator from the query used only to select the cookie? Can the `s` and `c` parameters, the poll id in the path, or the special value `current` make the route read or vote on a poll of a different story or creator than the cookie proves? What does `current` resolve to when a creator has a closed poll and a newer open one, and can a vote land on a poll the viewer did not see? Same-origin check: exact comparison, behaviour when `Origin` is missing, `null`, or differs only by scheme or port, and behind a proxy where the request URL's origin may differ from the public one (Cloudflare, Vercel). Body: strict, size-limited before parsing. Is the user id for sign-in mode taken only from the session? Both vote rate limits applied before the vote function, keyed as decided? Does any refusal path still call the vote function?
+5. **Status mapping.** The builder's map (success, repeat, unconfirmed 200; sign_in_required 401; conflict, closed 409; refused_poll 404; else 400) and "unknown outcome becomes refused_poll": sound? Does any response differ in a way that tells a visitor something they should not learn (existence of a story, creator or poll)?
+6. **Overlay.** No cookie set or read, no vote path, access check for the overlay plugin and the polls plugin, the public shape only. Does the page load any external resource? Is everything rendered as text?
+7. **Headers.** `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every response of these routes and pages including errors, redirects and rate-limit answers. Is the `next.config.ts` `headers()` block correct for this Next.js version and for the Cloudflare build (the app also builds with the OpenNext Cloudflare adapter), and does it affect any other route? Did `proxy.ts` need a change, and do signed-out visitors reach these paths?
+8. **Link service.** Actor id handling; access check on rotate; `revokeLink` deliberately has no plugin access check (the database requires actor to be the link's creator): acceptable? Raw token returned exactly once; rate limit on rotate; anything that reads the hash columns outside this service.
+9. **Client components.** Read `viewer-client.tsx` and `overlay-client.tsx`: 2-second refresh that stops on a terminal state, clears on denied, shows unavailable on failure and keeps trying, never retries a vote automatically, handles `unconfirmed` and `sign_in_required`, renders all poll text as text. They have no automated test: say what should be tested and whether that blocks approval.
+10. **Tests.** Do the route tests call the real handlers with mocked services, or assert against stand-ins of the code under test? Which tests fail if the origin check, the cookie verification, either rate limit, the strict body schema, the identical-not-found rule or the no-store header were removed? Try the removals you consider most important in scratch copies and name any the tests do not notice. Is the N4 SQL case sound (rerun the reviewer's earlier mutations for the snapshot lock if you can)?
+11. Constraint 1: any plugin slug literal outside `registry.ts`, any branch on genre, universe or media type? Tasks 3.5 to 3.7 accurately ticked against their text?
+
+## Scope
+- **Do:** read; from `apps/web` run `npx vitest run src/lib/creator`, `npm test -- --configLoader native --pool threads`, `npm run typecheck`. Mutation checks only on copies in your scratch directory, or by a temporary edit that you revert immediately and verify reverted with `git diff --stat` on that file (prefer copies). SQL only inside a transaction that rolls back; do not load any migration file. Write only under `handoffs/` and the scratch directory.
+- **Do not:** leave any source, spec, test or config file changed; run `supabase db reset`, `supabase migration up`, `supabase db push`, anything that commits to the database, `npm run build`, a dev server, model or network calls, git commit; read or print `.env.local` or `.env.development.local`. Other jobs are working on dice files (`20261123000020`, `dice_resolution.sql`, dice OpenSpec change): leave them alone.
+
+## Return format
+Write `handoffs/2026-11-22-done-creator-polls-part4a-public-routes-review.md` (confirm afterwards that the file really contains your review): ranked findings with `file:line`, each marked fix-now or owner-decision, real check output, what was verified by running versus by reading, and a one-line verdict: APPROVE or CHANGES NEEDED. Repeat verdict and findings in your final message.
+
+## If blocked
+Say what you could not check and why. Do not guess.
+
+## Gate
+None.

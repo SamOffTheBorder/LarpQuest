@@ -1,0 +1,1 @@
+Done: the scoped fixes and offline checks pass. The [done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-cloudflare-review-fixes.md) records the changes, test results, and pending independent review and Linux verification. Owner decisions remain on deployment, Workers Paid, the shared Next upgrade, and whether to retain the Vercel crons.

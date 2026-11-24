@@ -1,0 +1,17 @@
+{
+  "scenario": "first-case-refusal",
+  "sentPhysicalRequests": 0,
+  "counts": {
+    "planned": 51,
+    "sentFullyAgreed": 0,
+    "sentNeedsTextReview": 0,
+    "sentWrong": 0,
+    "notSentReservationRefused": 1,
+    "notSentRunStopped": 50
+  },
+  "decisionAgreed": 0,
+  "decisionDenominator": 0,
+  "sentDenominator": 0,
+  "noAnswer": 0,
+  "uniqueCaseKeys": 51
+}

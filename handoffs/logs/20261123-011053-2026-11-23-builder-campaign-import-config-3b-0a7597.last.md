@@ -1,0 +1,1 @@
+Done. The campaign configuration and scoped tests are complete; all 229 import tests and typecheck passed. The done note is [2026-11-23-done-campaign-import-config-3b.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-23-done-campaign-import-config-3b.md). No owner questions.

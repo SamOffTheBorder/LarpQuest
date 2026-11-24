@@ -1,0 +1,1249 @@
+{
+  "configuration": "Hunter x Hunter LARP",
+  "counts": {
+    "chapters": 1,
+    "characterSheets": 4,
+    "entities": 83,
+    "referenceEntities": 79,
+    "sheetEntities": 4,
+    "locations": 25,
+    "factions": 22,
+    "characters": 36,
+    "campaignRules": 49,
+    "extraRules": 13,
+    "publicCanonSources": 6,
+    "publicArchiveSources": 27,
+    "publicAssets": 5,
+    "privateDocuments": 55,
+    "omittedPrivateAssets": 0
+  },
+  "chapters": [
+    {
+      "number": 1,
+      "title": "The Six O'Clock Down"
+    }
+  ],
+  "sheetEntities": [
+    {
+      "name": "Noah",
+      "type": "character",
+      "sourcePath": "entities/characters/noah.md",
+      "fields": [
+        "description",
+        "quick_reference",
+        "identity",
+        "ties",
+        "hunter_standing",
+        "nen_profile",
+        "hatsu_worksheets",
+        "skills_without_nen",
+        "gear",
+        "goals_next_steps",
+        "relationship_notes",
+        "table_secret",
+        "sheet_history"
+      ]
+    },
+    {
+      "name": "Vanitas",
+      "type": "character",
+      "sourcePath": "entities/characters/vanitas.md",
+      "fields": [
+        "description",
+        "quick_reference",
+        "identity",
+        "ties",
+        "hunter_standing",
+        "nen_profile",
+        "hatsu_worksheets",
+        "skills_without_nen",
+        "gear",
+        "goals_next_steps",
+        "relationship_notes",
+        "sheet_history"
+      ]
+    },
+    {
+      "name": "Yuma Idris Calder",
+      "type": "character",
+      "sourcePath": "entities/characters/yuma.md",
+      "fields": [
+        "description",
+        "quick_reference",
+        "identity",
+        "ties",
+        "hunter_standing",
+        "nen_profile",
+        "hatsu_worksheets",
+        "skills_without_nen",
+        "gear",
+        "goals_next_steps",
+        "relationship_notes",
+        "sheet_history"
+      ]
+    },
+    {
+      "name": "Zyaire",
+      "type": "character",
+      "sourcePath": "entities/characters/zyaire.md",
+      "fields": [
+        "description",
+        "quick_reference",
+        "identity",
+        "ties",
+        "hunter_standing",
+        "nen_profile",
+        "hatsu_worksheets",
+        "skills_without_nen",
+        "gear",
+        "goals_next_steps",
+        "relationship_notes",
+        "table_secret",
+        "sheet_history"
+      ]
+    }
+  ],
+  "characterSheets": [
+    "entities/characters/noah.md",
+    "entities/characters/vanitas.md",
+    "entities/characters/yuma.md",
+    "entities/characters/zyaire.md"
+  ],
+  "entitySourceCounts": [
+    {
+      "sourcePath": "entities/locations.md",
+      "type": "location",
+      "count": 25
+    },
+    {
+      "sourcePath": "entities/factions.md",
+      "type": "faction",
+      "count": 17
+    },
+    {
+      "sourcePath": "entities/npcs/canon.md",
+      "type": "character",
+      "count": 32
+    },
+    {
+      "sourcePath": "entities/npcs/canon.md",
+      "type": "faction",
+      "count": 5
+    }
+  ],
+  "entities": [
+    {
+      "name": "Whale Island",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Dolle Harbor",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Zaban City and the Exam entrance",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Milsy Wetlands (Swindlers' Swamp)",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Visca Forest Preserve and Split Mountain",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Trick Tower",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Zevil Island",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Heavens Arena",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Kukuroo Mountain (Republic of Padokea)",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Yorknew City",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Meteor City",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Lukso Province (the Kurta lands)",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Greed Island",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Jappon",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Mitene Union",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Swaldani City (Hunter Association HQ)",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Kakin Empire",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Lake Mobius and the Dark Continent's edge",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Black Whale No. 1",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Glam Gas Land",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The World Tree",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Port Verrow",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Karsa Deep",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Ashfall Line",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "Tolme Monastery",
+      "type": "location",
+      "sourcePath": "entities/locations.md"
+    },
+    {
+      "name": "The Hunter Association",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Internal factions",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Zoldyck Family",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Phantom Troupe (Genei Ryodan)",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Mafia Community and the Ten Dons",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Nostrade Family",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Kakin Royal Family and its Mafia Families",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Chimera Ants and Survivors",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "NGL's Hidden Leadership (Gyro's D2 trade)",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Kurta Survivors",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Beyond Netero's Expedition",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Heavens Arena's Floor Masters",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Quiet Ledger",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Greywater Salvage Company",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Lantern Wardens",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Collectors' Table",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "The Null Choir",
+      "type": "faction",
+      "sourcePath": "entities/factions.md"
+    },
+    {
+      "name": "Isaac Netero",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Satotz",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Menchi",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Cheadle Yorkshire",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Pariston Hill",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Ging Freecss",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Kite",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Mizaistom Nana",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Wing",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Zushi",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Biscuit \"Bisky\" Krueger",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Morel Mackernasey",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Knuckle Bine and Shoot McMahon",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Knov and Palm Siberia",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Gon Freecss",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Killua Zoldyck",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Kurapika",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Leorio Paradinight",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Hisoka Morow",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Hanzo",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Pokkle",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Tonpa",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Illumi Zoldyck",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Silva and Zeno Zoldyck",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Gotoh and the butlers",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Chrollo Lucilfer",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "The Spiders (rank and file)",
+      "type": "faction",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Light and Neon Nostrade",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Senritsu",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "The Ten Dons and the Shadow Beasts",
+      "type": "faction",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Battera and Tsezguerra",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Genthru",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Razor",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others",
+      "type": "faction",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "The Zodiacs as a body",
+      "type": "faction",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "Beyond Netero",
+      "type": "character",
+      "sourcePath": "entities/npcs/canon.md"
+    },
+    {
+      "name": "The Kakin princes",
+      "type": "faction",
+      "sourcePath": "entities/npcs/canon.md"
+    }
+  ],
+  "rules": [
+    {
+      "id": "campaign-source-rules-house-rules-md-tags-used-in-every-world-file",
+      "severity": "log"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-power",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-fights",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-remembering-what-you-were-told",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-staying-together",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-canon",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-images",
+      "severity": "log"
+    },
+    {
+      "id": "campaign-source-rules-house-rules-md-check-in",
+      "severity": "log"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-1-aura-and-nodes",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-2-awakening",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-3-the-four-principles-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-4-the-applied-techniques",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-5-the-six-categories",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-6-the-hexagon-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-7-finding-your-type",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-8-specialists",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-9-conditions-limitations-and-vows",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-10-capacity-memory-o-reading-of-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-11-the-hatsu-worksheet-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-12-mastery-tiers-in-fights-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-13-aura-bands-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-14-how-fights-are-judged-at-this-table-o-grounded-in-c-f",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-15-nen-after-death-curses-and-exorcists",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-16-nen-beasts-parasitic-and-joint-types-objects-and-contracts",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-17-what-nen-cannot-do-at-this-table-hard-limits-o-grounded-in-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-nen-md-18-if-the-story-starts-before-nen",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-1-the-principle-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-2-mastery-tiers-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-3-the-ladder-o-with-canon-time-references-tagged",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-4-what-earns-growth-and-what-does-not-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-5-teachers-o-grounded-in-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-6-vows-the-player-chosen-shortcut-o-grounded-in-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-7-breakthroughs-player-facing-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-8-non-nen-growth-o-grounded-in-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-9-where-you-sit-world-tiers-o-examples-c",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-progression-md-10-time-skips-o",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-premise",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-tone-and-texture",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-technology-travel-money-daily-life",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-the-hunter-association",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-nen-in-one-paragraph",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-the-map-in-words",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-era-table",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-dangers",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-open-mysteries",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-things-worth-remembering",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-hard-rules-of-this-world",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-canon-dials-to-set-together",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-rules-universe-md-confidence-report",
+      "severity": "log"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-what-this-job-is",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-before-the-story-set-up-together",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-running-a-chapter",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-rulings",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-growth",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-fights",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-a-world-that-moves",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-keeping-track",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-corrections-and-overrides",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-images",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-voice-and-prose",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-check-in",
+      "severity": "warn"
+    },
+    {
+      "id": "campaign-source-extra-rules-universal-gm-rules-v2-md-start-here",
+      "severity": "warn"
+    }
+  ],
+  "publicArchivePaths": [
+    "OGFile.md",
+    "README.md",
+    "STATE.md",
+    "canon-exceptions.md",
+    "chapters/index.md",
+    "entities/characters/_TEMPLATE.md",
+    "entities/characters/noah.md",
+    "entities/characters/vanitas.md",
+    "entities/characters/yuma.md",
+    "entities/characters/zyaire.md",
+    "entities/factions.md",
+    "entities/locations.md",
+    "entities/npcs/canon.md",
+    "extra-rules/universal-gm-rules-v2.md",
+    "research/canon-research.md",
+    "rules/house-rules.md",
+    "rules/nen.md",
+    "rules/progression.md",
+    "rules/universe.md",
+    "rulings-log.md",
+    "session-zero.md",
+    "visuals/characters/noah/sheet.md",
+    "visuals/characters/vanitas/sheet.md",
+    "visuals/characters/yuma/sheet.md",
+    "visuals/characters/zyaire/sheet.md",
+    "visuals/manifest.md",
+    "visuals/style-bible.md"
+  ],
+  "assets": [
+    {
+      "sourcePath": "visuals/characters/noah/ref-candidate-v1.png",
+      "size": 1396885
+    },
+    {
+      "sourcePath": "visuals/characters/vanitas/ref-candidate-v1.png",
+      "size": 1342702
+    },
+    {
+      "sourcePath": "visuals/characters/yuma/ref-candidate-v1.png",
+      "size": 1253868
+    },
+    {
+      "sourcePath": "visuals/characters/zyaire/ref-candidate-v1.png",
+      "size": 1310515
+    },
+    {
+      "sourcePath": "visuals/style-anchor.png",
+      "size": 3014107
+    }
+  ],
+  "privateDocuments": [
+    {
+      "sourcePath": "entities/factions.md",
+      "pieces": 28,
+      "lines": 28
+    },
+    {
+      "sourcePath": "entities/locations.md",
+      "pieces": 15,
+      "lines": 15
+    },
+    {
+      "sourcePath": "entities/npcs/canon.md",
+      "pieces": 6,
+      "lines": 21
+    },
+    {
+      "sourcePath": "entities/npcs/original.md",
+      "pieces": 1,
+      "lines": 326
+    },
+    {
+      "sourcePath": "GM.md",
+      "pieces": 1,
+      "lines": 123
+    },
+    {
+      "sourcePath": "rules/nen.md",
+      "pieces": 1,
+      "lines": 27
+    },
+    {
+      "sourcePath": "rules/progression.md",
+      "pieces": 1,
+      "lines": 18
+    },
+    {
+      "sourcePath": "threads/clocks.md",
+      "pieces": 1,
+      "lines": 225
+    },
+    {
+      "sourcePath": "threads/story-threads.md",
+      "pieces": 1,
+      "lines": 271
+    }
+  ],
+  "omittedPrivateAssets": [],
+  "approvals": [
+    {
+      "name": "Zaban City and the Exam entrance",
+      "sourcePath": "entities/locations.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Visca Forest Preserve and Split Mountain",
+      "sourcePath": "entities/locations.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Lake Mobius and the Dark Continent's edge",
+      "sourcePath": "entities/locations.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Internal factions",
+      "sourcePath": "entities/factions.md",
+      "reason": "sub-entry"
+    },
+    {
+      "name": "The Mafia Community and the Ten Dons",
+      "sourcePath": "entities/factions.md",
+      "reason": "paired"
+    },
+    {
+      "name": "The Kakin Royal Family and its Mafia Families",
+      "sourcePath": "entities/factions.md",
+      "reason": "paired"
+    },
+    {
+      "name": "The Chimera Ants and Survivors",
+      "sourcePath": "entities/factions.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Knuckle Bine and Shoot McMahon",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Knov and Palm Siberia",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Silva and Zeno Zoldyck",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Gotoh and the butlers",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "The Spiders (rank and file)",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Light and Neon Nostrade",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "The Ten Dons and the Shadow Beasts",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "Battera and Tsezguerra",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    },
+    {
+      "name": "The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "paired"
+    }
+  ],
+  "skipped": [
+    {
+      "name": "The Verrow Reach `[O]`",
+      "sourcePath": "entities/locations.md",
+      "reason": "unnumbered group heading"
+    },
+    {
+      "name": "Original factions `[O]`",
+      "sourcePath": "entities/factions.md",
+      "reason": "unnumbered group heading"
+    },
+    {
+      "name": "Rules for using canon characters",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "1. Hunter Association and examiners",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "2. Teachers and fighters",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "3. The 287th cohort",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "4. The Zoldycks",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "5. The Phantom Troupe",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "6. Mafia and the Nostrade circle",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "7. Greed Island figures",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "8. Chimera Ant era",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "9. Zodiacs and the election",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    },
+    {
+      "name": "10. Kakin and the Black Whale",
+      "sourcePath": "entities/npcs/canon.md",
+      "reason": "missing provenance tag"
+    }
+  ],
+  "diagnostics": [
+    "excluded: obsidian/_retired/2026-11-23/05 Chapters/Chapter 001 - The Six O'Clock Down.md",
+    "excluded: obsidian/_retired/2026-11-23-stray-empty/Chapter 001 - The Six O'Clock Down.md",
+    "excluded: obsidian/Hunter x Hunter larp/00 Start Here/Decisions we need to make.md",
+    "excluded: obsidian/Hunter x Hunter larp/00 Start Here/Home.md",
+    "excluded: obsidian/Hunter x Hunter larp/00 Start Here/How this vault works.md",
+    "excluded: obsidian/Hunter x Hunter larp/00 Start Here/How to start a new chapter.md",
+    "excluded: obsidian/Hunter x Hunter larp/00 Start Here/What has been set up.md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/Campaign folder guide (full text).md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/GM rules v2 (full text).md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/House rules.md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/How we play (short version).md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/Image workflow (full text).md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/Lessons from Naruto and Black Clover.md",
+    "excluded: obsidian/Hunter x Hunter larp/01 How We Play/What changed from v1 and why.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/1 Table agreements.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/2 When and where.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/3 Who we are as a group.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/4 Character questions - David.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/4 Character questions - Gino.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/4 Character questions - Noah.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/4 Character questions - Sammy.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/4 Character questions - Tamarii.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/5 Images.md",
+    "excluded: obsidian/Hunter x Hunter larp/02 Session Zero/Session zero.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Canon and invention.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Canon exceptions.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E0 - Before the 287th Exam.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E1 - 287th Exam and Heavens Arena (about Jan to mid 1999).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E2 - Yorknew (September 1999).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E3 - Greed Island (late 1999 to 2000).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E4 - Chimera Ant crisis (2000 to 2001).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E5 - Chairman Election (2001).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras/E6 - Dark Continent expedition (2001 onward, unresolved in canon).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Eras.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Beyond Netero's Expedition.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Chimera Ants.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Collectors' Table.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Greywater Salvage Company.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Heavens Arena's Floor Masters.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Hunter Association.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Kakin Royal Family.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Kurta Survivors.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Lantern Wardens.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Mafia Community.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/NGL's Hidden Leadership.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Nostrade Family.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Null Choir.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Phantom Troupe.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Quiet Ledger.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups/Zoldyck Family.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Groups.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Canon dials to set together.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Confidence report (what we are unsure of).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Dangers.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Hard rules of this world.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Hunter Association - licence, exam and ranks.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Open mysteries.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Technology, travel, money, daily life.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/The map in words.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Guide/Things worth remembering.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Aura and nodes.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Aura bands.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Awakening.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Capacity (memory).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Conditions, limitations and vows.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Finding your type.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Hatsu worksheet.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/How fights are judged at this table.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/If the story starts before Nen.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Mastery tiers in fights.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Nen after death, curses and exorcists.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Nen beasts, parasitic and joint types, objects and contracts.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/Specialists.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/The applied techniques.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/The four principles.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/The hexagon.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/The six categories.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen/What Nen cannot do at this table.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Nen.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Battera and Tsezguerra.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Beyond Netero.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Biscuit Krueger.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Cheadle Yorkshire.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Chrollo Lucilfer.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Genthru.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Ging Freecss.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Gon Freecss.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Gotoh and the butlers.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Hanzo.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Hisoka Morow.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Illumi Zoldyck.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Isaac Netero.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Kakin princes.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Killua Zoldyck.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Kite.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Knov and Palm Siberia.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Knuckle Bine and Shoot McMahon.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Kurapika.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Leorio Paradinight.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Light and Neon Nostrade.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Menchi.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Mizaistom Nana.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Morel Mackernasey.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Pariston Hill.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Pokkle.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Razor.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Rules for using canon characters.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Satotz.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Senritsu.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Silva and Zeno Zoldyck.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Spiders (Troupe members).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Surviving Chimera Ants.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Ten Dons and Shadow Beasts (people).md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Tonpa.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Wing.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Zodiacs.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People/Zushi.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/People.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Ashfall Line.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Black Whale.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Dolle Harbor.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Glam Gas Land.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Greed Island.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Heavens Arena.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Jappon.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Kakin Empire.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Karsa Deep.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Kukuroo Mountain.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Lake Mobius.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Lukso Province.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Meteor City.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Milsy Wetlands.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Mitene Union.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Port Verrow.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Swaldani City.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Tolme Monastery.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Trick Tower.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Verrow Reach.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Visca Forest Preserve.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Whale Island.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/World Tree.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Yorknew City.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Zaban City.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places/Zevil Island.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Places.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/Progression.md",
+    "excluded: obsidian/Hunter x Hunter larp/03 World/World guide.md",
+    "excluded: obsidian/Hunter x Hunter larp/04 Characters/Characters.md",
+    "excluded: obsidian/Hunter x Hunter larp/04 Characters/Noah.md",
+    "excluded: obsidian/Hunter x Hunter larp/04 Characters/Vanitas.md",
+    "excluded: obsidian/Hunter x Hunter larp/04 Characters/Yuma.md",
+    "excluded: obsidian/Hunter x Hunter larp/04 Characters/Zyaire.md",
+    "excluded: obsidian/Hunter x Hunter larp/05 Chapters/Chapters.md",
+    "excluded: obsidian/Hunter x Hunter larp/05 Chapters/Current state.md",
+    "excluded: obsidian/Hunter x Hunter larp/05 Chapters/Rulings log.md",
+    "excluded: obsidian/Hunter x Hunter larp/05 Chapters/Story/Chapter 001 - The Six O'Clock Down.md",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/noah-ref-candidate-v1.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/style-anchor-candidate-a.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/style-anchor-candidate-b.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/vanitas-ref-candidate-v1.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/yuma-ref-candidate-v1.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/files/zyaire-ref-candidate-v1.jpg",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/Gallery.md",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/Images - how it works.md",
+    "excluded: obsidian/Hunter x Hunter larp/06 Images/Style bible.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebook - David.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebook - Gino.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebook - Noah.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebook - Sammy.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebook - Tamarii.md",
+    "excluded: obsidian/Hunter x Hunter larp/07 Notebooks/Notebooks - how they work.md",
+    "excluded: obsidian/Hunter x Hunter larp/Templates/Character questions.md",
+    "excluded: obsidian/Hunter x Hunter larp/Templates/Character sheet.md",
+    "excluded: obsidian/Hunter x Hunter larp/Vanitas.md",
+    "excluded: obsidian/Hunter x Hunter larp/Welcome.md",
+    "excluded: visuals/_smoke-test/style-anchor-candidate-a.png",
+    "excluded: visuals/_smoke-test/style-anchor-candidate-b.png",
+    "unmatched selector: exclude: tools/**",
+    "ownership and target eligibility are write-time checks"
+  ],
+  "sourceDigests": {
+    "canon-exceptions.md": "52a7defb19b19c0bd6f8444999f1579da6db46f8a38c5b0faca12e13f787343f",
+    "chapters/index.md": "ace6dc140d4977250d60569680789ace67c981effbec8a01dab2629304c29d90",
+    "entities/characters/_TEMPLATE.md": "42e74024d071e5e8c5ce52904c892446d7d518687deb548ffbd3bc2b6adb4f71",
+    "entities/characters/noah.md": "80c7f17cfe2ac570fe58be21f6763390559db82360905fd578d898d867414818",
+    "entities/characters/vanitas.md": "ab9ee31f6c70a68bd755cb918b8df1c6281a39b7ab51ad738c3e3eb1387e6ae9",
+    "entities/characters/yuma.md": "c9d1bee1dc1edebbb75f2a6bb49b21064046a6f9409d0cf026ac9d044d34ebee",
+    "entities/characters/zyaire.md": "95afc52860b42ab39d310efcade38c80004c491df187cd056b60b3b2a433ad2a",
+    "entities/factions.md": "ced4c079e640c3255ef879202d2b65eca467a52717b8060ea856995500954573",
+    "entities/locations.md": "f675745ad0fdb3477c9f84f839387237aaf3f5c4a61411b67609b772edd72e98",
+    "entities/npcs/canon.md": "dd8fab7ea5eefe70297c36410e9731f30bc46a8d68468978f347da89f5023804",
+    "entities/npcs/original.md": "98fd62129b14cab6763299f8b22538ed1491b199b5f2633e7f252684d078150c",
+    "GM.md": "82de44e999c687d84d1f058da68e663ff0126d5592ea930bed34c77dd69a4fb8",
+    "OGFile.md": "61a2b676e5aaffbee8caa5d7dc4886afee450ad8c38db0e84b8b963c942fed5f",
+    "README.md": "9227c94dd799eead0fca471ad0319ddec8dbf8a9e5912d1b08aa111e6a8d1bcc",
+    "research/canon-research.md": "5705d3d1a7408ff8336a737034bcfb1891140a6e9d3bbd8dfa618ca1def93558",
+    "rules/house-rules.md": "60eb13cb46886ca3e4e2b315c184f1a460e1ed245a3551dcb58d26b26aba8c62",
+    "rules/nen.md": "dea47893731c3d3297e7ffd96d95ef0aa75c9be10816bcd57a50401e053c1dc6",
+    "rules/progression.md": "9a14aacea1a7f9b65f625d6c4ba810993ec48edfe1059f638d09cbef5beba914",
+    "rules/universe.md": "9d9da340919936b32ab399bee0846a6d48ace806757eca4b8940599f5311733b",
+    "rulings-log.md": "4ae7eec6acb4ff70ccbff91749a5169dfef2aeb0b6195183ada34f2f4b6afce3",
+    "session-zero.md": "470a25cb9ed4e7c3669d5292990b02f5acdf0b3e16159ec64f8d36b1dab37d56",
+    "STATE.md": "906de6602144d0877ed9c214d6e5baaa9062f6c99d7f74b74893f5113575e3d9",
+    "threads/clocks.md": "0f5fd9a5cb29b66a35efa0fe1e0f2a1e383b2efba2e9a3476f010323fef9e2b2",
+    "threads/story-threads.md": "d1c10385f082d76c40a7d1dd865fe6ccaea6eec33fd6c57a63c844bac806fe2f",
+    "visuals/characters/noah/sheet.md": "b83e479e107783b56892cf339ad374fdc5c4fbdcab0d0c073cba2e963d37a320",
+    "visuals/characters/vanitas/sheet.md": "0099723eba0148d3a3beb4ad971a1557dd770c5c0102f4fe23de852fce329845",
+    "visuals/characters/yuma/sheet.md": "fbec32783758dd0023eb18cbdb0ac5ca9b5c15f37c27c106a589598a67d316e4",
+    "visuals/characters/zyaire/sheet.md": "435ae167c90da7a6f8e347fc20b304b165abcc32c3810a47ed0aa468ee92341a",
+    "visuals/manifest.md": "cefe8b51eca8b19117b5c2d4388ed190348deb6dc6737b566e5021576637e87a",
+    "visuals/style-bible.md": "111f454a3c81c0744a7f96d2492b407cc57d76e904320325fadf7859c1017d79",
+    "visuals/characters/noah/ref-candidate-v1.png": "1258315d1c495ca47d644a557df8c24ae316f0eab30b613d1937f5d65577eba1",
+    "visuals/characters/vanitas/ref-candidate-v1.png": "6d8e038def238fee43d3af55d5e3ef5b3c76e1f1d8a8cd96529d31659e9b38f0",
+    "visuals/characters/yuma/ref-candidate-v1.png": "c74b10f71a7bcc050102278caca621a03733998a723e18c88afeb791c1fca1f5",
+    "visuals/characters/zyaire/ref-candidate-v1.png": "9c68d2d9409c5079822a353e1ea860c1b09edd7767cdc5249a4e22ccc0f95c84",
+    "visuals/style-anchor.png": "89f262655e8a4f82169202bc95175a8fc5b990f4042681b03985e300c0764a68",
+    "extra-rules/universal-gm-rules-v2.md": "dd3e297f8c5b00f930922dbd159587851b1ab80513510c0f24befc57bab57fae"
+  },
+  "configDigest": "5cf5ff618d6d43a57cf724da04d1c2545838b7cfe59a47df37a4813249ddd210"
+}

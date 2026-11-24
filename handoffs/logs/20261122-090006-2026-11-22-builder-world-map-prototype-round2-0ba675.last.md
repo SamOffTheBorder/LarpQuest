@@ -1,0 +1,1 @@
+Partly done: all eight visual corrections, six JSON/SVG/PNG samples and Node checks are complete. Browser/device checks, independent review and owner viewing remain pending. Details: [done note](handoffs/2026-11-22-done-world-map-prototype.md). Owner decision: accept the atlas direction and documented visual limitations, or request another revision.

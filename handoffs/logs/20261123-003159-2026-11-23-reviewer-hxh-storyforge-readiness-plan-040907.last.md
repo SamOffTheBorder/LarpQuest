@@ -1,0 +1,1 @@
+Done. The [done note and readiness plan](handoffs/2026-11-23-done-hxh-storyforge-readiness-plan.md) identifies privacy leaks and proposes scoped builder jobs and run steps. Decisions remain on private NPC representation, rule severity and GM rules version. No import, runtime checks or model calls were performed; Manager review is pending.

@@ -1,0 +1,1 @@
+Done: the round 2 fixes and regression tests are complete; the full suite, typecheck, and spec validation pass. The [done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-22-done-creator-polls-part4b-round2.md) records the changes and checks. Independent review and a browser walkthrough remain; there are no owner questions.

@@ -1,0 +1,1 @@
+Done: review verdict is CHANGES NEEDED; all required checks passed, including 1,858 tests. Findings and evidence are in [the done note](handoffs/2026-11-22-done-model-tiers-5-1-jev-option-review.md). Owner questions concern ID variant handling and accounting for missing provider costs. Task 5.1 should remain unchecked pending disposition.
