@@ -87,7 +87,8 @@ const headDefaults: Record<string, string> = {
   extractor: 'anthropic/claude-haiku-4.5', summarizer: 'anthropic/claude-haiku-4.5',
   gatekeeper: 'anthropic/claude-sonnet-4.5', embedder: 'openai/text-embedding-3-small',
   moderator: 'anthropic/claude-haiku-4.5', illustrator: 'google/gemini-2.5-flash-image', videographer: 'kling-v2.1',
-  voice_caster: 'anthropic/claude-haiku-4.5',
+  // Changed 2026-11-24 (item 32): the unset fallback is the free router, not a paid model.
+  voice_caster: 'openrouter/free',
 };
 const headFast: Record<string, string> = {
   researcher: 'ollama/huihui_ai/dolphin3-abliterated:8b-llama3.1-q4_K_M',

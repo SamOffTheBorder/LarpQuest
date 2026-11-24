@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { isLiveChapter } from '@/lib/memory/live-chapters';
 import { after } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
@@ -36,10 +37,10 @@ export async function generateChapterImagesAction(storyId: string, chapterId: st
   try {
     await requireRole(storyId, user.id, ['owner', 'gm']);
     const supabase = createServiceRoleClient();
-    const { data: chapter, error } = await supabase.from('chapters').select('story_id, hidden_at').eq('id', chapterId).single();
+    const { data: chapter, error } = await supabase.from('chapters').select('story_id, hidden_at, archived_at, rolled_back_at').eq('id', chapterId).single();
     if (error !== null || chapter.story_id !== storyId) return { status: 'error', message: 'Chapter not found in this story.' };
     // A hidden chapter's prose must not leave the system: refuse on the server.
-    if (chapter.hidden_at !== null) {
+    if (!isLiveChapter(chapter)) {
       return { status: 'error', message: 'This chapter is hidden. Unhide it before generating images; its text is not sent out while hidden.' };
     }
     const { data: story, error: storyError } = await supabase.from('stories').select('turn_config').eq('id', storyId).single();
@@ -57,8 +58,8 @@ export async function generateChapterImagesAction(storyId: string, chapterId: st
     } catch (error) {
       const message = errorMessage(error);
       console.error('chapter image generation failed', { chapterId, message });
-      // Leave a trace so the card is not silent: one failed row. Managers see its error
-      // text; members see a plain "Image failed" row.
+      // Leave a trace so the card is not silent: one failed row. Only owner/GM are sent
+      // this row (chapter-images-data.ts); players see finished images only.
       try {
         const { error: insertError } = await createServiceRoleClient()
           .from('chapter_images')

@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLiveChapter } from '@/lib/memory/live-chapters';
 
 import { projectImageRenderPrompt } from '@/lib/engine/image-context';
 import { generateImage } from '@/lib/ai/media-gateway';
@@ -201,9 +202,9 @@ async function renderChapterImage(chapterImageId: string, freshPrompt?: string):
     }
     if (freshPrompt === undefined) throw new Error('Image prompt provenance is unverified; regenerate from current public prose.');
     // Hidden between prompt writing and rendering: the prompt must not reach the image route.
-    const chapterResult = await supabase.from('chapters').select('hidden_at').eq('id', row.chapter_id).single();
+    const chapterResult = await supabase.from('chapters').select('hidden_at, archived_at, rolled_back_at').eq('id', row.chapter_id).single();
     if (chapterResult.error !== null) throw new Error(`Failed to read chapter: ${chapterResult.error.message}`);
-    if ((chapterResult.data.hidden_at ?? null) !== null) throw new Error('Chapter is hidden; image not generated.');
+    if (!isLiveChapter(chapterResult.data)) throw new Error('Chapter is hidden; image not generated.');
     const prompt = projectImageRenderPrompt(freshPrompt);
     // Routes served by a local bridge (agy/) need no OpenRouter key.
     const keyless = needsNoOpenRouterKey(resolveModel('illustrator', storyResult.data.model_config as never).model);

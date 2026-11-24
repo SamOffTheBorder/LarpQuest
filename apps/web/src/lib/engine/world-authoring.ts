@@ -12,7 +12,7 @@ import { worldLedgerOperationSchema } from '@/lib/engine/world-advisor-schema';
 import type { WorldAdvisorRequest } from '@/lib/engine/world-advisor';
 import { getStory } from '@/lib/engine/stories';
 import { listEntities } from '@/lib/engine/entities';
-import { listChapters } from '@/lib/engine/chapters';
+import { listLiveChapterProse } from '@/lib/memory/live-chapter-prose';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -508,7 +508,7 @@ async function buildArcPlannerContext(storyId: string, userId: string): Promise<
   const [story, entities, chapters, plan] = await Promise.all([
     getStory(storyId, userId),
     listEntities(storyId, userId),
-    listChapters(storyId, userId),
+    listLiveChapterProse(storyId),
     getArcPlan(storyId, userId),
   ]);
 

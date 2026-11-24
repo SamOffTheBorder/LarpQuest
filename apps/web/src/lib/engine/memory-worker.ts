@@ -7,6 +7,7 @@ import { generateChapterMemory, persistChapterMemory } from '@/lib/memory/genera
 import { stripGmNotes } from '@/lib/markdown/gm-notes';
 import { DEFAULT_CONTEXT_POLICY, type RetrievalBias } from '@/lib/memory/schemas';
 import { createServiceRoleClient } from '@/lib/supabase/server';
+import { onlyLiveChapters } from '@/lib/memory/live-chapters';
 
 /**
  * The memory worker.
@@ -132,10 +133,9 @@ async function generateAndCompact(chapterId: string, storyId: string): Promise<G
     return { memoryStatus: 'complete', arcCompacted: false };
   }
 
-  const { data: arcChapters, error: arcChaptersError } = await supabase
-    .from('chapters')
-    .select('turn_number, summary')
-    .eq('story_id', storyId)
+  const { data: arcChapters, error: arcChaptersError } = await onlyLiveChapters(
+    supabase.from('chapters').select('turn_number, summary').eq('story_id', storyId),
+  )
     .gte('turn_number', arcRange.fromChapter)
     .lte('turn_number', arcRange.toChapter)
     .order('turn_number', { ascending: true });

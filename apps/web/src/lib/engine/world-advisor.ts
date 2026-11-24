@@ -7,10 +7,11 @@ import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { withUntrustedPreamble, untrustedSections } from '@/lib/ai/untrusted';
 import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
-import { assertMember, requireRole } from '@/lib/engine/membership';
+import { assertMember, holdsRole, requireRole } from '@/lib/engine/membership';
 import { getStory } from '@/lib/engine/stories';
 import { listEntities, type Entity } from '@/lib/engine/entities';
-import { listChapters, type Chapter } from '@/lib/engine/chapters';
+import { stripGmNotes } from '@/lib/markdown/gm-notes';
+import { listLiveChapterProse } from '@/lib/memory/live-chapter-prose';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
@@ -88,6 +89,12 @@ const REQUEST_COLUMNS =
 
 export async function listWorldAdvisorRequests(storyId: string, userId: string): Promise<WorldAdvisorRequest[]> {
   await assertMember(storyId, userId);
+  // Stored answers can quote material from chapters that were hidden or rolled
+  // back after the answer was written, so only owner and GM may read them.
+  // Decided here from the caller's own membership, never from client input.
+  if (!(await holdsRole(storyId, userId, ['owner', 'gm']))) {
+    return [];
+  }
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from('world_advisor_requests')
@@ -103,17 +110,17 @@ export async function listWorldAdvisorRequests(storyId: string, userId: string):
   return data.map((row) => toRequest(row as unknown as WorldAdvisorRequestRow));
 }
 
-function buildAdvisorContext(args: {
+export function buildAdvisorContext(args: {
   storyTitle: string;
   worldLedger: Record<string, unknown>;
   entities: Entity[];
-  chapters: Chapter[];
+  chapters: { turnNumber: number; prose: string }[];
   canonText: string | null;
   validationRules: Record<string, unknown>[];
 }): string {
   const recentChapters = args.chapters.slice(-5).map((chapter) => ({
     chapter: chapter.turnNumber,
-    prose: chapter.prose.slice(-12_000),
+    prose: stripGmNotes(chapter.prose).slice(-12_000),
   }));
 
   return untrustedSections([
@@ -157,7 +164,7 @@ export async function askWorldAdvisor(storyId: string, userId: string, question:
   const [story, entities, chapters] = await Promise.all([
     getStory(storyId, userId),
     listEntities(storyId, userId),
-    listChapters(storyId, userId),
+    listLiveChapterProse(storyId),
   ]);
 
   const universeVersion =

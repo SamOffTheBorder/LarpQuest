@@ -116,6 +116,9 @@ export const CONFIGURABLE_TEXT_ROLES = [
 
 export type ConfigurableTextRole = (typeof CONFIGURABLE_TEXT_ROLES)[number];
 
+/** Stable OpenRouter-owned router used when an individual free slug retires. */
+export const RECOMMENDED_FREE_MODEL = 'openrouter/free';
+
 /**
  * Per-role defaults, used when a story's `model_config` has no entry for a
  * role. These remain the quality-first project defaults for older/partial
@@ -165,7 +168,9 @@ export const LEGACY_DEFAULT_MODELS: Readonly<Record<ModelRole, string>> = Object
   validator: 'anthropic/claude-haiku-4.5',
   extractor: 'anthropic/claude-haiku-4.5',
   summarizer: 'anthropic/claude-haiku-4.5',
-  voice_caster: 'anthropic/claude-haiku-4.5',
+  // Bookkeeping only (matches voices to cast), so the fallback is the free
+  // router, the same model the fast-free profile uses. Stored configs are untouched.
+  voice_caster: RECOMMENDED_FREE_MODEL,
   gatekeeper: 'anthropic/claude-sonnet-4.5',
   embedder: 'openai/text-embedding-3-small',
   // Cheap and fast: moderation runs once per turn lock on the critical path
@@ -178,9 +183,6 @@ export const LEGACY_DEFAULT_MODELS: Readonly<Record<ModelRole, string>> = Object
 });
 
 export const DEFAULT_MODELS: Record<ModelRole, string> = { ...LEGACY_DEFAULT_MODELS };
-
-/** Stable OpenRouter-owned router used when an individual free slug retires. */
-export const RECOMMENDED_FREE_MODEL = 'openrouter/free';
 
 /**
  * A story's per-role model overrides. Partial — absent roles fall back to

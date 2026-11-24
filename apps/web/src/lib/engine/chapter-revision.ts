@@ -10,6 +10,7 @@ import { assembleContext, type ContextEntity } from '@/lib/engine/context';
 import { requireRole } from '@/lib/engine/membership';
 import { resolveTurnMode } from '@/lib/engine/turn-modes';
 import { createServiceRoleClient } from '@/lib/supabase/server';
+import { onlyLiveChapters } from '@/lib/memory/live-chapters';
 import {
   ChapterArchivedError,
   ChapterNotFoundError,
@@ -105,11 +106,9 @@ export async function reviseChapterWithNarrator(
       .eq('id', storyId)
       .single(),
     supabase.from('entities').select('id, type, name, status, data').eq('story_id', storyId),
-    supabase
-      .from('chapters')
-      .select('turn_number, prose')
-      .eq('story_id', storyId)
-      .is('archived_at', null)
+    onlyLiveChapters(
+      supabase.from('chapters').select('turn_number, prose').eq('story_id', storyId),
+    )
       .lt('turn_number', chapter.turn_number)
       .order('turn_number', { ascending: false })
       .limit(5),

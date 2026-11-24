@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   entities: [] as Record<string, unknown>[],
   chapterWrites: [] as Record<string, unknown>[],
   arcSummaryInserts: [] as Record<string, unknown>[],
+  arcPrompts: [] as string[],
   summarizerBehavior: 'succeed' as 'succeed' | 'throw',
   keyLookups: 0,
   failKeyLookupAt: 0,
@@ -48,8 +49,11 @@ vi.mock('@/lib/ai/gateway', async () => {
     ...actual,
     callStructured: async (
       deps: { usage: { record: (entry: unknown) => Promise<void> } },
-      args: { role: string },
+      args: { role: string; userPrompt?: string },
     ) => {
+      if (args.userPrompt?.includes('LIVE-ARC-SUMMARY') || args.userPrompt?.includes('NONLIVE-ARC-SUMMARY')) {
+        state.arcPrompts.push(args.userPrompt);
+      }
       if (state.summarizerBehavior === 'throw') {
         await deps.usage.record({ role: args.role, succeeded: false });
         throw new Error('summarizer call failed');
@@ -81,6 +85,11 @@ vi.mock('@/lib/supabase/server', () => {
   function from(table: string) {
     const builder = {
       _filters: {} as Record<string, unknown>,
+      _nulls: [] as string[],
+      is(column: string, value: null) {
+        if (value === null) builder._nulls.push(column);
+        return builder;
+      },
       select() {
         return builder;
       },
@@ -152,7 +161,9 @@ vi.mock('@/lib/supabase/server', () => {
 
         if (table === 'chapters') {
           const rows = [...state.chapters.values()].filter(
-            (row) => row.story_id === builder._filters.story_id,
+            (row) =>
+              row.story_id === builder._filters.story_id &&
+              builder._nulls.every((column) => (row[column] ?? null) === null),
           );
           resolve({ data: rows, error: null });
           return;
@@ -197,6 +208,7 @@ beforeEach(() => {
   state.entities = [];
   state.chapterWrites.length = 0;
   state.arcSummaryInserts.length = 0;
+  state.arcPrompts.length = 0;
   state.summarizerBehavior = 'succeed';
   state.keyLookups = 0;
   state.failKeyLookupAt = 0;
@@ -299,6 +311,25 @@ describe('memory worker', () => {
     expect(outcome.arcCompacted).toBe(true);
     expect(state.arcSummaryInserts).toHaveLength(1);
     expect(state.arcSummaryInserts[0]).toMatchObject({ from_chapter: 50, to_chapter: 61 });
+  });
+
+  it('feeds arc compaction live chapter summaries only', async () => {
+    state.stories.set(STORY, { ...state.stories.get(STORY), current_turn: 61 });
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER), turn_number: 61 });
+    const seed = (id: string, turn: number, summary: string, extra: Record<string, unknown> = {}) =>
+      state.chapters.set(id, { id, story_id: STORY, turn_number: turn, prose: 'p', summary, ...extra });
+    seed('c-live', 52, 'LIVE-ARC-SUMMARY');
+    seed('c-hidden', 53, 'NONLIVE-ARC-SUMMARY hidden', { hidden_at: '2026-01-01' });
+    seed('c-rolled', 54, 'NONLIVE-ARC-SUMMARY rolled', { rolled_back_at: '2026-01-01' });
+    seed('c-archived', 55, 'NONLIVE-ARC-SUMMARY archived', { archived_at: '2026-01-01' });
+
+    const { runOneMemoryJob } = await import('@/lib/engine/memory-worker');
+    const outcome = await runOneMemoryJob();
+
+    expect(outcome.arcCompacted).toBe(true);
+    expect(state.arcPrompts).toHaveLength(1);
+    expect(state.arcPrompts[0]).toContain('LIVE-ARC-SUMMARY');
+    expect(state.arcPrompts[0]).not.toContain('NONLIVE-ARC-SUMMARY');
   });
 
   it('reports an empty queue rather than throwing', async () => {

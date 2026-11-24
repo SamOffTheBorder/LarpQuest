@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ owner: 'owner-1' as string | null, key: 'owner-key', videoKey: 'video-key',
-  generate: vi.fn(), payers: [] as unknown[][], keys: [] as string[], columns: [] as string[], updates: [] as unknown[] }));
+  generate: vi.fn(), payers: [] as unknown[][], keys: [] as string[], hiddenAt: null as string | null, columns: [] as string[], updates: [] as unknown[] }));
 vi.mock('@/inngest/client', () => ({ inngest: { createFunction: (_config: unknown, handler: unknown) => handler } }));
 vi.mock('@/lib/ai/media-gateway', () => ({ generateVideo: state.generate }));
 vi.mock('@/lib/ai/api-key', () => ({ resolveUserApiKey: async (id: string) => { state.keys.push(id); return { key: state.key }; },
@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServiceRoleClient: () => ({
       eq: () => builder, limit: () => builder, update: (values: unknown) => { state.updates.push(values); return builder; },
       single: async () => ({ error: null, data: table === 'chapter_videos' ? { chapter_id: 'c1', story_id: 's1' }
         : table === 'stories' ? { owner_id: state.owner, model_config: {} }
-        : table === 'chapters' ? { prose: '**GM note:** SYNTHETIC_SECRET\n\nA public scene.' }
+        : table === 'chapters' ? { prose: '**GM note:** SYNTHETIC_SECRET\n\nA public scene.', hidden_at: state.hiddenAt }
         : { storage_path: 's1/c1/image.png', prompt: 'LEGACY_SECRET' } }),
     }; return builder;
   }, storage: { from: () => ({ download: async () => ({ data: new Blob(['image'], { type: 'image/png' }), error: null }),
@@ -25,7 +25,7 @@ const { generateChapterVideo } = await import('./generate-chapter-video');
 const run = () => (generateChapterVideo as unknown as (args: unknown) => Promise<void>)({
   event: { data: { chapterVideoId: 'v1' } }, step: { run: async (_name: string, fn: () => unknown) => fn() },
 });
-beforeEach(() => { state.owner = 'owner-1'; state.key = 'owner-key'; state.videoKey = 'video-key';
+beforeEach(() => { state.hiddenAt = null; state.owner = 'owner-1'; state.key = 'owner-key'; state.videoKey = 'video-key';
   state.payers.length = 0; state.keys.length = 0; state.columns.length = 0; state.updates.length = 0;
   state.generate.mockReset().mockResolvedValue({ videoBytes: new Uint8Array([1]), contentType: 'video/mp4' }); });
 it('projects video prose, never reuses the illustration prompt, and charges the current owner', async () => {
@@ -45,4 +45,12 @@ it.each(['owner', 'owner key', 'video key'])('refuses a missing %s before a prov
   await expect(run()).rejects.toThrow(/requires/i);
   expect(state.generate).not.toHaveBeenCalled();
   expect(state.updates).toContainEqual(expect.objectContaining({ status: 'failed' }));
+});
+it('sends nothing for a hidden chapter and settles the row as failed without throwing', async () => {
+  state.hiddenAt = '2026-11-24T00:00:00Z';
+  await expect(run()).resolves.toBeUndefined();
+  expect(state.generate).not.toHaveBeenCalled();
+  expect(state.keys).toEqual([]);
+  expect(state.updates).toContainEqual(expect.objectContaining({ status: 'failed', error: expect.stringMatching(/hidden/i) }));
+  expect(state.updates).not.toContainEqual(expect.objectContaining({ status: 'complete' }));
 });

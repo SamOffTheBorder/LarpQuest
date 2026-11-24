@@ -10,7 +10,7 @@ export interface ChapterImageView {
   id: string;
   status: 'queued' | 'complete' | 'failed';
   url: string | null;
-  /** Only filled for owner/GM; members see a plain "failed" state. */
+  /** Only ever filled for owner/GM; other members never receive failed or queued rows at all. */
   error: string | null;
 }
 
@@ -28,6 +28,8 @@ export interface ChapterImageRow {
  * dropped, so a member who cannot read a chapter never gets an image URL for
  * it. A failed row is hidden once a later attempt for the same chapter is
  * queued or complete (nothing is deleted; the row just stops cluttering).
+ * Only owner/GM (`canSeeErrors`) get queued and failed rows; everyone else gets
+ * finished images only, so error text never reaches a player's browser.
  */
 export function buildChapterImageViews(
   allowedChapterIds: readonly string[],
@@ -46,14 +48,14 @@ export function buildChapterImageViews(
   for (const [chapterId, chapterRows] of byChapter) {
     const ordered = [...chapterRows].sort((a, b) => a.created_at.localeCompare(b.created_at));
     const visible = ordered.filter(
-      (row) => row.status !== 'failed' || !ordered.some((other) => other.status !== 'failed' && other.created_at > row.created_at),
+      (row) => (canSeeErrors || row.status === 'complete') && (row.status !== 'failed' || !ordered.some((other) => other.status !== 'failed' && other.created_at > row.created_at)),
     );
     views.set(
       chapterId,
       visible.map((row) => {
         const status = row.status === 'complete' || row.status === 'failed' ? row.status : 'queued';
         const url = status === 'complete' && row.storage_path !== null ? (signedUrls.get(row.storage_path) ?? null) : null;
-        return { id: row.id, status, url, error: status === 'failed' && canSeeErrors ? row.error : null };
+        return { id: row.id, status, url, error: status === 'failed' ? row.error : null };
       }),
     );
   }

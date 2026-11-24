@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { allowAllBudget } from '@/lib/ai/budget.test-helpers';
 
 /**
@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   chapterMatches: [] as { turn_number: number; summary: string; similarity: number }[],
   arcMatches: [] as { from_chapter: number; to_chapter: number; summary: string; similarity: number }[],
   calledWithStoryId: [] as string[],
+  nonLiveTurns: [] as number[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -35,6 +36,16 @@ vi.mock('@/lib/ai/gateway', async () => {
 
 vi.mock('@/lib/supabase/server', () => ({
   createServiceRoleClient: () => ({
+    from: (table: string) => ({
+      select: () => ({
+        eq: (_column: string, storyId: string) => ({
+          or: async () => {
+            state.calledWithStoryId.push(storyId);
+            return { data: table === 'chapters' ? state.nonLiveTurns.map((turn_number) => ({ turn_number })) : [], error: null };
+          },
+        }),
+      }),
+    }),
     rpc: async (name: string, args: { p_story_id: string; p_match_count: number }) => {
       state.calledWithStoryId.push(args.p_story_id);
 
@@ -126,6 +137,64 @@ describe('retrieveRelevantSummaries', () => {
     });
 
     expect(state.calledWithStoryId.every((id) => id === 'story-42')).toBe(true);
+  });
+
+  describe('non-live chapters (hidden, archived, rolled back)', () => {
+    const base = {
+      storyId: 'story-1',
+      queryText: 'x',
+      k: 5,
+      modelConfig: null,
+      budget: allowAllBudget,
+    };
+
+    beforeEach(() => {
+      state.nonLiveTurns = [];
+      state.chapterMatches = [];
+      state.arcMatches = [];
+    });
+
+    it('never returns a chapter summary for a hidden or rolled-back chapter, but keeps visible ones', async () => {
+      state.nonLiveTurns = [2, 4];
+      state.chapterMatches = [
+        { turn_number: 2, summary: 'hidden secret', similarity: 0.95 },
+        { turn_number: 3, summary: 'visible three', similarity: 0.9 },
+        { turn_number: 4, summary: 'rolled back', similarity: 0.8 },
+        { turn_number: 5, summary: 'visible five', similarity: 0.7 },
+      ];
+      state.arcMatches = [];
+
+      const result = await retrieveRelevantSummaries({ ...base, usage: recorder() });
+
+      expect(result.map((r) => r.summary)).toEqual(['visible three', 'visible five']);
+    });
+
+    it('drops an arc summary whose range contains a non-live chapter and keeps clean arcs', async () => {
+      state.nonLiveTurns = [7];
+      state.chapterMatches = [];
+      state.arcMatches = [
+        { from_chapter: 1, to_chapter: 12, summary: 'tainted arc', similarity: 0.9 },
+        { from_chapter: 13, to_chapter: 24, summary: 'clean arc', similarity: 0.8 },
+      ];
+
+      const result = await retrieveRelevantSummaries({ ...base, usage: recorder() });
+
+      expect(result.map((r) => r.summary)).toEqual(['clean arc']);
+    });
+
+    it('over-fetches so filtering still fills k when enough live matches exist', async () => {
+      state.nonLiveTurns = [1, 2];
+      state.chapterMatches = [
+        { turn_number: 1, summary: 'hidden 1', similarity: 0.99 },
+        { turn_number: 2, summary: 'hidden 2', similarity: 0.98 },
+        { turn_number: 3, summary: 'live 3', similarity: 0.5 },
+      ];
+      state.arcMatches = [];
+
+      const result = await retrieveRelevantSummaries({ ...base, k: 1, usage: recorder() });
+
+      expect(result.map((r) => r.summary)).toEqual(['live 3']);
+    });
   });
 
   it('returns immediately without a database call when k is 0', async () => {

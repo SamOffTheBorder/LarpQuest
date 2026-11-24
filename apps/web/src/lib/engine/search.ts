@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createServiceRoleClient } from '@/lib/supabase/server';
 import { narrativeSearchText, playerSafeChapterSnippets } from '@/lib/search/narrative';
 import { contextSnippets, groupResults, headlineParts, matchRanges, searchQuery, type SnippetPart } from '@/lib/search/text';
 
@@ -14,7 +14,9 @@ import { contextSnippets, groupResults, headlineParts, matchRanges, searchQuery,
  * caller's own session, never the service-role client, exactly like
  * `invites.ts`'s `joinViaInvite`: a service-role call carries no user
  * session, so `auth.uid()` would resolve to null and `is_story_member`
- * would always reject.
+ * would always reject. Only the RPC uses the session. Once it succeeds
+ * (which proves membership), chapter text is read with the service role,
+ * because the `chapters` policies call helpers `authenticated` cannot execute.
  */
 
 export interface SearchResult {
@@ -65,9 +67,10 @@ export async function searchStory(
   const ids = rows.filter((row) => row.kind === 'chapter').map((row) => row.id);
   const chapters = new Map<string, { turn_number: number; prose: string; summary: string | null }>();
   if (ids.length) {
-    // Defend in depth: search_story also excludes these chapters.
-    // The session client's RLS still applies.
-    const { data: matches, error: chapterError } = await supabase.from('chapters')
+    // Defend in depth: search_story also excludes these chapters. Membership
+    // was proven by the RPC above; this read is scoped to the story and the
+    // returned ids, and excludes hidden/archived/rolled-back chapters.
+    const { data: matches, error: chapterError } = await createServiceRoleClient().from('chapters')
       .select('id, turn_number, prose, summary').eq('story_id', storyId).in('id', ids)
       .is('hidden_at', null).is('archived_at', null).is('rolled_back_at', null);
     if (chapterError) throw new Error(`Search failed: ${chapterError.message}`);

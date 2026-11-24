@@ -17,13 +17,20 @@ describe('buildChapterImageViews', () => {
     expect(JSON.stringify([...views])).not.toContain('u2');
   });
 
-  it('shows queued and failed states, errors only to managers', () => {
+  it('shows queued and failed rows to managers only', () => {
     const rows = [row({ id: 'q', status: 'queued', storage_path: null }), row({ id: 'f', status: 'failed', storage_path: null, error: 'bridge down', created_at: '2026-01-02T00:00:00Z' })];
     const member = buildChapterImageViews(['c1'], rows, new Map(), false).get('c1');
     const gm = buildChapterImageViews(['c1'], rows, new Map(), true).get('c1');
-    expect(member?.map((v) => v.status)).toEqual(['queued', 'failed']);
-    expect(member?.[1]?.error).toBeNull();
+    expect(member ?? []).toEqual([]);
+    expect(JSON.stringify([...buildChapterImageViews(['c1'], rows, new Map(), false)])).not.toContain('bridge down');
+    expect(gm?.map((v) => v.status)).toEqual(['queued', 'failed']);
     expect(gm?.[1]?.error).toBe('bridge down');
+  });
+
+  it('gives players finished images only', () => {
+    const rows = [row({ id: 'ok' }), row({ id: 'q', status: 'queued', storage_path: null, created_at: '2026-01-02T00:00:00Z' }), row({ id: 'f', status: 'failed', storage_path: null, error: 'secret', created_at: '2026-01-03T00:00:00Z' })];
+    const views = buildChapterImageViews(['c1'], rows, new Map([['p/1.png', 'u']]), false).get('c1');
+    expect(views?.map((v) => v.id)).toEqual(['ok']);
   });
 
   it('hides a failed attempt once a later one succeeded, without dropping rows otherwise', () => {

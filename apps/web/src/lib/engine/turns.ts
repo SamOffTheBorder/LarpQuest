@@ -41,6 +41,7 @@ import {
 } from '@/lib/engine/validator';
 import type { ContextPolicy as StoredContextPolicy } from '@/lib/memory/schemas';
 import { retrieveRelevantSummaries } from '@/lib/memory/retrieval';
+import { onlyLiveChapters } from '@/lib/memory/live-chapters';
 import { shouldSkipRetrieval } from '@/lib/memory/retrieval-policy';
 import { moderateTurnSubmissions } from '@/lib/moderation/moderate';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
@@ -1329,10 +1330,9 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
       .from('entities')
       .select('id, type, name, status, data')
       .eq('story_id', turn.storyId),
-    supabase
-      .from('chapters')
-      .select('turn_number, prose')
-      .eq('story_id', turn.storyId)
+    onlyLiveChapters(
+      supabase.from('chapters').select('turn_number, prose').eq('story_id', turn.storyId),
+    )
       .order('turn_number', { ascending: false })
       .limit(5),
     supabase

@@ -1,6 +1,6 @@
 import type { FreeModel } from '@/lib/ai/openrouter-models';
 import type { LocalModel } from '@/lib/ai/ollama-models';
-import { filterExperimentalModelOptions, type ModelConfig } from '@/lib/ai/roles';
+import { filterExperimentalModelOptions, RECOMMENDED_FREE_MODEL, type ModelConfig } from '@/lib/ai/roles';
 
 /**
  * A quick, low-cost routing profile for stories that do not need the default
@@ -23,7 +23,7 @@ const FREE_MODEL_PREFERENCES = [
 // The picker and the server action both prefer the live catalog whenever it
 // responds, so a retired id does not become a permanent default.
 const FREE_FALLBACKS = [
-  'openrouter/free',
+  RECOMMENDED_FREE_MODEL,
 ] as const;
 
 function chooseFreeModel(models: readonly FreeModel[]): string {

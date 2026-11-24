@@ -76,6 +76,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServiceRoleClient: () => ({
     from: () => ({
       update: () => ({ eq: async () => ({ error: null }) }),
+      select: () => ({ eq: () => ({ or: async () => ({ data: [], error: null }) }) }),
     }),
     rpc: async (name: string, args: { p_match_count: number }) => {
       if (name === 'match_chapter_summaries') {

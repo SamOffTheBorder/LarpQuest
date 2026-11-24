@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLiveChapter } from '@/lib/memory/live-chapters';
 
 import { z } from 'zod';
 
@@ -162,7 +163,7 @@ export async function generatePrompts(chapterId: string, storyId: string): Promi
   const supabase = createServiceRoleClient();
 
   const [chapterResult, storyResult] = await Promise.all([
-    supabase.from('chapters').select('prose, entity_ids, hidden_at').eq('id', chapterId).eq('story_id', storyId).single(),
+    supabase.from('chapters').select('prose, entity_ids, hidden_at, archived_at, rolled_back_at').eq('id', chapterId).eq('story_id', storyId).single(),
     supabase.from('stories').select('model_config, owner_id, turn_config').eq('id', storyId).single(),
   ]);
 
@@ -176,7 +177,7 @@ export async function generatePrompts(chapterId: string, storyId: string): Promi
 
   // A hidden chapter's prose must never leave the system: no summarizer call, no prompts.
   // Returning null settles the queue item as a skip (never retried) and leaves publication alone.
-  if ((chapterResult.data.hidden_at ?? null) !== null) return null;
+  if (!isLiveChapter(chapterResult.data)) return null;
 
   if (!isIllustrationEnabled(storyResult.data.turn_config as Record<string, unknown> | null)) return null;
   const ownerId = storyResult.data.owner_id;

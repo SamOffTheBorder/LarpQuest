@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLiveChapter } from '@/lib/memory/live-chapters';
 
 import type { GetStepTools } from 'inngest';
 
@@ -56,7 +57,7 @@ export const generateChapterVideo = inngest.createFunction(
         }
 
         const [chapterResult, imageResult, storyResult] = await Promise.all([
-          supabase.from('chapters').select('prose').eq('id', row.chapter_id).single(),
+          supabase.from('chapters').select('prose, hidden_at, archived_at, rolled_back_at').eq('id', row.chapter_id).single(),
           supabase
             .from('chapter_images')
             .select('storage_path')
@@ -70,6 +71,10 @@ export const generateChapterVideo = inngest.createFunction(
         if (chapterResult.error !== null) {
           throw new Error(`Failed to read chapter: ${chapterResult.error.message}`);
         }
+        // A hidden chapter's prose must never leave the system. This is a fresh read in the
+        // same step that sends it, so a chapter hidden after the request was queued is caught.
+        // Settle as a non-retryable failed row (no throw, so Inngest does not retry).
+        if (!isLiveChapter(chapterResult.data)) return { hidden: true as const };
         if (imageResult.error !== null || imageResult.data.storage_path === null) {
           throw new Error('No completed chapter image to seed video generation from.');
         }
@@ -116,12 +121,23 @@ export const generateChapterVideo = inngest.createFunction(
         );
 
         return {
+          hidden: false as const,
           storyId: row.story_id,
           chapterId: row.chapter_id,
           videoBytes: Array.from(result.videoBytes),
           contentType: result.contentType,
         };
       });
+
+      if (generated.hidden) {
+        await step.run('mark-hidden', async () => {
+          await supabase
+            .from('chapter_videos')
+            .update({ status: 'failed', error: 'Chapter is hidden; video generation skipped.' })
+            .eq('id', chapterVideoId);
+        });
+        return;
+      }
 
       await step.run('upload-and-complete', async () => {
         const storagePath = `${generated.storyId}/${generated.chapterId}/${chapterVideoId}.mp4`;

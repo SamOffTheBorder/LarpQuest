@@ -14,12 +14,13 @@ const state = vi.hoisted(() => ({
   chapterCalls: [] as unknown[][],
   chapters: [{ id: 'chapter-1', turn_number: 3, prose: '## Arrival\n\nThe harbor waits. A harbor boat.', summary: null as string | null }],
   chapterError: false,
+  sessionTableReads: 0,
 }));
 
 vi.mock('server-only', () => ({}));
 
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({
+  createServiceRoleClient: () => ({
     from(table: string) {
       state.chapterCalls.push(['from', table]);
       const chain = {
@@ -31,6 +32,9 @@ vi.mock('@/lib/supabase/server', () => ({
       };
       return chain;
     },
+  }),
+  createClient: async () => ({
+    from() { state.sessionTableReads += 1; throw new Error('session client must not read tables'); },
     async rpc(name: string, args: Record<string, unknown>) {
       state.rpcCalls.push({ name, args });
 
@@ -61,6 +65,7 @@ beforeEach(() => {
   state.chapterCalls.length = 0;
   state.chapters = [{ id: 'chapter-1', turn_number: 3, prose: '## Arrival\n\nThe harbor waits. A harbor boat.', summary: null }];
   state.chapterError = false;
+  state.sessionTableReads = 0;
 });
 
 describe('searchStory', () => {
@@ -90,6 +95,20 @@ describe('searchStory', () => {
     state.behavior = 'denied';
 
     await expect(searchStory('story-1', 'harbor')).rejects.toThrow(/not a member/);
+    expect(state.chapterCalls).toEqual([]);
+  });
+
+  it('reads chapters with the service role, never the session client', async () => {
+    await searchStory('story-1', 'harbor');
+    expect(state.chapterCalls.length).toBeGreaterThan(0);
+    expect(state.sessionTableReads).toBe(0);
+  });
+
+  it('a player never gets a hidden chapter or GM notes; the hidden filter is applied to the read', async () => {
+    state.chapters = [];
+    const results = await searchStory('story-1', 'harbor');
+    expect(results.map((r) => r.kind)).toEqual(['entity']);
+    expect(state.chapterCalls).toContainEqual(['is', 'hidden_at', null]);
   });
 
   it('scopes chapter enrichment and excludes hidden, archived and rolled-back rows', async () => {

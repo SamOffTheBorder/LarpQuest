@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   pollConfirmation: { data: null as unknown, error: null as { message: string } | null },
   turns: new Map<string, Record<string, unknown>>(),
   chapters: new Map<string, Record<string, unknown>>(),
+  // Rows served to the recent-chapters context query (honours is(col, null)).
+  recentChapterRows: [] as Record<string, unknown>[],
   submissions: [] as Record<string, unknown>[],
   entities: new Map<string, Record<string, unknown>>(),
   /** key: `${storyId}:${userId}` -> role */
@@ -231,11 +233,16 @@ vi.mock('@/lib/supabase/server', () => {
   function from(table: string) {
     const builder = {
       _filters: {} as Record<string, unknown>,
+      _nulls: [] as string[],
       select() {
         return builder;
       },
       eq(column: string, value: unknown) {
         builder._filters[column] = value;
+        return builder;
+      },
+      is(column: string, value: unknown) {
+        if (value === null) builder._nulls.push(column);
         return builder;
       },
       order() {
@@ -406,6 +413,14 @@ vi.mock('@/lib/supabase/server', () => {
         if (table === 'submissions') {
           const rows = state.submissions.filter(
             (row) => row.turn_id === builder._filters.turn_id,
+          );
+          resolve({ data: rows, error: null, count: rows.length });
+          return;
+        }
+
+        if (table === 'chapters' && state.recentChapterRows.length > 0) {
+          const rows = state.recentChapterRows.filter((row) =>
+            builder._nulls.every((column) => (row[column] ?? null) === null),
           );
           resolve({ data: rows, error: null, count: rows.length });
           return;
@@ -642,6 +657,7 @@ beforeEach(() => {
   state.retrievedChapters = 5;
   state.turns.clear();
   state.chapters.clear();
+  state.recentChapterRows = [];
   state.submissions.length = 0;
   state.entities.clear();
   state.writes.length = 0;
@@ -2109,6 +2125,29 @@ describe('creator poll acceptance boundary', () => {
   });
 });
 
+
+describe('recent-chapters context excludes non-live chapters', () => {
+  it('keeps hidden, archived and rolled-back prose out of the narrator prompt', async () => {
+    const { lockTurn, generateTurn } = await import('./turns');
+    state.entities.set('11111111-1111-4111-8111-111111111111', { id: '11111111-1111-4111-8111-111111111111', controlled_by: USER });
+    state.submissions.push({ id: 'live-sub', turn_id: TURN, story_id: STORY, user_id: USER,
+      entity_id: '11111111-1111-4111-8111-111111111111', content: 'I wait.', proposals: { text: 'I wait.' },
+      take_as_fact: false, source_creator_poll_id: null });
+    state.recentChapterRows = [
+      { turn_number: 3, prose: 'LIVE-PRIOR-PROSE' },
+      { turn_number: 2, prose: 'HIDDEN-PRIOR-PROSE', hidden_at: '2026-01-01' },
+      { turn_number: 1, prose: 'ROLLED-PRIOR-PROSE', rolled_back_at: '2026-01-01' },
+      { turn_number: 0, prose: 'ARCHIVED-PRIOR-PROSE', archived_at: '2026-01-01' },
+    ];
+    await lockTurn(TURN, USER);
+    await generateTurn(TURN, USER);
+    const narrator = state.modelPrompts.find((p) => p.role === 'narrator')?.userPrompt ?? '';
+    expect(narrator).toContain('LIVE-PRIOR-PROSE');
+    expect(narrator).not.toContain('HIDDEN-PRIOR-PROSE');
+    expect(narrator).not.toContain('ROLLED-PRIOR-PROSE');
+    expect(narrator).not.toContain('ARCHIVED-PRIOR-PROSE');
+  });
+});
 
 describe('creator poll action generation', () => {
   const pollId = 'poll-origin-sentinel-482';

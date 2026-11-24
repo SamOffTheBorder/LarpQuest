@@ -12,6 +12,7 @@ const hoisted = vi.hoisted(() => {
     role: 'gm' as 'gm' | 'player',
     turnConfig: {} as Record<string, unknown>,
     structured: 'ok' as 'ok' | 'unparseable' | 'transport',
+    chapterRows: [] as Record<string, unknown>[],
     lastCall: null as { role: string; systemPrompt: string; userPrompt: string } | null,
   };
 });
@@ -21,13 +22,32 @@ vi.mock('@/lib/supabase/server', () => ({
   // `getArcPlan`'s `stories.select('turn_config')`. Writes are covered by
   // supabase/tests/gm_canon_edit.sql, not here.
   createServiceRoleClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          single: async () => ({ data: { turn_config: hoisted.turnConfig }, error: null }),
+    from: (table: string) => {
+      if (table === 'chapters') {
+        // Honours is(col, null) so the live-only filter is a real assertion.
+        const nulls: string[] = [];
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          is: (col: string) => {
+            nulls.push(col);
+            return builder;
+          },
+          order: async () => ({
+            data: hoisted.chapterRows.filter((row) => nulls.every((col) => (row[col] ?? null) === null)),
+            error: null,
+          }),
+        };
+        return builder;
+      }
+      return {
+        select: () => ({
+          eq: () => ({
+            single: async () => ({ data: { turn_config: hoisted.turnConfig }, error: null }),
+          }),
         }),
-      }),
-    }),
+      };
+    },
   }),
 }));
 
@@ -53,10 +73,6 @@ vi.mock('@/lib/engine/stories', () => ({
 
 vi.mock('@/lib/engine/entities', () => ({
   listEntities: async () => [{ name: 'Aya', status: 'active' }],
-}));
-
-vi.mock('@/lib/engine/chapters', () => ({
-  listChapters: async () => [{ turnNumber: 1, prose: 'The hall was quiet.' }],
 }));
 
 vi.mock('@/lib/engine/universes', () => ({
@@ -463,6 +479,24 @@ describe('draftArcPlan / reviseArcPlan', () => {
     expect(plan).toHaveLength(1);
     expect(plan[0]?.name).toBe('Drafted Arc');
     expect(hoisted.lastCall?.role).toBe('arc_planner');
+  });
+
+  it('arc planner context uses live chapters only and strips GM notes', async () => {
+    hoisted.role = 'gm';
+    hoisted.structured = 'ok';
+    hoisted.chapterRows = [
+      { turn_number: 1, prose: 'The hall was quiet.', hidden_at: null, archived_at: null, rolled_back_at: null },
+      { turn_number: 2, prose: 'HIDDEN-SECRET', hidden_at: '2026-01-01', archived_at: null, rolled_back_at: null },
+      { turn_number: 3, prose: 'ROLLED-BACK-SECRET', hidden_at: null, archived_at: null, rolled_back_at: '2026-01-01' },
+      { turn_number: 4, prose: 'ARCHIVED-SECRET', hidden_at: null, archived_at: '2026-01-01', rolled_back_at: null },
+    ];
+    await draftArcPlan('story-1', 'user-1', 'go');
+    const prompt = hoisted.lastCall?.userPrompt ?? '';
+    expect(prompt).toContain('The hall was quiet.');
+    expect(prompt).not.toContain('HIDDEN-SECRET');
+    expect(prompt).not.toContain('ROLLED-BACK-SECRET');
+    expect(prompt).not.toContain('ARCHIVED-SECRET');
+    hoisted.chapterRows = [];
   });
 
   it('draftArcPlan throws ArcPlanGenerationError on unparseable model output', async () => {

@@ -13,6 +13,7 @@ import { previewModel } from '@/lib/ai/roles';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EditFieldForm } from '@/app/stories/[storyId]/entities/[entityId]/edit-field-form';
+import { ExportSheetButton } from '@/app/stories/[storyId]/entities/[entityId]/export-sheet-button';
 import { EntityStateView } from '@/app/stories/[storyId]/entities/[entityId]/entity-state-view';
 import { ReferenceImages } from '@/app/stories/[storyId]/entities/[entityId]/reference-images';
 import { CharacterAiAssistant } from '@/app/stories/[storyId]/entities/[entityId]/character-ai-assistant';
@@ -60,9 +61,12 @@ export default async function EntityPage({
           <h1 className="text-xl font-semibold sm:text-2xl">{entity.name}</h1>
           <p className="text-sm text-muted-foreground">{entity.type}</p>
         </div>
-        <Link href={`/stories/${storyId}/entities`} className={buttonVariants({ variant: 'outline' })}>
-          Back to entities
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportSheetButton storyId={storyId} entityId={entityId} />
+          <Link href={`/stories/${storyId}/entities`} className={buttonVariants({ variant: 'outline' })}>
+            Back to entities
+          </Link>
+        </div>
         </div>
         <EntityNameForm storyId={storyId} entityId={entityId} name={entity.name} />
 

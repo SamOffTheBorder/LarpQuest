@@ -489,3 +489,4 @@ Recorded late: these were decided between 12:13 AM and 12:27 AM and are in STATU
 - **Not proven:** clicking the bridge window's close button; the launcher run end to end; any screen in a browser; the usage-limit response of the real program (only its mapping is tested).
 - **Open follow-ups:** H1 and H2 from the bridge's last review (hardening); failed extraction and memory jobs are never retried automatically (older than this change; owner decision 26); per-role choices on the story form are dropped when "More options" closes (older; reported).
 - 2026-11-23 Done note: handoffs/2026-11-23-done-campaign-import-config-2a.md (Builder, partly done; parser limitations and typecheck failure)
+- 2026-11-24 Done note: handoffs/2026-11-24-done-database-privacy-hardening-plan.md (Planner subagent, done; plan, 10 draft migrations and 7 draft tests, validate passes, nothing applied, review pending)
