@@ -1,0 +1,1 @@
+Done. The R4 web audio cleanup and regression tests are complete; all 10 tests and the TypeScript check passed. The build was skipped as instructed, and independent review remains pending. Done note: [2026-11-29-done-voice-lab-quirks-fixes2-web.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-voice-lab-quirks-fixes2-web.md). No owner questions.

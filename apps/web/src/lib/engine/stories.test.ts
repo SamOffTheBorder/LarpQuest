@@ -194,7 +194,7 @@ describe('createStory without a universe', () => {
     const { claudeSubscriptionModelConfig } = await import('@/lib/ai/roles');
     const expected = claudeSubscriptionModelConfig(subscriptionChoice.model ? { model: subscriptionChoice.model, effort: subscriptionChoice.effort } : undefined);
     const story = await createStory(OWNER, { title: 'Subscription', contentRating: 'teen', subscriptionChoice, modelConfig: { narrator: 'custom/narrator' } });
-    expect(story.modelConfig).toEqual({ ...expected, narrator: 'custom/narrator' });
+    expect(story.modelConfig).toEqual({ ...expected, narrator: 'custom/narrator', passes: { gatekeeper: 'batch' } });
     expect(story.modelConfig.embedder).toBeUndefined();
     expect(story.modelConfig.illustrator).toBeUndefined();
     expect(story.modelConfig.videographer).toBeUndefined();
@@ -420,5 +420,47 @@ describe('standalone dice settings', () => {
     await expect(api.setStoryResolution(id, OWNER, 'none', {})).rejects.toMatchObject({ code: 'forbidden' });
     expect(state.stories.get(id)!.turn_config).toEqual({});
     await expect(api.setStoryDiceHiddenAudience(id, OWNER, 'everyone')).rejects.toMatchObject({ code: 'invalid' });
+  });
+});
+
+
+describe('new-story pass defaults (model-call-reduction 0.2)', () => {
+  it.each([
+    ['blank', {}],
+    ['premise-shaped (local preset)', { useLocalModelPreset: true }],
+  ] as const)('a %s story is created with the batch gatekeeper and no other pass key', async (_name, extra) => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const story = await createStory(OWNER, { title: 'New', contentRating: 'teen', ...extra });
+    expect(story.modelConfig.passes).toEqual({ gatekeeper: 'batch' });
+    expect(story.modelConfig.passes).not.toHaveProperty('retrieval');
+  });
+
+  it('a guided (universe) story gets the same default', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const story = await createStory(OWNER, { title: 'Guided', contentRating: 'teen', universeId: UNIVERSE });
+    expect(story.modelConfig.passes).toEqual({ gatekeeper: 'batch' });
+  });
+
+  it('an explicit per_action survives', async () => {
+    const { createStory } = await import('@/lib/engine/stories');
+    const story = await createStory(OWNER, { title: 'Explicit', contentRating: 'teen', modelConfig: { passes: { gatekeeper: 'per_action' } } });
+    expect(story.modelConfig.passes).toEqual({ gatekeeper: 'per_action' });
+  });
+
+  it('no existing-story path calls the helper', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const callers: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'roles.ts') {
+          if (readFileSync(full, 'utf8').includes('withNewStoryPassDefaults(')) callers.push(relative(process.cwd(), full).replaceAll(String.fromCharCode(92), '/'));
+        }
+      }
+    };
+    walk(join(process.cwd(), 'src'));
+    expect(callers).toEqual(['src/lib/engine/stories.ts']);
   });
 });

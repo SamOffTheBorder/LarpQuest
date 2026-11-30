@@ -9,6 +9,7 @@ import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { withUntrustedPreamble } from '@/lib/ai/untrusted';
 import { buildImagePromptUserPrompt, projectImageRenderPrompt } from '@/lib/engine/image-context';
+import { imageCountForChapter, MAX_CHAPTER_IMAGES } from '@/lib/engine/image-count';
 import { isIllustrationEnabled, queueChapterIllustration } from '@/lib/engine/chapter-illustration';
 import { resolveUserApiKey } from '@/lib/ai/api-key';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -34,15 +35,26 @@ export type { BuildImagePromptArgs, ImagePromptEntityContext } from '@/lib/engin
 
 export const IMAGE_PROMPT_SYSTEM_PROMPT = withUntrustedPreamble(
   [
-    'You write image-generation prompts for a manga-style illustrator, based on',
-    'a chapter of a story.',
+    'You write image-generation prompts for an illustrator, based on a chapter',
+    'of a story.',
     '',
     'You will be given the chapter text and the entities it involves. Identify',
     "the chapter's single most visually striking moment — or, if the chapter",
-    'clearly spans more than one distinct scene worth illustrating, up to three',
-    '— and write one concrete, visual image-generation prompt per moment.',
+    'clearly spans several distinct scenes worth illustrating, as many as the',
+    'request asks for — and write one concrete, visual image-generation prompt',
+    'per moment.',
     '',
     'Rules:',
+    '- Do not describe art style, medium, rendering technique, or camera or',
+    '  panel format (no "ink", "manga", "screentone", "watercolor", "panel",',
+    '  "photo" and the like). A fixed art style is added separately; write the',
+    '  scene only.',
+    '- Name every depicted character by the exact name given in the entity',
+    '  list, immediately followed by their physical description, for example',
+    '  "Gon, a slim boy with spiky black hair, ...". Never refer to a depicted',
+    '  character only as "a boy" or "a woman". Use only names that appear in',
+    '  the public chapter text or entity list; never use anything from GM',
+    '  notes.',
     '- Describe only what is visually present: setting, characters, action,',
     '  mood, lighting. Do not describe abstract plot or internal thoughts.',
     '- Use the entity names and descriptions you were given so a character',
@@ -72,15 +84,29 @@ export const IMAGE_PROMPT_SYSTEM_PROMPT = withUntrustedPreamble(
     '  chapter text describes, or physics-defying action.',
     '- Each prompt should stand alone: a reader with no other context should be',
     '  able to picture the scene from the prompt text.',
-    '- Produce between 1 and 3 prompts.',
+    '- Produce the number of prompts the request asks for, in the order the',
+    '  moments happen in the chapter (earliest first).',
     '',
     'Respond with JSON only: {"prompts": ["...", ...]}',
   ].join('\n'),
 );
 
 export const imagePromptResultSchema = z.object({
-  prompts: z.array(z.string().min(1)).min(1).max(3),
+  prompts: z.array(z.string().min(1)).min(1).max(MAX_CHAPTER_IMAGES),
 });
+
+/** Characters a player controls (`entities.controlled_by` set). No genre or media-type input. */
+async function countPlayerCharacters(storyId: string): Promise<number> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase.from('entities').select('id').eq('story_id', storyId).not('controlled_by', 'is', null);
+  if (error !== null || !Array.isArray(data)) return 0;
+  return data.length;
+}
+
+/** The request line the summarizer sees; the count is the whole point of the rule. */
+function imageCountInstruction(count: number): string {
+  return `Produce exactly ${count} prompts, in the order the moments happen in the chapter (earliest first).`;
+}
 
 export type ImagePromptResult = z.infer<typeof imagePromptResultSchema>;
 
@@ -186,7 +212,7 @@ export async function generatePrompts(chapterId: string, storyId: string): Promi
   const touchedIds = chapterResult.data.entity_ids ?? [];
   const entityResult = touchedIds.length === 0
     ? { data: [], error: null }
-    : await supabase.from('entities').select('id, story_id, type, name')
+    : await supabase.from('entities').select('id, story_id, type, name, data')
       .eq('story_id', storyId).in('id', touchedIds);
   if (entityResult.error !== null) {
     throw new Error(`Failed to read entities: ${entityResult.error.message}`);
@@ -204,6 +230,8 @@ export async function generatePrompts(chapterId: string, storyId: string): Promi
   const apiKey = keyless ? '' : (await resolveUserApiKey(ownerId)).key;
   if (!keyless && apiKey.trim().length === 0) throw new Error('Image prompt generation requires an API key.');
 
+  const wanted = imageCountForChapter(await countPlayerCharacters(storyId));
+
   const result = await callStructured(
     {
       apiKey,
@@ -213,9 +241,9 @@ export async function generatePrompts(chapterId: string, storyId: string): Promi
     {
       role: 'summarizer',
       modelConfig: storyResult.data.model_config as never,
-      systemPrompt: IMAGE_PROMPT_SYSTEM_PROMPT,
+      systemPrompt: `${IMAGE_PROMPT_SYSTEM_PROMPT}\n\n${imageCountInstruction(wanted)}`,
       userPrompt,
-      schema: imagePromptResultSchema,
+      schema: z.object({ prompts: z.array(z.string().min(1)).min(1).max(wanted) }),
       storyId,
     },
   );

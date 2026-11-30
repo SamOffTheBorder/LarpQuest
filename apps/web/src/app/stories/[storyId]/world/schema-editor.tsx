@@ -40,6 +40,13 @@ function describeOperation(operation: SchemaEditOperation): { verb: string; deta
     return { verb: 'Remove', detail: operation.key };
   }
 
+  if (operation.op === 'set_character_like') {
+    return {
+      verb: 'Change',
+      detail: operation.value ? 'treat as a character type' : 'stop treating as a character type',
+    };
+  }
+
   return {
     verb: 'Change',
     detail: `${operation.key} → ${operation.field.label ?? operation.field.key} (${fieldTypeNoun(operation.field.type)})`,

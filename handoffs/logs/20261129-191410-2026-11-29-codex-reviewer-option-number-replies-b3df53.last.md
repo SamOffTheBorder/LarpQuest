@@ -1,0 +1,1 @@
+Done: review found two fix-now issues—multiline option truncation and missing generation-wiring tests. Tests passed (3,578 passed, 3 skipped). Findings and skipped checks are in the [done note](handoffs/2026-11-29-done-option-number-replies-review.md). No owner questions.

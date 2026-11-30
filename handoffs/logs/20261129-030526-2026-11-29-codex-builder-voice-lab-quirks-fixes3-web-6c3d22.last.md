@@ -1,0 +1,1 @@
+Done: the scoped web fix is implemented, all 12 focused tests pass, and TypeScript exits successfully. The build was skipped as instructed; independent review and real browser playback remain pending. The [done note](</C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-voice-lab-quirks-fixes3-web.md>) records the details. No owner questions.

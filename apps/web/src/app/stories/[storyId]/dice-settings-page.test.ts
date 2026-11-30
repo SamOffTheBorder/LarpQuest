@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   class InsufficientRoleError extends Error {}
   class StoryNotFoundError extends Error {}
-  return { role: 'owner', InsufficientRoleError, StoryNotFoundError, read: vi.fn(), requireRole: vi.fn() };
+  return { role: 'owner', enabled: true, InsufficientRoleError, StoryNotFoundError, read: vi.fn(), requireRole: vi.fn() };
 });
 vi.mock('next/link', () => ({ default: () => null }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND'); } }));
@@ -12,6 +12,8 @@ vi.mock('@/lib/auth', () => ({ requireUser: async () => ({ id: 'user' }) }));
 vi.mock('@/lib/ai/openrouter-models', () => ({ listFreeModels: async () => [] }));
 vi.mock('@/lib/ai/ollama-models', () => ({ listLocalModels: async () => [] }));
 vi.mock('@/lib/engine/membership', () => ({ InsufficientRoleError: mocks.InsufficientRoleError, requireRole: mocks.requireRole, isOwner: async () => false }));
+vi.mock('@/lib/engine/dice-switch', () => ({ getStoryDiceEnabled: async () => mocks.enabled }));
+vi.mock('./dice-switch', () => ({ DiceSwitch: ({ enabled }: { enabled: boolean }) => `SWITCH:${enabled}` }));
 vi.mock('./archive-button', () => ({ ArchiveButton: () => null }));
 vi.mock('./delete-story-button', () => ({ DeleteStoryButton: () => null }));
 vi.mock('@/lib/engine/stories', () => ({ StoryNotFoundError: mocks.StoryNotFoundError, getStory: async () => ({ title: 'Story' }), getStoryDiceSettings: mocks.read, DICE_HIDDEN_AUDIENCES: ['first', 'second'] }));
@@ -33,6 +35,14 @@ describe('dice settings server page', () => {
       if (!allowed.includes(mocks.role)) throw new mocks.InsufficientRoleError();
     });
     mocks.read.mockReset();
+    mocks.enabled = true;
+  });
+  it('shows the switch but not the dice settings card, and does not read dice settings, when off', async () => {
+    mocks.enabled = false;
+    const html = renderToStaticMarkup(await StorySettingsPage({ params: Promise.resolve({ storyId: 'story' }) }));
+    expect(html).toContain('SWITCH:false');
+    expect(html).not.toContain('hiddenAudience');
+    expect(mocks.read).not.toHaveBeenCalled();
   });
   it.each(['owner', 'gm'])('loads effective settings for %s and re-reads after a refresh', async role => {
     mocks.role = role;

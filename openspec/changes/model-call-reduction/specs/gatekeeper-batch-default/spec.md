@@ -2,7 +2,7 @@
 
 ### Requirement: New stories default to the batch gatekeeper
 
-The story-creation path SHALL set `model_config.passes.gatekeeper` to `batch` for every newly created story whose creator did not choose a gatekeeper pass. It MUST apply this through one pure helper at the single `create_story` call site, and it MUST NOT override a value the creator chose.
+The story-creation path SHALL set `model_config.passes.gatekeeper` to `batch` for every newly created story whose creator did not choose a gatekeeper pass. It MUST apply this through one pure helper at the single `create_story` call site, and it MUST NOT override a value the creator chose. In this slice the helper MUST set only the gatekeeper key; it MUST NOT set `passes.retrieval` or any other pass (the retrieval default belongs to the lexical-retrieval capability, task 2.8).
 
 #### Scenario: Blank story gets the batch default
 
@@ -13,6 +13,11 @@ The story-creation path SHALL set `model_config.passes.gatekeeper` to `batch` fo
 
 - **WHEN** an owner creates a story with `passes.gatekeeper` set to `per_action`
 - **THEN** the stored value stays `per_action`
+
+#### Scenario: Only the gatekeeper key is added
+
+- **WHEN** an owner creates a story without choosing any pass
+- **THEN** `model_config.passes` contains `gatekeeper: 'batch'` and no `retrieval` key
 
 ### Requirement: Existing stories keep their gatekeeper behaviour
 

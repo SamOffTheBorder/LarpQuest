@@ -78,7 +78,7 @@ const SECRETS = {
 };
 const EXCLUDED = 'excludedContentSecret';
 
-function build(withChapter: boolean, badEntity = false): { plan: ReturnType<typeof preflightCampaign> } {
+function build(withChapter: boolean, badEntity = false, entitySchema: unknown = buildNarutoLarpEntitySchema()): { plan: ReturnType<typeof preflightCampaign> } {
   const folder = mkdtempSync(join(tmpdir(), 'configured-write-'));
   const put = (path: string, content: string | Buffer) => { const target = join(folder, path); mkdirSync(join(target, '..'), { recursive: true }); writeFileSync(target, content); };
   put('OGFile.md', withChapter ? `Introduction\n\n# Chapter 1 — Opening\nThe story begins.\n\nGM-private: ${SECRETS.transcript}\n\nMore public prose.\n` : 'Introduction\n');
@@ -101,7 +101,7 @@ ${SECRETS.lastSection}`);
   put('entities/characters/alice.md', `# Alice\n\n## Description\nPublic description\n\n## Current State\nPublic state\n\nGM-private: ${SECRETS.sheet}\n`);
   put('storyforge-import.json', JSON.stringify({
     version: 1,
-    universe: { name: 'Test', entitySchema: buildNarutoLarpEntitySchema(), progressionModel: 'gated_capability_ladder', progressionConfig: { causeTags: ['training'] }, resolutionModel: 'none', resolutionConfig: {} },
+    universe: { name: 'Test', entitySchema, progressionModel: 'gated_capability_ladder', progressionConfig: { causeTags: ['training'] }, resolutionModel: 'none', resolutionConfig: {} },
     allowEmptyTranscript: true,
     sources: {
       exclude: ['excluded/**'],
@@ -174,6 +174,22 @@ describe('importConfiguredCampaign canary matrix', () => {
     }
     expect(input.name).toBe('Test');
     expect(input.validationRules).toEqual(plan.configuredSinks!.rules);
+  });
+});
+
+describe('base character fields on the configured universe (profile-character-library 1.3)', () => {
+  it('stores the base fields on a character-like type and nothing from another universe', async () => {
+    const custom = { entity_types: {
+      character: { label: 'Character', fields: [{ key: 'rank', type: 'string' }, { key: 'description', type: 'text' }, { key: 'current_state_notes', type: 'text' }] },
+      location: { label: 'Location', fields: [{ key: 'region', type: 'string' }] },
+    } };
+    const { plan } = build(false, false, custom);
+    await importConfiguredCampaign('owner', 'story-1', plan);
+    const input = (state.universeCalls[0] as [string, { entitySchema: { entity_types: Record<string, { fields: { key: string }[] }> } }])[1];
+    const keys = input.entitySchema.entity_types.character!.fields.map((f) => f.key);
+    expect(keys).toEqual(['rank', 'current_state_notes', 'description', 'appearance', 'personality', 'attitudes', 'ambitions', 'backstory', 'notes']);
+    expect(input.entitySchema.entity_types.location!.fields.map((f) => f.key)).toEqual(['region']);
+    expect(JSON.stringify(input.entitySchema)).not.toContain('chakra');
   });
 });
 

@@ -74,6 +74,7 @@ export function ReferenceImages({
         <Button type="submit" variant="outline" size="sm" disabled={pending}>
           {pending ? 'Uploading…' : 'Upload'}
         </Button>
+        <span className="text-xs text-muted-foreground">Up to 5 images, 2 MB each.</span>
       </form>
 
       {state.status === 'error' && <p className="text-sm text-destructive">{state.message}</p>}

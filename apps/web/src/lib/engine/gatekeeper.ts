@@ -68,21 +68,30 @@ const CHECK_INSTRUCTION = '\nWhen a check is appropriate, set uncertain to true 
 
 type CheckCatalog = { keys: readonly string[]; tiers: readonly string[]; guidance: string };
 const checkEnabled = (checks: CheckCatalog | undefined): checks is CheckCatalog => checks !== undefined && checks.keys.length > 0;
+/** Entry-point gate: without diceEnabled === true the catalog is dropped, so no check prompt, schema or request exists. */
+function withDiceGate<T extends { checks?: CheckCatalog; diceEnabled?: boolean }>(args: T): T {
+  return args.diceEnabled === true || args.checks === undefined ? args : { ...args, checks: undefined };
+}
 const verdictSchema = (checks: CheckCatalog | undefined) => checkEnabled(checks) ? gatekeeperVerdictSchemaWithChecks(checks.keys) : gatekeeperVerdictSchema;
 
 /** The shared pre-fence source for both prompt rendering and ruling identity. */
 export function gatekeeperPromptParts(args: {
   proposal: string;
+  previousOptions?: string | null;
   progressionModel: string;
   universeRulesText: string;
   entity: RuleEntity | null;
   checks?: CheckCatalog;
+  /** Checks are only offered when the story has dice on (isDiceEnabled). Off or absent: no check material. */
+  diceEnabled?: boolean;
 }): { systemPrompt: string; sections: PromptSection[] } {
   const entity = args.entity ?? { id: '', type: '', name: '(unclaimed entity)', status: 'active', data: {} };
+  args = withDiceGate(args);
   return {
     systemPrompt: GATEKEEPER_SYSTEM_PROMPT + (checkEnabled(args.checks) ? CHECK_INSTRUCTION : ''),
     sections: [
       { heading: 'Proposal', untrusted: args.proposal },
+      ...(args.previousOptions?.trim() ? [{ heading: 'Previous options for this character', untrusted: `A bare number or "n"/"and" list in the proposal is a pick from this list.\n${args.previousOptions}` }] : []),
       { heading: 'Progression model', trusted: args.progressionModel },
       { heading: 'Universe rules', untrusted: args.universeRulesText },
       { heading: 'Proposing entity', untrusted: JSON.stringify({ ...entity, data: compactEntityData(entity) }) },
@@ -101,10 +110,12 @@ export interface EvaluateProposalArgs {
   submissionId: string;
   entityId: string | null;
   proposal: string;
+  previousOptions?: string | null;
   progressionModel: string;
   universeRulesText: string;
   privateContext?: boolean;
   checks?: CheckCatalog;
+  diceEnabled?: boolean;
   entity: RuleEntity | null;
   canonExceptions: CanonException[];
   modelConfig: ModelConfig | null | undefined;
@@ -156,7 +167,8 @@ const FALLBACK_VERDICT: GatekeeperVerdict = {
  * guarantee the rule engine gives validation flags (canon-exceptions
  * capability).
  */
-async function prepareProposal(args: EvaluateProposalArgs) {
+async function prepareProposal(input: EvaluateProposalArgs) {
+  const args = withDiceGate(input);
   const candidateFlag = {
     ruleId: 'gatekeeper.proposal',
     severity: 'block' as const,

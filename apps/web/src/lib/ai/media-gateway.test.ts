@@ -38,6 +38,51 @@ function baseDeps(overrides: Partial<MediaGatewayDeps> = {}): MediaGatewayDeps {
   };
 }
 
+describe('generateImage reference images', () => {
+  const okResponse = () => jsonResponse({ choices: [{ message: { images: [{ image_url: { url: ONE_PIXEL_PNG_DATA_URL } }] } }] });
+  const refs = [{ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' }, { bytes: new Uint8Array([4, 5]), contentType: 'image/jpeg' }];
+  const sentBody = (fetchImpl: ReturnType<typeof vi.fn>) => JSON.parse(fetchImpl.mock.calls[0]![1].body as string) as { messages: { content: unknown }[] };
+
+  it('sends references as image parts on the OpenRouter route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(okResponse());
+    await generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: { illustrator: 'custom/m' }, prompt: 'scene', storyId: 's1', referenceImages: refs });
+    expect(sentBody(fetchImpl).messages[0]!.content).toEqual([
+      { type: 'text', text: 'scene' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,BAU=' } },
+    ]);
+  });
+
+  it('sends the story style exactly once and no hard-coded style on the OpenRouter route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(okResponse());
+    const prompt = 'Art style: Soft watercolor.\n\nscene';
+    await generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: { illustrator: 'custom/m' }, prompt, storyId: 's1' });
+    const text = sentBody(fetchImpl).messages[0]!.content as string;
+    expect(text).toBe(prompt);
+    expect(text.split('Art style:')).toHaveLength(2);
+    expect(text).not.toMatch(/manga/i);
+  });
+
+  it('sends references as image parts on the agy route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(okResponse());
+    await generateImage({ ...baseDeps({ agyBridgeUrl: 'http://127.0.0.1:8792', agyBridgeToken: 't' }), fetchImpl }, { modelConfig: { illustrator: 'agy/gemini-3.8-flash-medium' }, prompt: 'scene', storyId: 's1', referenceImages: refs });
+    const content = sentBody(fetchImpl).messages[0]!.content as { type: string }[];
+    expect(content[0]).toEqual({ type: 'text', text: 'scene' });
+    expect(content.slice(1).map((part) => part.type)).toEqual(['image_url', 'image_url']);
+  });
+
+  it('leaves the request unchanged with no references', async () => {
+    for (const referenceImages of [undefined, []]) {
+      const fetchImpl = vi.fn().mockResolvedValue(okResponse());
+      await generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: { illustrator: 'custom/m' }, prompt: 'scene', storyId: 's1', ...(referenceImages ? { referenceImages } : {}) });
+      expect(sentBody(fetchImpl).messages[0]!.content).toBe('scene');
+    }
+    const agy = vi.fn().mockResolvedValue(okResponse());
+    await generateImage({ ...baseDeps({ agyBridgeUrl: 'http://127.0.0.1:8792', agyBridgeToken: 't' }), fetchImpl: agy }, { modelConfig: { illustrator: 'agy/x' }, prompt: 'scene', storyId: 's1', referenceImages: [] });
+    expect(sentBody(agy).messages[0]!.content).toBe('scene');
+  });
+});
+
 describe('generateImage', () => {
   it('resolves the illustrator role, decodes the image, and records usage', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
@@ -275,4 +320,59 @@ it.each(['transport', 'invalid JSON'])('records one failed image request for %s'
   expect(fetchImpl).toHaveBeenCalledTimes(1);
   expect(usage.calls).toHaveLength(1);
   expect(usage.calls[0]).toMatchObject({ succeeded: false });
+});
+
+async function failure(p: Promise<unknown>): Promise<Error> {
+  try { await p; } catch (e) { return e as Error; }
+  throw new Error('expected a failure');
+}
+
+describe('image failure messages a GM can act on', () => {
+  it.each([401, 402, 403])('says the image model needs OpenRouter credit or a key for %s, without the provider body', async (status) => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ error: { message: 'secret-provider-detail' } }, { ok: false, status }));
+    const err = await failure(generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: {}, prompt: 'x', storyId: null }));
+    expect(err).toBeInstanceOf(MediaGenerationError);
+    expect(err.message).toContain('OpenRouter credit or a key');
+    expect(err.message).toContain('Settings, Models, set illustrator to Antigravity');
+    expect(err.message).toContain(String(status));
+    expect(err.message).not.toContain('secret-provider-detail');
+    expect(err.message).not.toContain('or-key');
+  });
+
+  it('keeps the plain status text for other OpenRouter errors', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, { ok: false, status: 500 }));
+    await expect(generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: {}, prompt: 'x', storyId: null })).rejects.toThrow('Image generation failed (500).');
+  });
+
+  it('gives an unreachable bridge its own plain message', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('ECONNREFUSED 127.0.0.1:8792'));
+    const err = await failure(generateImage(
+      { ...baseDeps(), agyBridgeUrl: 'http://127.0.0.1:8792', agyBridgeToken: 'tok', fetchImpl },
+      { modelConfig: { illustrator: 'agy/gemini-3.8-flash-medium' }, prompt: 'x', storyId: null },
+    ));
+    expect(err.message).toBe('The Antigravity image bridge is not reachable. Start it on this computer, then press Retry.');
+    expect(err.message).not.toContain('ECONNREFUSED');
+  });
+
+  it('does not tell a bridge 403 to buy OpenRouter credit', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, { ok: false, status: 403 }));
+    const err = await failure(generateImage(
+      { ...baseDeps(), agyBridgeUrl: 'http://127.0.0.1:8792', agyBridgeToken: 'tok', fetchImpl },
+      { modelConfig: { illustrator: 'agy/gemini-3.8-flash-medium' }, prompt: 'x', storyId: null },
+    ));
+    expect(err.message).toContain('bridge refused');
+    expect(err.message).not.toContain('OpenRouter');
+  });
+});
+
+it('sends chapter aspect ratio to the image provider', async () => {
+  const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,AQID' } }] } }] }));
+  await generateImage({ ...baseDeps(), fetchImpl }, { modelConfig: {}, prompt: 'scene', storyId: 's1', aspectRatio: '3:2' });
+  expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).image_config).toEqual({ aspect_ratio: '3:2' });
+});
+
+it('preserves 429 status for null JSON and records one failed usage row', async () => {
+  const usage = recorder(); const fetchImpl = vi.fn(async () => new Response('null', { status: 429 })); let caught: unknown;
+  try { await generateImage({ ...baseDeps(), fetchImpl, usage }, { modelConfig: {}, prompt: 'scene', storyId: 's1' }); } catch (error) { caught = error; }
+  expect(caught).toMatchObject({ status: 429 }); expect(usage.calls).toHaveLength(1); expect(usage.calls[0]).toMatchObject({ succeeded: false });
 });

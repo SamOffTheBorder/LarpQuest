@@ -1,0 +1,5 @@
+{
+  "note": "Recorded retrieval queries for scripts/measure-retrieval.ts (task 2.6). Ships empty on purpose: embeddings need a model call, which the Builder lane does not make.",
+  "howToRecord": "Owner-run, one time: for each query, call the story's embedder once, then paste { id, query, embedding, entityIds? } into the queries array. The script then makes no model call.",
+  "queries": []
+}

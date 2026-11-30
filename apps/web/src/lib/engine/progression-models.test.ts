@@ -207,3 +207,22 @@ describe('ProgressionModel.describe()', () => {
     expect(resolveProgressionModel('gated_capability_ladder').describe!({})!.causeTags).toEqual([]);
   });
 });
+
+describe('usableStatuses registry field', () => {
+  it('lists available and mastered for ability_unlock only', () => {
+    expect(resolveProgressionModel('ability_unlock').usableStatuses).toEqual(['available', 'mastered']);
+    expect(resolveProgressionModel('none').usableStatuses).toBeUndefined();
+    expect(resolveProgressionModel('gated_capability_ladder').usableStatuses).toBeUndefined();
+  });
+
+  it('only lists statuses the model declares', () => {
+    for (const name of registeredProgressionModels()) {
+      const model = resolveProgressionModel(name);
+      if (model.usableStatuses === undefined) continue;
+      const declared = model.describe?.()?.statuses ?? [];
+      for (const status of model.usableStatuses) {
+        expect(declared).toContain(status);
+      }
+    }
+  });
+});

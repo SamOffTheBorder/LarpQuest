@@ -48,3 +48,11 @@ it('exports projection helpers without any prompt proof issuer', async () => {
   const surface = await import('./image-context');
   expect(Object.keys(surface).sort()).toEqual(['buildImagePromptUserPrompt', 'projectImageContext', 'projectImageRenderPrompt']);
 });
+
+it('includes only cleaned and capped appearance', () => {
+  const input = { ...args, entities: [{ ...entity, data: { appearance: '**GM note:** SECRET_NOTE\n\n' + 'x'.repeat(450), notes: 'SECRET_FIELD' } }] };
+  const text = buildImagePromptUserPrompt(input);
+  expect(text).toContain('x'.repeat(400));
+  expect(text).not.toContain('x'.repeat(401));
+  expect(text).not.toMatch(/SECRET_NOTE|SECRET_FIELD/);
+});

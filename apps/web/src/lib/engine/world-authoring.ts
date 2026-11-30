@@ -266,7 +266,7 @@ export async function getArcPlanForEngine(storyId: string): Promise<ArcPlan> {
  */
 export async function setArcPlan(storyId: string, userId: string, plan: unknown): Promise<ArcPlan> {
   await requireRole(storyId, userId, ['owner', 'gm']);
-  return persistArcPlan(storyId, plan);
+  return persistArcPlan(storyId, plan, { editorId: userId, source: 'gm' });
 }
 
 /**
@@ -689,6 +689,7 @@ async function mutateBeat(
   userId: string,
   ref: BeatRef,
   mutate: (beat: Beat) => Beat,
+  source: ArcPlanEditSource,
 ): Promise<ArcPlan> {
   await requireRole(storyId, userId, ['owner', 'gm']);
 
@@ -710,28 +711,36 @@ async function mutateBeat(
 
   // Persist through the same validated write `setArcPlan` uses, but skip its
   // role check (already done) — write directly.
-  return persistArcPlan(storyId, nextPlan);
+  return persistArcPlan(storyId, nextPlan, { editorId: userId, source });
 }
 
-/** Shared write path for `setArcPlan` and the beat writers. Assumes the caller checked the role. */
-async function persistArcPlan(storyId: string, plan: unknown): Promise<ArcPlan> {
+/** Where a live arc-plan write came from; recorded on its `story_plan_edits` row. */
+type ArcPlanEditSource = 'gm' | 'beat_check' | 'story_creation';
+
+/**
+ * Shared write path for `setArcPlan` and the beat writers. Assumes the caller
+ * checked the role.
+ *
+ * The `apply_arc_plan_edit` RPC sets only `turn_config->'arc_plan'` under a row
+ * lock and writes the before/after history row in the same transaction. The
+ * previous read-then-write of the whole `turn_config` could lose a concurrent
+ * write of another key (`arc_plan_draft`, dice settings).
+ */
+async function persistArcPlan(
+  storyId: string,
+  plan: unknown,
+  edit: { editorId: string; source: ArcPlanEditSource },
+): Promise<ArcPlan> {
   const parsed = arcPlanSchema.parse(plan);
   const supabase = createServiceRoleClient();
-  const { data: story, error: storyError } = await supabase
-    .from('stories')
-    .select('turn_config')
-    .eq('id', storyId)
-    .single();
-  if (storyError !== null) {
-    throw new Error(`Failed to read story turn_config: ${storyError.message}`);
-  }
-  const turnConfig = turnConfigOf(story.turn_config);
-  const { error: updateError } = await supabase
-    .from('stories')
-    .update({ turn_config: toJson({ ...turnConfig, arc_plan: parsed }) })
-    .eq('id', storyId);
-  if (updateError !== null) {
-    throw new Error(`Failed to save the arc plan: ${updateError.message}`);
+  const { error } = await supabase.rpc('apply_arc_plan_edit', {
+    p_story_id: storyId,
+    p_user_id: edit.editorId,
+    p_source: edit.source,
+    p_plan: toJson(parsed),
+  });
+  if (error !== null) {
+    throw new Error(`Failed to save the arc plan: ${error.message}`);
   }
   return parsed;
 }
@@ -751,6 +760,7 @@ export async function armBeat(
     beat.status === 'pending'
       ? { ...beat, status: 'armed', revisionNote: appendRevisionNote(beat.revisionNote, note) }
       : beat,
+    'beat_check',
   );
 }
 
@@ -769,7 +779,7 @@ export async function fireBeat(
     status: 'fired',
     locked: options.locked ?? beat.locked,
     revisionNote: appendRevisionNote(beat.revisionNote, options.note ?? 'Confirmed fired by GM.'),
-  }));
+  }), 'gm');
 }
 
 /**
@@ -787,7 +797,7 @@ export async function voidBeat(
     ...beat,
     status: 'void',
     revisionNote: appendRevisionNote(beat.revisionNote, `Voided: ${reason}`),
-  }));
+  }), 'gm');
 }
 
 /**
@@ -819,7 +829,7 @@ export async function addPrivateArmedBeat(
     const nextPlan: ArcPlan = plan.map((entry, index) =>
       index === existingIndex ? { ...entry, beats: [...(arc.beats ?? []), newBeat] } : entry,
     );
-    return persistArcPlan(storyId, nextPlan);
+    return persistArcPlan(storyId, nextPlan, { editorId: userId, source: 'story_creation' });
   }
 
   const nextPlan: ArcPlan = [
@@ -836,5 +846,5 @@ export async function addPrivateArmedBeat(
       beats: [newBeat],
     },
   ];
-  return persistArcPlan(storyId, nextPlan);
+  return persistArcPlan(storyId, nextPlan, { editorId: userId, source: 'story_creation' });
 }

@@ -9,9 +9,21 @@ const SUB = '66666666-6666-4666-8666-666666666666';
 const state = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>, draws: 0, calls: [] as { name: string; args: Record<string, unknown> }[],
   refusal: null as string | null, lost: false, limit: 0, readFailure: false,
+  loaded: [] as { version: number; result: { entitySchema: { entity_types: Record<string, { fields: { key: string }[] }> } } | null }[],
   faces: [] as number[], reads: [] as string[], readFilters: [] as { table: string; filters: [string, unknown][] }[], cap: Infinity,
 }));
 vi.mock('./dice-random.server', () => ({ secureRandomSource: { nextInt: () => { state.draws++; return state.faces.shift() ?? 6; } } }));
+vi.mock('./universe-version-loader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./universe-version-loader')>();
+  return {
+    ...actual,
+    loadMergedUniverseVersion: async (...args: Parameters<typeof actual.loadMergedUniverseVersion>) => {
+      const result = await actual.loadMergedUniverseVersion(...args);
+      state.loaded.push({ version: args[2], result });
+      return result;
+    },
+  };
+});
 vi.mock('@/lib/engine/universes', () => ({ UniverseNotFoundError: class extends Error {}, getLatestUniverseVersion: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServiceRoleClient: () => ({
   from(table: string) {
@@ -58,7 +70,7 @@ const free = () => ({ turnId: T, requestId: R, notation: '1d20' });
 const check = () => ({ turnId: T, requestId: R, entityId: E, checkKey: 'might', difficulty: 'standard' as const, objective: ' Move the rock ' });
 beforeEach(() => {
   state.draws = 0; state.calls = []; state.refusal = null; state.lost = false; state.limit = 0; state.readFailure = false;
-  state.faces = []; state.reads = []; state.readFilters = []; state.cap = Infinity;
+  state.faces = []; state.loaded = []; state.reads = []; state.readFilters = []; state.cap = Infinity;
   state.tables = {
     story_members: [{ story_id: S, user_id: A, role: 'gm' }],
     stories: [{ id: S, universe_id: null, universe_version: null, resolution_model: 'single_die', resolution_config: config }],
@@ -302,6 +314,17 @@ describe('additional database boundary cases', () => {
     expect(receipt).toMatchObject({ kind: 'receipt', faces: [6, 6, 6], successCount: 3, total: 18 });
     expect(state.calls[0]!.args).toMatchObject({ p_modifier_total: 0, p_dice_count: 3 });
     expect(state.draws).toBe(3);
+  });
+  it('a story pinned to an older version resolves that version with the base fields merged (task 1.3)', async () => {
+    state.tables.stories![0]!.universe_id = S; state.tables.stories![0]!.universe_version = 1;
+    state.tables.universe_versions = [
+      { universe_id: S, version: 2, resolution_model: 'single_die', resolution_config: config, entity_schema: { entity_types: { hero: { label: 'Hero', character_like: true, fields: [{ key: 'power', type: 'number' }, { key: 'newer', type: 'number' }] } } } },
+      { universe_id: S, version: 1, resolution_model: 'single_die', resolution_config: config, entity_schema: { entity_types: { hero: { label: 'Hero', character_like: true, fields: [{ key: 'power', type: 'number' }] } } } },
+    ];
+    await configuredDiceCheck(S, A, check());
+    expect(state.loaded.map(entry => entry.version)).toEqual([1]);
+    const keys = state.loaded[0]!.result!.entitySchema.entity_types.hero!.fields.map(field => field.key);
+    expect(keys).toEqual(['power', 'description', 'appearance', 'personality', 'attitudes', 'ambitions', 'backstory', 'notes']);
   });
   it('rejects missing pinned schema field without draws', async () => {
     state.tables.stories![0]!.universe_id = S; state.tables.stories![0]!.universe_version = 1;

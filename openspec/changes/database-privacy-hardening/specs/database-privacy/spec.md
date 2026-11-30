@@ -52,11 +52,15 @@ For every story-content table that the application writes only through the servi
 - **WHEN** a signed-in non-member selects from `chapters`
 - **THEN** zero rows are returned
 
-### Requirement: Arc direction is not selectable through `stories`
-`authenticated` MUST NOT hold select privilege on `stories.turn_config`. Every other column of `stories` SHALL stay selectable for members of the story. Only the story owner MAY update a `stories` row through the session client. Delete through the session client MUST be refused.
+### Requirement: Arc direction and the world ledger are not selectable through `stories`
+`authenticated` MUST NOT hold select privilege on `stories.turn_config` or `stories.world_ledger` (the ledger's premise holds GM-private triggers and hook gates). Every other column of `stories` SHALL stay selectable for members of the story. Only the story owner MAY update a `stories` row through the session client. Delete through the session client MUST be refused.
 
 #### Scenario: turn_config refused
 - **WHEN** a member selects `turn_config` from `stories`
+- **THEN** the query fails with insufficient privilege
+
+#### Scenario: world_ledger refused
+- **WHEN** a member selects `world_ledger` from `stories`
 - **THEN** the query fails with insufficient privilege
 
 #### Scenario: Title still readable

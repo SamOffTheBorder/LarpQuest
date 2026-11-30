@@ -9,10 +9,13 @@ import { getLiveTurn, listSubmissionsForTurn } from "@/lib/engine/turns";
 import { buildDeploymentPreflight } from "@/lib/ai/deployment-preflight";
 import { DeploymentPreflightBadge } from "@/app/stories/[storyId]/deployment-preflight-badge";
 import { buttonVariants } from "@/components/ui/button";
+import { premiseBlurb, publicPremise } from "@/lib/engine/public-premise";
 import { searchQuery } from "@/lib/search/text";
+import { illustratorNote } from "@/lib/ai/illustrator-note";
 import { loadChapterImages } from "@/app/stories/[storyId]/chapter-images-data";
 import { ChapterCard } from "@/app/stories/[storyId]/chapter-card";
 import { TurnPanel } from "@/app/stories/[storyId]/turn-panel";
+import { turnPanelStory } from "@/app/stories/[storyId]/turn-panel-story";
 import { getCreatorEnabled } from "@/lib/engine/profiles";
 import { CreatorPanel } from "@/app/stories/[storyId]/creator-panel";
 import { loadCreatorPanelData } from "@/app/stories/[storyId]/creator-panel-data";
@@ -21,6 +24,7 @@ import { getServerTurnPrefs } from "@/lib/turn-prefs/get-preferences";
 import { loadDicePanelData } from "@/app/stories/[storyId]/dice-panel-data";
 import { DiceControls } from "@/app/stories/[storyId]/dice-controls";
 import { loadChapterDiceData } from "@/app/stories/[storyId]/chapter-dice-data";
+import { getStoryDiceEnabled } from "@/lib/engine/dice-switch";
 import {
   getRequestRole,
   getRequestStory,
@@ -90,6 +94,8 @@ export default async function StoryPage({
   // GM sections.
   const isGM = myRole === "owner" || myRole === "gm";
 
+  const blurb = premiseBlurb(publicPremise(story.worldLedger));
+
   const myCharacters = entities
     .filter((entity) => entity.controlledBy === user.id)
     .map((entity) => ({ id: entity.id, name: entity.name }));
@@ -97,9 +103,10 @@ export default async function StoryPage({
   const submissions =
     liveTurn !== null ? await listSubmissionsForTurn(liveTurn.id, user.id) : [];
 
-  const dicePanelData = liveTurn === null ? null : await loadDicePanelData({ storyId, userId: user.id, role: myRole, turn: liveTurn, entities, submissions, members });
+  const diceEnabled = await getStoryDiceEnabled(storyId);
+  const dicePanelData = liveTurn === null || !diceEnabled ? null : await loadDicePanelData({ storyId, userId: user.id, role: myRole, turn: liveTurn, entities, submissions, members });
   const chapterImages = await loadChapterImages({ storyId, userId: user.id, chapters: shownChapters, canSeeErrors: isGM });
-  const chapterDice = await loadChapterDiceData({ storyId, userId: user.id, chapters: shownChapters, members });
+  const chapterDice = diceEnabled ? await loadChapterDiceData({ storyId, userId: user.id, chapters: shownChapters, members }) : new Map<string, never>();
 
   const creatorPanelData = showCreatorPanel(await getCreatorEnabled(user.id), myRole)
     ? await loadCreatorPanelData({
@@ -127,9 +134,18 @@ export default async function StoryPage({
         />
       )}
 
+      {blurb !== null && (
+        <p className="text-sm text-muted-foreground">
+          {blurb}{" "}
+          <Link href={`/stories/${storyId}/world#canon-plan`} className="underline">
+            Premise and story direction
+          </Link>
+        </p>
+      )}
+
       <TurnPanel
         storyId={storyId}
-        story={story}
+        story={turnPanelStory(story)}
         turn={liveTurn}
         submissions={submissions}
         userId={user.id}
@@ -166,6 +182,8 @@ export default async function StoryPage({
             diceRolls={chapterDice.get(latestChapter.id)}
             images={chapterImages.get(latestChapter.id) ?? []}
             imagesStartOpen
+            imageNote={isGM ? illustratorNote(story.modelConfig) : undefined}
+            illustrationEnabled={story.illustrationEnabled}
           />
         )}
       </div>

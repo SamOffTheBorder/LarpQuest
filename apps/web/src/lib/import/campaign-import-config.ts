@@ -26,7 +26,7 @@ export const campaignImportConfigSchema = z.object({
   version: z.literal(1),
   universe: z.object({
     name: nonempty, entitySchema: entitySchemaSchema.and(z.object({
-      entity_types: z.record(z.string(), z.object({ label: z.string(), fields: z.array(z.unknown()) }).strict()),
+      entity_types: z.record(z.string(), z.object({ label: z.string(), fields: z.array(z.unknown()), character_like: z.boolean().optional() }).strict()),
     }).strict()),
     progressionModel: nonempty.refine((s) => registeredProgressionModels().includes(s), 'Unknown progressionModel'),
     progressionConfig: jsonObject,

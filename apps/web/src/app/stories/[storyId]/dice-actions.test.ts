@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ role: 'owner' as string | null, fail: null as unknown, free: vi.fn(), check: vi.fn(), override: vi.fn(), reconcile: vi.fn(), limit: vi.fn(), membership: vi.fn() }));
+const state = vi.hoisted(() => ({ role: 'owner' as string | null, fail: null as unknown, free: vi.fn(), check: vi.fn(), override: vi.fn(), reconcile: vi.fn(), limit: vi.fn(), membership: vi.fn(), enabled: true }));
 vi.mock('@/lib/auth', () => ({ requireUser: async () => ({ id: 'session-user' }) }));
 vi.mock('@/lib/engine/membership', () => ({ holdsRole: state.membership }));
+vi.mock('@/lib/engine/dice-switch', () => ({ getStoryDiceEnabled: async () => state.enabled }));
 vi.mock('@/lib/rate-limit', () => ({ assertWithinRateLimit: state.limit, RateLimitExceededError: class extends Error {} }));
 vi.mock('@/lib/engine/dice', () => ({ freeDiceRoll: state.free, configuredDiceCheck: state.check, overrideDiceRoll: state.override, getOwnDiceRollByRequest: state.reconcile, DiceServiceError: class extends Error { constructor(public code: string) { super(); } } }));
 import { configuredCheckAction, freeRollAction, overrideRollAction, reconcileRollAction } from './dice-actions';
@@ -14,7 +15,28 @@ const request = '00000000-0000-4000-8000-000000000003';
 const entity = '00000000-0000-4000-8000-000000000004';
 const roll = '00000000-0000-4000-8000-000000000005';
 function form() { const f = new FormData(); Object.entries({ storyId: story, turnId: turn, requestId: request, entityId: entity, notation: '1d6', checkKey: 'test', difficulty: 'easy', objective: 'Climb', submissionId: '', hidden: 'no', rollId: roll, expectedHead: '', replacement: 'success', reason: 'Fair', actorId: 'spoof', faces: '999', outcome: 'spoof', seed: '1', target: '1', modifiers: 'spoof' }).forEach(([k,v]) => f.set(k,v)); return f; }
-beforeEach(() => { state.role = 'owner'; vi.clearAllMocks(); state.limit.mockResolvedValue(undefined); state.membership.mockImplementation(async (_s: string, _u: string, roles: string[]) => state.role !== null && roles.includes(state.role)); state.free.mockResolvedValue({ id: roll }); state.check.mockResolvedValue({ id: roll }); state.override.mockResolvedValue({ id: roll }); });
+beforeEach(() => { state.role = 'owner'; state.enabled = true; vi.clearAllMocks(); state.limit.mockResolvedValue(undefined); state.membership.mockImplementation(async (_s: string, _u: string, roles: string[]) => state.role !== null && roles.includes(state.role)); state.free.mockResolvedValue({ id: roll }); state.check.mockResolvedValue({ id: roll }); state.override.mockResolvedValue({ id: roll }); });
+describe('dice actions when dice is off', () => {
+  it('refuses every action server-side with the off message and calls no service', async () => {
+    state.enabled = false;
+    for (const run of [freeRollAction, configuredCheckAction, overrideRollAction]) {
+      expect(await run(form())).toEqual({ status: 'pre_refused', message: 'Dice is turned off for this story.' });
+    }
+    expect(await reconcileRollAction(story, request)).toEqual({ status: 'unknown' });
+    for (const diceService of [state.free, state.check, state.override, state.reconcile]) expect(diceService).not.toHaveBeenCalled();
+  });
+});
+describe('dice actions for a non-member', () => {
+  it('gets the identical refusal whether dice is on or off', async () => {
+    state.role = null;
+    for (const run of [freeRollAction, configuredCheckAction, overrideRollAction]) {
+      state.enabled = true; const on = await run(form());
+      state.enabled = false; const off = await run(form());
+      expect(on).toEqual({ status: 'pre_refused', message: 'You may not perform this dice action.' });
+      expect(off).toEqual(on);
+    }
+  });
+});
 describe('dice actions', () => {
   it.each(['owner', 'gm', 'player', 'spectator', null])('authorizes each action for %s', async role => {
     state.role = role;

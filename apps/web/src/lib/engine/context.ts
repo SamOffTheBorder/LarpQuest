@@ -100,6 +100,8 @@ export interface AssembleContextInput {
   retrievedSummaries?: readonly ContextRetrievedSummary[];
   submissions: readonly ContextSubmission[];
   dice?: { facts: readonly BindingFact[]; unavailable: readonly UnavailableCheckFact[] };
+  /** Dice material is only rendered when the story has dice on (isDiceEnabled). Off or absent: none. */
+  diceEnabled?: boolean;
   /**
    * The GM-authored arcs the story is currently building toward (world-authoring
    * capability) — the live arc per track. Empty or omitted when the story has no
@@ -341,7 +343,7 @@ export function assembleContext(input: AssembleContextInput): AssembledContext {
     .filter((part): part is string => part !== null)
     .join('\n');
 
-  const diceSections = input.dice ? renderBindingSections(input.dice.facts, input.dice.unavailable) : [];
+  const diceSections = input.diceEnabled === true && input.dice ? renderBindingSections(input.dice.facts, input.dice.unavailable) : [];
   const diceSection = diceSections.length ? untrustedSections(diceSections, fence) : null;
 
   const constraints = [

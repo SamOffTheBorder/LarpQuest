@@ -3,7 +3,9 @@ import Link from "next/link";
 import type { Chapter } from "@/lib/engine/chapters";
 import type { Entity } from "@/lib/engine/entities";
 import { ArchiveChapterButton } from "@/app/stories/[storyId]/archive-chapter-button";
+import type { IllustratorNote } from "@/lib/ai/illustrator-note";
 import { ChapterImages } from "@/app/stories/[storyId]/chapter-images";
+import { isAutoGenerating } from "@/app/stories/[storyId]/auto-images";
 import type { ChapterImageView } from "@/app/stories/[storyId]/chapter-images-data";
 import { ChapterEditPanel } from "@/app/stories/[storyId]/chapter-edit-panel";
 import { ChapterQuickStatus } from "@/app/stories/[storyId]/chapter-quick-status";
@@ -35,7 +37,10 @@ export function ChapterCard({
   diceRolls,
   images = [],
   imagesStartOpen = false,
+  imageNote,
+  illustrationEnabled = false,
 }: {
+  illustrationEnabled?: boolean;
   storyId: string;
   chapter: Chapter;
   isGM: boolean;
@@ -45,6 +50,7 @@ export function ChapterCard({
   diceRolls: DiceRolls | undefined;
   images?: readonly ChapterImageView[];
   imagesStartOpen?: boolean;
+  imageNote?: IllustratorNote | undefined;
 }) {
   return (
     <Card
@@ -115,6 +121,8 @@ export function ChapterCard({
             images={images}
             startOpen={imagesStartOpen}
             isGM={isGM}
+            imageNote={isGM ? imageNote : undefined}
+            autoGenerating={isAutoGenerating({ illustrationEnabled, imageCount: images.length, publishedAt: chapter.publishedAt })}
           />
         </div>
       </CardContent>

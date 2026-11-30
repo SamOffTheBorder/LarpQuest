@@ -1,12 +1,15 @@
 import { notFound } from 'next/navigation';
 
 import { requireUser } from '@/lib/auth';
+import { illustratorNote } from '@/lib/ai/illustrator-note';
 import { listFreeModels } from '@/lib/ai/openrouter-models';
 import { listLocalModels } from '@/lib/ai/ollama-models';
 import { CONFIGURABLE_TEXT_ROLES, isAgyModel, isClaudeCodeModel, previewModel } from '@/lib/ai/roles';
 import { InsufficientRoleError, isOwner, requireRole } from '@/lib/engine/membership';
 import { StoryNotFoundError, getStory, getStoryDiceSettings, DICE_HIDDEN_AUDIENCES } from '@/lib/engine/stories';
 import { DiceSettings } from '@/app/stories/[storyId]/dice-settings';
+import { DiceSwitch } from '@/app/stories/[storyId]/dice-switch';
+import { getStoryDiceEnabled } from '@/lib/engine/dice-switch';
 import { diceModelOptions } from '@/app/stories/[storyId]/dice-settings-data';
 import { ChapterFormatSettings } from '@/app/stories/[storyId]/chapter-format-settings';
 import { ModelSettings } from '@/app/stories/[storyId]/model-settings';
@@ -33,7 +36,8 @@ export default async function StorySettingsPage({ params }: { params: Promise<{ 
     })() : undefined;
     const illustratorUsesAgy = story.modelConfig !== null && story.modelConfig !== undefined && isAgyModel(previewModel('illustrator', story.modelConfig).model);
     const agyHealth = illustratorUsesAgy ? await (await import('@/lib/ai/deployment-preflight')).checkAgyBridgeHealth() : undefined;
-    const [freeModels, localModels, diceSettings, owner] = await Promise.all([listFreeModels(), listLocalModels(), getStoryDiceSettings(storyId, user.id), isOwner(storyId, user.id)]);
+    const diceEnabled = await getStoryDiceEnabled(storyId);
+    const [freeModels, localModels, diceSettings, owner] = await Promise.all([listFreeModels(), listLocalModels(), diceEnabled ? getStoryDiceSettings(storyId, user.id) : Promise.resolve(null), isOwner(storyId, user.id)]);
     return (
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-8">
         <OpenDetailsOnHash />
@@ -50,12 +54,15 @@ export default async function StorySettingsPage({ params }: { params: Promise<{ 
           <summary className="cursor-pointer"><h2 className="inline text-lg font-medium">Play</h2></summary>
           <div className="mt-4 flex flex-col gap-6">
             <StoryTitleForm storyId={storyId} title={story.title} />
-            <DiceSettings key={crypto.randomUUID()} storyId={storyId} settings={diceSettings} models={diceModelOptions()} audiences={[...DICE_HIDDEN_AUDIENCES]} />
+            <DiceSwitch storyId={storyId} enabled={diceEnabled} />
+            {diceEnabled && diceSettings !== null && <DiceSettings key={crypto.randomUUID()} storyId={storyId} settings={diceSettings} models={diceModelOptions()} audiences={[...DICE_HIDDEN_AUDIENCES]} />}
             <ChapterFormatSettings storyId={storyId} chapterFormat={story.chapterFormat} />
             <TalkativenessSettings storyId={storyId} value={story.talkativeness} />
             <IllustrationSwitch
               storyId={storyId}
               enabled={story.illustrationEnabled}
+              imageStyle={story.imageStyle}
+              imageNote={illustratorNote(story.modelConfig)}
               bridgeStep={agyHealth && !agyHealth.available ? agyHealth.step : undefined}
             />
             <PlayRules

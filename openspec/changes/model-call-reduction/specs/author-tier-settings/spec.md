@@ -25,7 +25,7 @@ The presentation change MUST NOT rename or merge role ids. Each model call SHALL
 
 ### Requirement: New pass switches appear in Settings
 
-Pass options SHALL include selects for `validator_rules`, `retrieval`, `moderation` and `post_publish` next to the existing pass selects. Only owners and GMs MAY change them. Choosing a default value SHALL remove the key, except for `retrieval`, which is always stored explicitly.
+Pass options SHALL include selects for `validator_rules`, `retrieval`, `moderation` and `post_publish` next to the existing pass selects, but a select MUST render only once the slice that implements its key has shipped, so no control appears that does nothing (`post_publish` stays hidden while slice 4 is deferred). Only owners and GMs MAY change them. Choosing a default value SHALL remove the key, except for `retrieval`, which is always stored explicitly because the absent-key default (`vector`) and the new-story default (`fts`, after task 2.8) differ, so removing the key would silently change an `fts` story to `vector`.
 
 #### Scenario: Player cannot change passes
 
@@ -36,3 +36,8 @@ Pass options SHALL include selects for `validator_rules`, `retrieval`, `moderati
 
 - **WHEN** an owner selects `vector` retrieval
 - **THEN** `passes.retrieval` is stored as `vector`
+
+#### Scenario: Unshipped pass hidden
+
+- **WHEN** slice 4 has not shipped
+- **THEN** the Settings page shows no `post_publish` select

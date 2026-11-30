@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => createElement(Fragment, null, children) }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND'); }, redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); } }));
+const diceState = vi.hoisted(() => ({ enabled: true }));
+vi.mock('@/lib/engine/dice-switch', () => ({ getStoryDiceEnabled: async () => diceState.enabled }));
 vi.mock('./chapter-images', () => ({ ChapterImages: () => null }));
 vi.mock('./chapter-images-data', () => ({ loadChapterImages: async () => new Map(), imagesStartOpen: () => false }));
 vi.mock('./story-context', () => ({
@@ -73,4 +75,15 @@ it('shows only the latest chapter on the Play home, with a link to Chapters', as
 
 it('sends an old search link on the Play home to the Chapters page', async () => {
   await expect(StoryPage({ params, searchParams: Promise.resolve({ q: 'dragon' }) })).rejects.toThrow('REDIRECT /stories/story/chapters?q=dragon');
+});
+
+it('hides the roll log when dice is off', async () => {
+  diceState.enabled = false;
+  try {
+    const chapters = renderToStaticMarkup(await ChaptersPage({ params, searchParams: Promise.resolve({}) }));
+    expect(chapters).not.toContain('Roll log');
+    expect(chapters).not.toContain('Hidden roll');
+    const home = renderToStaticMarkup(await StoryPage({ params, searchParams: Promise.resolve({}) }));
+    expect(home).not.toContain('Roll log');
+  } finally { diceState.enabled = true; }
 });

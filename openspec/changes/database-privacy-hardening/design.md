@@ -53,7 +53,7 @@ Three details make the trap wider than it looks:
 3. **Keep policy names.** Each replacement uses `drop policy if exists X` then `create policy X`, so `rls_coverage.sql` and any advisor baselines keep matching.
 4. **Browser writes are refused where the app writes with the service role.** The policy becomes `with check (false)` / `using (false)` rather than being dropped (hard rule 1: no deletes without owner approval).
 5. **Every new table enables RLS in the same migration** (rule 5), revokes `anon` and grants `authenticated` only what a policy allows.
-6. **Column grants hide columns; RLS cannot.** Where a member may see a row but not a column (`prompt`, `error`, `turn_config`), the column is left out of the `authenticated` column grant.
+6. **Column grants hide columns; RLS cannot.** Where a member may see a row but not a column (`prompt`, `error`, `turn_config`, `world_ledger`), the column is left out of the `authenticated` column grant.
 7. **No genre, universe or media-type conditionals.** "Media" in the helper names means the chapter-media tables, not a media type. The visibility rule is the same for images and videos.
 
 ## 3. Findings: fix, alternatives, readers and writers
@@ -108,7 +108,7 @@ Three details make the trap wider than it looks:
   | (b) A `security definer` RPC returning stripped prose for players | Viable later if browser reads are wanted (section 8) | Not built now |
   | (c) Leave select member-wide and only fix the helper | Restores the leak the moment the helper works | Rejected |
 
-### Finding 2: `stories_select` exposes all of `turn_config` (arc plan and draft)
+### Finding 2: `stories_select` exposes all of `turn_config` (arc plan and draft) and `world_ledger`
 
 - **Policies (`20260812000001`):**
   - `stories_select` :74 calls `is_story_member(id)`;
@@ -125,13 +125,14 @@ Three details make the trap wider than it looks:
   - `lib/engine/image-prompts.ts:166`
   - `lib/engine/chapter-revision.ts:104`
   - `app/stories/[storyId]/illustration-actions.ts:45`
+- **`world_ledger` is exposed the same way** (GM-private premise triggers and hook gates). Its readers are also service role: `lib/engine/stories.ts:137` (`STORY_COLUMNS`), `turns.ts:1398`, `chapter-revision.ts:105`, `premise-edit.ts:97`, `premise.ts:498`, `world/page.tsx:88` and `world-advisor.ts:180`. The advisor was the one member-reachable path; asking is now owner and GM only (tasks.md 8.0).
 - **Arc plan writers:** `lib/engine/world-authoring.ts:341` (`arc_plan_draft`), 389 (remove draft) and 731 (`arc_plan`). Also `lib/engine/premise.ts:557`, which stashes a draft through the same path.
 - **Session-client stories access:** `lib/ai/spend-actions.ts:78-82` updates `spend_cap_usd`. It errors today because `stories_update` calls `is_story_owner`; see section 10.
 - **Fix (slice 8, `20261124000008_stories_select_and_turn_config.sql`):**
   - `stories_select` becomes `using (can_read_story(id))`.
   - `stories_update` becomes `can_read_private_story(id) and owner_id = auth.uid()`, which keeps today's owner-only meaning.
   - `stories_delete` becomes `false`. The app deletes through the service role at `lib/engine/stories.ts:392`.
-  - `turn_config` is removed from the `authenticated` column grant. `authenticated` gets `select` on every other current column. The draft grants these dynamically: a `do` block reads `information_schema.columns` and grants each column except `turn_config`, so a column added later is not granted until a migration grants it.
+  - `turn_config` and `world_ledger` are removed from the `authenticated` column grant (`world_ledger.premise` holds GM-private triggers and hook gates; premise review F2). Members see the premise only through `publicPremise()`. `authenticated` gets `select` on every other current column. The draft grants these dynamically: a `do` block reads `information_schema.columns` and grants each column except `turn_config` and `world_ledger`, so a column added later is not granted until a migration grants it.
 - **Medium term (slice 9):** the arc plan moves out of `turn_config` entirely (section 4). The column revoke is the immediate guard.
 - **Alternatives:**
 
@@ -206,7 +207,8 @@ This is the inventory from the migrations, with file:line:
   - the queue tables (`extraction_queue_select`, `memory_queue_select`, `image_prompt_queue_select`);
   - `world_advisor_requests_select`, `canon_exceptions_select`;
   - `story_invites_select`, `story_reports_select`, `share_links_select`;
-  - `story_import_sources_select`, `story_import_assets_select`.
+  - `story_import_sources_select`, `story_import_assets_select`;
+  - `story_plan_edits_select` (F5, `20261125000010_story_plan_edits.sql:29-30`): already `can_read_private_story(story_id)`, not a revoked-helper policy, so no replacement is needed.
 
   Queues and advisor requests hold prompts, error text or GM authoring material. The current `is_story_role` policies already intended owner/GM.
 - **`false`:**
@@ -356,7 +358,7 @@ Each slice is one migration plus its test, independently shippable, in this orde
 | 5 | Chapter media rows | `20261124000005_chapter_media_rows.sql` | slice 1 | none |
 | 6 | `chapters` manager-only | `20261124000006_chapters_manager_only.sql` | slice 3 (search.ts:70 off the session client) | none |
 | 7 | Search without GM notes | `20261124000007_search_without_gm_notes.sql` | slice 1; coordinate with sibling FTS | none |
-| 8 | `stories` and `turn_config` | `20261124000008_stories_select_and_turn_config.sql` | slices 1 and 3 (spend-cap action) | none |
+| 8 | `stories`, `turn_config` and `world_ledger` | `20261124000008_stories_select_and_turn_config.sql` | slices 1 and 3 (spend-cap action) | none |
 | 9 | Manager store and backfill | `20261124000009_manager_store.sql` + Builder dual-write/switch | slices 6 and 8 | owner gate to strip old data |
 | 10 | Remaining policy replacements | `20261124000010_remaining_policy_replacements.sql` | slice 1 | realtime option; the sibling's session-client reads |
 | 11 | `story_members` dead write policies | `20261124000011_story_members_dead_policies.sql` | slice 10 (select) | none |

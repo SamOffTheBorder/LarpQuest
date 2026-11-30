@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppearance } from '@/components/appearance/appearance-provider';
-import { createReadyRefreshGate, isVoiceLabReadyMessage, postVoiceLabPause, postVoiceLabRefresh, syncVoiceLabStory } from '@/lib/voice-lab-render';
+import { createInFlightGuard, createReadyRefreshGate, keepStableImageUrls, parseVoiceLabImagesPayload, type KeptImageUrls, isVoiceLabReadyMessage, nextImagePollDelay, postVoiceLabImages, postVoiceLabPause, postVoiceLabRefresh, syncVoiceLabStory } from '@/lib/voice-lab-render';
 
 const SIDEcar = 'http://localhost:8000';
 const VOICE_LAB = 'http://localhost:5173';
@@ -19,6 +19,7 @@ export function VoiceLabWorkspace({ storyId, storyTitle, active = true }: Props)
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const syncedRef = useRef(false);
   const runningRef = useRef(false);
+  const keptRef = useRef<{ key: string; map: KeptImageUrls }>({ key: '', map: new Map() });
   const frameKey = `${prefs.themePreset}:${prefs.fontPairing}`;
 
   // Leaving the Voice section drops a full screen request, so it cannot re-engage on return.
@@ -81,6 +82,60 @@ export function VoiceLabWorkspace({ storyId, storyTitle, active = true }: Props)
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [storyId, frameKey]);
+  // StoryForge chapter images for the player: fetch, post to the frame, poll fast while any row is queued and slowly
+  // otherwise (new batches, signed-URL refresh), and refresh at once when the tab becomes visible or focused again.
+  useEffect(() => {
+    if (!active || frame !== 'ready') return;
+    let cancelled = false;
+    let timer: number | undefined;
+    // Kept URLs survive hiding/showing the section; they reset only for a new story or iframe remount.
+    const keptKey = `${storyId}:${frameKey}`;
+    if (keptRef.current.key !== keptKey) keptRef.current = { key: keptKey, map: new Map() };
+    const controller = new AbortController();
+    const guard = createInFlightGuard();
+    const tick = () => guard(async () => {
+      if (timer !== undefined) { window.clearTimeout(timer); timer = undefined; }
+      let queued = false;
+      // Each request gets its own controller so a 15 s timeout aborts only that request, not the whole polling loop.
+      const request = new AbortController();
+      const forwardAbort = () => request.abort();
+      controller.signal.addEventListener('abort', forwardAbort);
+      const hasAny = typeof AbortSignal.any === 'function';
+      const fallbackTimer = hasAny ? undefined : window.setTimeout(() => request.abort(), 15_000);
+      try {
+        // Timeout and cleanup abort: a hung fetch must not hold the in-flight guard and stop polling.
+        const signal = hasAny ? AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]) : request.signal;
+        const response = await fetch(`/api/stories/${encodeURIComponent(storyId)}/voice-lab/chapter-images`, { cache: 'no-store', signal });
+        if (response.ok) {
+          const payload = await response.json() as { chapters?: Record<string, { done: number; total: number }> };
+          const parsed = parseVoiceLabImagesPayload(payload);
+          if (parsed) {
+            const stable = keepStableImageUrls(keptRef.current.map, parsed, Date.now());
+            if (!cancelled) {
+              keptRef.current.map = stable.kept;
+              postVoiceLabImages(iframeRef.current?.contentWindow, VOICE_LAB, storyId, stable.payload);
+            }
+          }
+          queued = Object.values(payload.chapters ?? {}).some((chapter) => chapter.done < chapter.total);
+        }
+      } catch { /* offline or signed out: the idle poll retries */ } finally {
+        if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+        controller.signal.removeEventListener('abort', forwardAbort);
+      }
+      if (!cancelled) timer = window.setTimeout(() => void tick(), nextImagePollDelay(queued));
+    });
+    const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    void tick();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [active, frame, storyId, frameKey]);
   useEffect(() => {
     if (frame !== 'waiting') return;
     const timer = window.setTimeout(() => setFrame((current) => current === 'waiting' ? 'error' : current), 8000);

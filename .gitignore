@@ -48,3 +48,8 @@ Thumbs.db
 /BlackCloverLarp/
 /NarutoLarp/
 /experiments/
+
+# test and smoke-run scratch output
+handoffs/logs/pytest-*/
+__pycache__/
+HunterXHunterLarp/visuals/_smoke-test/

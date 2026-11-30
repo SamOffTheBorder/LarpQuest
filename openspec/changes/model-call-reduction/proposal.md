@@ -9,7 +9,13 @@ The audit's claims were checked against the code before this change was written.
 - Arc summaries cannot "join 12 `what_changed` fields". Only the formatted summary text is stored in `chapters.summary`. The code arc builder parses that text.
 - In the summary, `who_was_involved` and `what_changed` are string arrays, not strings. The merged schema reuses `chapterSummarySchema` unchanged.
 - The tier pickers the audit asks for already exist (`apps/web/src/app/stories/[storyId]/model-settings.tsx`, `tier-model-picker.tsx`). The remaining work is to collapse each tier's role pickers so that the author tier reads as one setting.
-- The ollama/agy embedder bug is real, and worse than the audit says. The policy treats an `ollama/` embedder as usable, but `embedText` always posts to OpenRouter. On top of that, `generateChapterMemory` throws away the already-paid summary when embedding fails.
+- The ollama/agy embedder bug is real, and worse than the audit says. The policy treats an `ollama/`, `agy/` or `claude-code/` embedder as usable, but `embedText` always posts to OpenRouter. On top of that, `generateChapterMemory` throws away the already-paid summary when embedding fails.
+
+Revised 2026-11-24 after a different-model review (`handoffs/2026-11-24-done-model-call-reduction-spec-review.md`; changes listed in `handoffs/2026-11-24-done-model-call-reduction-plan-2.md`), and rebased on work that landed since:
+
+- `apps/web/src/lib/memory/live-chapters.ts` is now the single live-chapter definition (hidden, archived and rolled-back all null; an arc touching a non-live chapter is dropped). Retrieval over-fetches 3x and filters app-side. The full-text RPC follows the same definition in SQL.
+- The latest local migration is `20261124000005`; `can_read_story` and `can_read_private_story` exist; GM-only data goes in a manager-only table, never a column on `stories`.
+- `chapters.search_vector` covers prose, which can carry GM notes, so full-text retrieval uses a new summary-only vector.
 
 ## Build-plan phase
 
@@ -27,9 +33,9 @@ Per-turn call counts below are for a 3-player turn with no cached rulings, taken
 |---|---|---|---|
 | 0. Batch gatekeeper default | 3 gatekeeper calls (concurrent) | 1 batched call (at most 8 actions per batch) | Default for new stories only |
 | 1. Deterministic validator checks | 1 validator call, sometimes a redraft | 1 validator call, fewer redrafts; three rules pre-checked in code | Opt-in (`passes.validator_rules`) |
-| 2. Lexical retrieval and arcs by code | 1 embedding per turn (or nothing at all if the embedder is unusable), 1 embedding per chapter, 1 summarizer call and 1 embedding per 12 chapters | 0 embeddings by default; 0 arc calls | New stories get FTS; existing stories with an unusable embedder fall back to FTS |
+| 2. Lexical retrieval and arcs by code | 1 embedding per turn (or nothing at all if the embedder is unusable), 1 embedding per chapter, 1 summarizer call and 1 embedding per 12 chapters | 0 embeddings under `fts`; 0 arc calls | Opt-in; FTS default for new stories only after task 2.8 and owner decision 8; existing stories unchanged until owner decision 5 |
 | 3. Moderation pre-filter | 1 moderator call per turn | 0 calls unless the filter trips | Opt-in (`passes.moderation`) |
-| 4. Post-publication bookkeeper | extractor + summarizer = 2 calls; the beat check (when beats are pending) is a third | 1 call for diffs and summary, plus a re-ask only for a section that fails validation. The beat check stays its own call. | Opt-in (`passes.post_publish`) |
+| 4. Post-publication bookkeeper | extractor + summarizer = 2 calls; the beat check (when beats are pending) is a third | 1 call for diffs and summary, plus a re-ask only for a section that fails validation. The beat check stays its own call. | DEFERRED: specified, not buildable until the blockers in design.md D5 are resolved |
 | 5. Author-tier settings | Tier pickers already exist (prior change task 1.3), but each tier shows all of its role pickers open underneath, so the author tier still looks like five settings | The author tier reads as one control; each tier's role pickers are collapsed under Advanced, with an override count | Presentation only |
 
 Each slice has:
@@ -38,7 +44,7 @@ Each slice has:
 - a free measurement on recorded fixtures or existing chapters;
 - a paid test that the owner must approve before any default flips.
 
-An absent pass key keeps today's behaviour. There is one deliberate exception: when the configured embedder cannot be called, retrieval falls back to FTS instead of returning nothing.
+An absent pass key keeps today's behaviour. The one candidate exception, falling back to FTS when an existing story's embedder cannot be called, is owner decision 5 and is not built until it is answered.
 
 ## Capabilities
 
@@ -47,9 +53,9 @@ An absent pass key keeps today's behaviour. There is one deliberate exception: w
 - `gatekeeper-batch-default`: new stories are created with `passes.gatekeeper = 'batch'`. Existing stories are unchanged.
 - `deterministic-validator-checks`: a code checker for `standard.dead_entity_acts`, `standard.destroyed_stays_destroyed` and `standard.capability_gating`, dispatched by rule id. It takes status vocabulary from data and produces a "must not" list for the narrator plus advisory findings for the validator.
 - `lexical-retrieval`: Postgres full-text plus entity-overlap retrieval of chapter and arc summaries. Arc summaries are built in code. The chapter summary persists even when embedding fails or is skipped. Only embedders that can actually be routed count as usable.
-- `moderation-prefilter`: a data-driven term and pattern pre-filter keyed by content rating, with optional per-story terms. The moderator model is called only when the filter trips.
-- `post-publication-bookkeeper`: one `chapter_bookkeeper` call returns the entity diffs and the chapter summary. Each section is validated and retried separately. The call runs after publication and never blocks it. The private beat check stays a separate, isolated `beat_checker` call.
-- `author-tier-settings`: the settings page shows tier pickers first, with the author tier as one control. Per-role pickers sit in a collapsed Advanced section. Role ids stay in `usage_log`.
+- `moderation-prefilter`: a data-driven term and pattern pre-filter keyed by content rating, with optional per-story terms in a GM-only `story_moderation_terms` table that reach the frozen moderation claim. The moderator model is called only when the filter trips.
+- `post-publication-bookkeeper` (DEFERRED): one `chapter_bookkeeper` call returns the entity diffs and the chapter summary. Each section is validated and retried separately. The call runs after publication and never blocks it. The private beat check stays a separate, isolated `beat_checker` call.
+- `author-tier-settings`: the settings page shows tier pickers first, with the author tier as one control. Per-role pickers sit in a collapsed Advanced section. Pass selects render only for shipped slices. Role ids stay in `usage_log`.
 
 ### Modified Capabilities
 
@@ -78,23 +84,26 @@ This change adds no conditional on genre, universe or media type (CLAUDE.md rule
 
 Each decision has a recommendation; the details are in design.md, "Open owner decisions".
 
-1. Should new stories also default to `validator = 'compact'` and `canon = 'combined'`, as the audit's Stage 0 proposed? Recommendation: not in this change. Keep Stage 0 to the batch gatekeeper only, and decide the other two after the existing bake-off.
-2. Should FTS retrieval exclude hidden chapters as well as rolled-back ones? Recommendation: yes. Exclude both, as `search_story` already does.
-3. Should Stage 4 supersede the prior change's rule that the digest "MUST NOT contain entity diffs"? Recommendation: yes, but build the bookkeeper last and turn it on only after the paid test.
-4. Should automatic image prompts come back as a bookkeeper section? Recommendation: no. Keep them on-demand (0 calls today), and revisit after Stage 4 ships.
-5. Should the beat check stay its own call? The brief asked for beats to be merged into the bookkeeper, but every pending beat is GM-private. Recommendation: keep it isolated, as the prior change's spec requires. Stage 4 then saves 1 call per chapter. The beat check already costs nothing when no beats are pending.
-6. Ollama embedder: option A, reject it and use FTS; or option B, build an Ollama embedding route? Recommendation: A.
-7. Should per-story moderation terms ship, with a nullable column? Recommendation: yes, but as the last task of Slice 3. The rating packs alone are enough to ship. A column on `stories` can be read by every story member; if the list must be hidden from players, use an owner/GM-only table instead.
+1. Should new stories also default to `validator = 'compact'` and `canon = 'combined'`? Recommendation: not in this change; decide after the existing bake-off.
+2. Should Slice 4 supersede the prior rule that the digest "MUST NOT contain entity diffs"? Recommendation: yes, but only when Slice 4 is un-deferred.
+3. Should automatic image prompts come back as a bookkeeper section? Recommendation: no.
+4. Should an Ollama embedding route be built later, as its own change with a dimension migration? Recommendation: not now. (Rejecting unroutable embedders, option A, is decided.)
+5. Existing stories whose embedder is unusable retrieve nothing today. (A) silent fallback to FTS, (B) FTS plus a visible Settings notice, or (C) keep today's behaviour until the story is edited? Recommendation: B.
+6. Backfill embeddings when a story switches retrieval mode? Recommendation: no; disclose in Settings that a switch to `vector` only sees embedded chapters.
+7. Apply the live-only filter to the existing vector RPCs? It changes vector top-K for existing stories. Recommendation: yes, after task 2.2, as its own reviewed migration.
+8. Default flips after the paid tests, one per slice. Recommendation: decide each with its measurement report.
+
+Decided, no longer owner options: retrieval excludes hidden, archived and rolled-back chapters and arcs touching them; the private beat check stays a separate `beat_checker` call; per-story moderation terms live in a GM-only table.
 
 ## Impact
 
 - **Code:** `apps/web/src/lib/ai/roles.ts`, `apps/web/src/lib/engine/stories.ts`, `apps/web/src/lib/engine/validator.ts`, `apps/web/src/lib/engine/rules/` (new code-check module), `apps/web/src/lib/memory/` (retrieval, generate, arc-compaction, retrieval-policy), `apps/web/src/lib/engine/turns.ts`, `apps/web/src/lib/moderation/` (new prefilter module), `apps/web/src/lib/engine/bookkeeper.ts` (new), `apps/web/src/app/stories/[storyId]/model-settings.tsx`, `apps/web/src/app/stories/[storyId]/settings-actions.ts`.
-- **Database:** draft SQL only, in `openspec/changes/model-call-reduction/drafts/`. The implementer copies each draft into a new timestamped file in `supabase/migrations/` when that task runs. No migration is written by this change.
+- **Database:** draft SQL only, in `openspec/changes/model-call-reduction/drafts/`, each idempotent and named with a placeholder timestamp above `20261124000005`. The implementer copies each draft into a new timestamped file in `supabase/migrations/` when that task runs. No migration is written by this change. Ready drafts: the full-text RPC (2.1) and the GM-only moderation terms table with the `begin_turn_moderation` replacement (3.4). Held: the live-only vector RPCs (2.7, owner decision 7). Superseded: the `stories` column draft. Deferred: the bookkeeper claim.
 - **Docs:** `docs/docs/reference/model-roles.md`, plus the memory and turn-loop architecture pages.
 - **Cost:** with all slices on, a normal 3-player turn with retrieval enabled makes about 6 fewer calls:
   - gatekeeper: -2
   - moderation: -1 when the filter does not trip
-  - bookkeeper: -1
+  - bookkeeper: -1 (only if the deferred Slice 4 ships)
   - query embedding: -1
   - chapter-summary embedding: -1
 

@@ -68,3 +68,62 @@ begin
   raise notice 'Append-only constraints OK.';
 end;
 $$;
+
+-- profile-character-library: owner-only. Both tables must have RLS and every
+-- policy must be keyed on user_id (the library is not story-gated).
+do $$
+declare
+  problem text;
+begin
+  -- A missing table must fail, not pass silently.
+  if (
+    select count(*)
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname in ('profile_characters', 'profile_character_images')
+  ) < 2 then
+    raise exception 'Profile library tables profile_characters and profile_character_images must both exist';
+  end if;
+
+  select string_agg(c.relname, ', ')
+  into problem
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public'
+    and c.relname in ('profile_characters', 'profile_character_images')
+    and (
+      not c.relrowsecurity
+      or (select count(distinct p.polcmd) from pg_policy p where p.polrelid = c.oid and p.polcmd in ('r', 'a', 'w', 'd')) < 4
+    );
+
+  if problem is not null then
+    raise exception 'Profile library tables need RLS and select/insert/update/delete policies: %', problem;
+  end if;
+
+  select string_agg(format('%s.%s', c.relname, p.polname), ', ')
+  into problem
+  from pg_policy p
+  join pg_class c on c.oid = p.polrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public'
+    and c.relname in ('profile_characters', 'profile_character_images')
+    and (
+      -- USING (select/update/delete) and WITH CHECK (insert/update) must both tie to the caller
+      (p.polcmd <> 'a' and (
+        coalesce(pg_get_expr(p.polqual, p.polrelid), '') not like '%user_id%'
+        or coalesce(pg_get_expr(p.polqual, p.polrelid), '') not like '%auth.uid()%'
+      ))
+      or (p.polcmd in ('a', 'w') and (
+        coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') not like '%user_id%'
+        or coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') not like '%auth.uid()%'
+      ))
+    );
+
+  if problem is not null then
+    raise exception 'Profile library policies must be owner-only (user_id): %', problem;
+  end if;
+
+  raise notice 'Profile library RLS OK.';
+end;
+$$;

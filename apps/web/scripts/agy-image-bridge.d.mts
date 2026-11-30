@@ -1,4 +1,6 @@
 export const MAX_BODY: number;
+export const MAX_INPUT_IMAGES: number;
+export const MAX_INPUT_IMAGE_BYTES: number;
 export const MAX_PROMPT_CHARS: number;
 export const IMAGE_FILE_NAME: string;
 export function sendJson(res: any, status: number, payload: unknown): void;
@@ -6,17 +8,24 @@ export function tokenMatches(header: string | undefined, token: string): boolean
 export function startupPolicy(env: Record<string, string | undefined>): { ok: boolean; message: string };
 export function resolveBinary(env?: Record<string, string | undefined>, platform?: string, exists?: (path: string) => boolean): string;
 export function buildChildEnvironment(env: Record<string, string | undefined>, platform?: string): Record<string, string>;
-export function validateRequest(body: unknown): { model?: string; prompt?: string; error?: string };
-export function hostPrompt(prompt: string): string;
-export function buildArguments(model: string, prompt: string, timeoutMs: number): string[];
+export function validateRequest(body: unknown): { model?: string; prompt?: string; images?: { bytes: Buffer; contentType: string }[]; error?: string };
+export function hostPrompt(prompt: string, referenceFiles?: string[]): string;
+export function referenceFileName(index: number, contentType: string): string;
+export function buildArguments(model: string, prompt: string, timeoutMs: number, referenceFiles?: string[], policy?: SettingsOptions): string[];
 export function sniffImage(bytes: Uint8Array): 'image/png' | 'image/jpeg' | null;
-export function collectImage(dir: string, maxBytes: number): { bytes?: Buffer; contentType?: string; error?: { status: number; message: string } };
+export function collectImage(dir: string, maxBytes: number, referenceHashes?: Set<string>, referenceDimensions?: Set<string>): { bytes?: Buffer; contentType?: string; error?: { status: number; message: string } };
 export function mapFailure(output: string, timedOut: boolean): { status: number; message: string };
-export function runJob(request: { model: string; prompt: string }, options?: any): Promise<{ bytes?: Buffer; contentType?: string; error?: { status: number; message: string } }>;
+export function runJob(request: { model: string; prompt: string; images?: { bytes: Uint8Array; contentType: string }[] }, options?: any): Promise<{ bytes?: Buffer; contentType?: string; error?: { status: number; message: string } }>;
 export function createRequestHandler(options?: any): (req: any, res: any) => Promise<void>;
 export const SCENE_OPEN: string;
 export const SCENE_CLOSE: string;
 export const DENY_RULES: string[];
-export function buildSettings(): string;
+export function deniedRuleNames(stdout: string): string[];
+export type SettingsOptions = { realpath?: (path: string) => string; jobDir?: string; home?: string; repoRoot?: string; exists?: (path: string) => boolean; warn?: (message: string) => void };
+export function buildSettings(withReferences?: boolean, options?: SettingsOptions): string;
+export function ruleDir(path: string): string;
+export const SENSITIVE_HOME_DIRS: string[];
 export function parseConversationId(stdout: string): string | null;
-export function collectFromBrain(brainRoot: string, conversationId: string, startMs: number, maxBytes: number): { bytes?: Buffer; contentType?: string; error?: { status: number; message: string } } | null;
+export function collectFromBrain(brainRoot: string, conversationId: string, startMs: number, maxBytes: number, referenceHashes?: Set<string>, referenceDimensions?: Set<string>): { bytes?: Buffer; contentType?: string; error?: { status: number; message: string } } | null;
+
+export function imageDimensions(bytes: Buffer): string | null;

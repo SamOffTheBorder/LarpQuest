@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 
 import { requireUser } from '@/lib/auth';
+import { InsufficientRoleError } from '@/lib/engine/membership';
+import { setPremiseSections } from '@/lib/engine/premise-edit';
 import { applyWorldAdvisorEdit, askWorldAdvisor } from '@/lib/engine/world-advisor';
 import {
   applyGmCanonEdit,
@@ -18,10 +20,15 @@ import type {
   ArcPlanActionState,
   ArcPlanDraftActionState,
   CanonEditActionState,
+  PremiseEditActionState,
   WorldAdvisorActionState,
 } from '@/app/stories/[storyId]/world/action-state';
 
 function messageFor(error: unknown): string {
+  // The real error text carries user, story and role names; never surface it.
+  if (error instanceof InsufficientRoleError) {
+    return 'Only the GM can do that.';
+  }
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
 
@@ -229,5 +236,39 @@ export async function dismissArcPlanDraftAction(storyId: string): Promise<ArcPla
     return { status: 'success' };
   } catch (error) {
     return { status: 'error', message: messageFor(error) };
+  }
+}
+
+function formText(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
+
+/** GM/owner only (checked in the engine): edit the premise prose sections. */
+export async function setPremiseAction(
+  storyId: string,
+  _previous: PremiseEditActionState,
+  formData: FormData,
+): Promise<PremiseEditActionState> {
+  const user = await requireUser();
+  const values = {
+    tldr: formText(formData, 'tldr'),
+    setting: formText(formData, 'setting'),
+    openingSituation: formText(formData, 'openingSituation'),
+    toneGuidance: formText(formData, 'toneGuidance'),
+  };
+  const originals = {
+    tldr: formText(formData, 'original.tldr'),
+    setting: formText(formData, 'original.setting'),
+    openingSituation: formText(formData, 'original.openingSituation'),
+    toneGuidance: formText(formData, 'original.toneGuidance'),
+  };
+  try {
+    await setPremiseSections(storyId, user.id, values, originals);
+    revalidatePath(`/stories/${storyId}`);
+    revalidatePath(`/stories/${storyId}/world`);
+    return { status: 'success' };
+  } catch (error) {
+    return { status: 'error', message: messageFor(error), values };
   }
 }

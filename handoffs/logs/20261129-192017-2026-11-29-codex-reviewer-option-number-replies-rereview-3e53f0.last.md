@@ -1,0 +1,1 @@
+Done: both original findings are closed; tests and typecheck pass. The [done note](/C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-option-number-replies-rereview.md) records ten garbled comment dashes needing cleanup. Owner question: accept blank-line separation for legacy character labels, or require adjacent labels to remain supported?

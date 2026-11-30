@@ -1,0 +1,1 @@
+Done: the preset quirk extension is implemented and the focused checks pass with the documented temp-directory workaround; independent review is pending. The done note is [2026-11-29-done-voice-lab-quirks-presets.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-voice-lab-quirks-presets.md). There are no owner questions.

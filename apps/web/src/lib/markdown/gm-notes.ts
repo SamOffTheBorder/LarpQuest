@@ -30,7 +30,7 @@ export interface ExtractedGmNotes {
 }
 
 /** A paragraph is a GM note when it opens with a bold `GM note … :` lead-in. */
-const GM_NOTE_LEAD_IN = /^\*\*\s*GM note[^\n*]*:\s*\*\*/i;
+export const GM_NOTE_LEAD_IN = /^\*\*\s*GM note[^\n*]*:\s*\*\*/i;
 const HEADING = /^#{1,6}\s+(.+?)\s*$/;
 
 function splitParagraphs(prose: string): string[] {

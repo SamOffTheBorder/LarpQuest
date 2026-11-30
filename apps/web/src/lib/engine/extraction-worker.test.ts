@@ -18,6 +18,10 @@ const state = vi.hoisted(() => ({
   /** Captures each callStructured invocation's userPrompt, so a test can
    * assert extractionTargets actually varies the extractor prompt by mode. */
   capturedPrompts: [] as string[],
+  speakerBehavior: 'ok' as 'ok' | 'reject',
+  speakerCalls: 0,
+  /** The chapter's extraction_status at the moment the speaker step ran. */
+  statusAtSpeakerCall: undefined as unknown,
 }));
 
 vi.mock('server-only', () => ({}));
@@ -30,6 +34,17 @@ vi.mock('@/lib/ai/api-key', () => ({
 vi.mock('@/lib/env', () => ({
   serverEnv: () => ({ OPENROUTER_API_KEY: 'test-key', WORKER_SECRET: 'test-secret' }),
   clientEnv: {},
+}));
+
+vi.mock('@/lib/engine/speaker-extraction', () => ({
+  runSpeakerStep: async () => {
+    state.speakerCalls += 1;
+    state.statusAtSpeakerCall = state.chapters.get('chapter-1')?.extraction_status;
+
+    if (state.speakerBehavior === 'reject') {
+      throw new Error('speaker step exploded');
+    }
+  },
 }));
 
 vi.mock('@/lib/ai/usage', () => ({
@@ -172,6 +187,9 @@ beforeEach(() => {
   state.chapterWrites.length = 0;
   state.extractorBehavior = 'succeed';
   state.capturedPrompts.length = 0;
+  state.speakerBehavior = 'ok';
+  state.speakerCalls = 0;
+  state.statusAtSpeakerCall = undefined;
 
   state.chapters.set(CHAPTER, {
     id: CHAPTER,
@@ -270,6 +288,63 @@ describe('extraction worker', () => {
     const outcome = await runOneExtraction();
 
     expect(outcome.claimed).toBe(false);
+  });
+});
+
+describe('speaker step ordering and retry', () => {
+  it('runs the speaker step only after the chapter is marked complete', async () => {
+    const { runOneExtraction } = await import('@/lib/engine/extraction-worker');
+
+    await runOneExtraction();
+
+    expect(state.speakerCalls).toBe(1);
+    expect(state.statusAtSpeakerCall).toBe('complete');
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+  });
+
+  it('keeps the chapter and job complete when the speaker step throws', async () => {
+    const { runOneExtraction } = await import('@/lib/engine/extraction-worker');
+
+    state.speakerBehavior = 'reject';
+
+    const outcome = await runOneExtraction();
+
+    expect(outcome.claimed).toBe(true);
+    expect(state.chapters.get(CHAPTER)?.extraction_status).toBe('complete');
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+    expect(state.chapterWrites.every((write) => write.extraction_status !== 'failed')).toBe(true);
+  });
+
+  it('on a re-queued job whose chapter is already complete, skips diff extraction and runs only the speaker step', async () => {
+    const { runOneExtraction } = await import('@/lib/engine/extraction-worker');
+
+    state.chapters.set(CHAPTER, {
+      ...state.chapters.get(CHAPTER),
+      extraction_status: 'complete',
+      extracted_diffs: [{ original: true }],
+    });
+
+    const outcome = await runOneExtraction();
+
+    expect(outcome.claimed).toBe(true);
+    expect(state.capturedPrompts).toHaveLength(0);
+    expect(state.chapterWrites).toHaveLength(0);
+    expect(state.entities.get('entity-1')?.data).toEqual({});
+    expect(state.chapters.get(CHAPTER)?.extracted_diffs).toEqual([{ original: true }]);
+    expect(state.queue.get(JOB)?.status).toBe('complete');
+    expect(state.speakerCalls).toBe(1);
+  });
+
+  it('a failing speaker retry never flips a complete chapter to failed', async () => {
+    const { runOneExtraction } = await import('@/lib/engine/extraction-worker');
+
+    state.chapters.set(CHAPTER, { ...state.chapters.get(CHAPTER), extraction_status: 'complete' });
+    state.speakerBehavior = 'reject';
+
+    await runOneExtraction();
+
+    expect(state.chapters.get(CHAPTER)?.extraction_status).toBe('complete');
+    expect(state.queue.get(JOB)?.status).toBe('complete');
   });
 });
 

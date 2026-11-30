@@ -6,6 +6,8 @@ const hoisted = vi.hoisted(() => ({
   requestRows: [] as Record<string, unknown>[],
   requestSelects: 0,
   lastPrompt: '',
+  getStoryCalls: 0,
+  modelCalls: 0,
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -51,14 +53,20 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
-vi.mock('@/lib/engine/membership', () => ({
+vi.mock('@/lib/engine/membership', async (importActual) => {
+  const actual = await importActual<typeof import('@/lib/engine/membership')>();
+  return {
+  InsufficientRoleError: actual.InsufficientRoleError,
   assertMember: async () => {},
-  requireRole: async () => {},
+  requireRole: async (s: string, u: string, allowed: readonly string[]) => {
+    if (!allowed.includes(hoisted.role)) throw new actual.InsufficientRoleError(s, u, allowed as never);
+  },
   holdsRole: async (_s: string, _u: string, allowed: readonly string[]) => allowed.includes(hoisted.role),
-}));
+  };
+});
 
 vi.mock('@/lib/engine/stories', () => ({
-  getStory: async () => ({ title: 'T', modelConfig: {}, universeId: null, universeVersion: null, worldLedger: {} }),
+  getStory: async () => (hoisted.getStoryCalls += 1, { title: 'T', modelConfig: {}, universeId: null, universeVersion: null, worldLedger: {} }),
 }));
 vi.mock('@/lib/engine/entities', () => ({ listEntities: async () => [] }));
 vi.mock('@/lib/engine/universes', () => ({ getUniverseVersion: async () => null }));
@@ -68,11 +76,13 @@ vi.mock('@/lib/ai/usage', () => ({ createUsageRecorder: () => async () => {} }))
 vi.mock('@/lib/ai/gateway', () => ({
   StructuredOutputError: class extends Error {},
   callStructured: async (_d: unknown, args: { userPrompt: string }) => {
+    hoisted.modelCalls += 1;
     hoisted.lastPrompt = args.userPrompt;
     return { data: { answer: 'ok', grounding: 'grounded', proposedPatch: [] } };
   },
 }));
 
+import { InsufficientRoleError } from '@/lib/engine/membership';
 import { askWorldAdvisor, listWorldAdvisorRequests } from '@/lib/engine/world-advisor';
 
 const requestRow = {
@@ -98,6 +108,24 @@ beforeEach(() => {
   hoisted.requestRows = [requestRow];
   hoisted.requestSelects = 0;
   hoisted.lastPrompt = '';
+  hoisted.getStoryCalls = 0;
+  hoisted.modelCalls = 0;
+});
+
+describe('askWorldAdvisor role gate', () => {
+  it('refuses a player before getStory or any model call', async () => {
+    hoisted.role = 'player';
+    await expect(askWorldAdvisor('s1', 'u1', 'what happened?')).rejects.toBeInstanceOf(InsufficientRoleError);
+    expect(hoisted.getStoryCalls).toBe(0);
+    expect(hoisted.modelCalls).toBe(0);
+  });
+
+  it.each(['owner', 'gm'] as const)('lets the %s ask', async (role) => {
+    hoisted.role = role;
+    const result = await askWorldAdvisor('s1', 'u1', 'what happened?');
+    expect(result.answer).toBe('ok');
+    expect(hoisted.modelCalls).toBe(1);
+  });
 });
 
 describe('askWorldAdvisor context', () => {

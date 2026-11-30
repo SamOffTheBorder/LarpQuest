@@ -1,3 +1,5 @@
+import { BASE_FIELD_KEYS } from '@/lib/engine/base-fields';
+import { registeredProgressionModels } from '@/lib/engine/progression-models';
 import { untrustedSections, withUntrustedPreamble, type PromptSection } from '@/lib/ai/untrusted';
 import type { DraftInput } from '@/lib/research/schemas';
 
@@ -126,6 +128,9 @@ export function buildTimelinePrompt(input: DraftInput, entities: unknown): strin
   );
 }
 
+const BASE_FIELD_KEY_LIST = BASE_FIELD_KEYS.join(', ');
+const PROGRESSION_SLUG_LIST = registeredProgressionModels().join(', ');
+
 const SCHEMA_DERIVATION_SYSTEM_PROMPT_BODY = [
   'You are deriving an Entity Schema and Progression Model for a fictional',
   'universe from research already gathered, not choosing from a fixed menu.',
@@ -136,17 +141,21 @@ const SCHEMA_DERIVATION_SYSTEM_PROMPT_BODY = [
   'Compose entity types (e.g. "character", "faction", "location") out of',
   'these primitives only — do not invent a new field type.',
   '',
-  'The engine provides these progression_model slugs: none, ability_unlock,',
-  'numeric_scaling, skill_tree, resource_cost, knowledge_state,',
-  'relationship_web, reputation. Choose exactly one that fits what the',
-  'research found (or "none" if the universe has no progression to track),',
-  'and supply a matching progression_config.',
+  `The engine provides these progression_model slugs: ${PROGRESSION_SLUG_LIST}.`,
+  'Choose exactly one that fits what the research found (or "none" if the',
+  'universe has no progression to track), and supply a matching',
+  'progression_config. Any other value is rejected.',
   '',
-  'A playable character is not only mechanics. Every "character" entity type',
-  'you derive must include a `text` field for the character\'s history before',
-  'the story begins — key `backstory`, label "Backstory" — because the',
-  'narrator is given each character\'s whole sheet and writes them from it. Add',
-  'the other narrative primitives where the universe warrants them:',
+  'Mark every entity type that represents a person or creature with a profile',
+  '(characters and NPCs) with `character_like: true`, and every other type',
+  'with `character_like: false`.',
+  '',
+  `The engine adds these base fields to every character-like type itself: ${BASE_FIELD_KEY_LIST}.`,
+  'Do not define them. Derive only the universe-specific fields.',
+  '',
+  'A playable character is not only mechanics: the narrator is given each',
+  "character's whole sheet and writes them from it. Add the narrative",
+  'primitives where the universe warrants them:',
   '`relationship_map` for who matters to whom, `standing_map` for how factions',
   'regard them, `knowledge_set` for what they have learned. A sheet of nothing',
   'but numbers and abilities produces a character the narrator cannot voice.',

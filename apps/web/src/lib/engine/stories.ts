@@ -2,8 +2,9 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { fastDefaultModelConfig, resolveCreationPreset, subscriptionChoiceSchema, mergeModelPreset, modelConfigSchema, type ModelConfig } from '@/lib/ai/roles';
+import { fastDefaultModelConfig, resolveCreationPreset, subscriptionChoiceSchema, mergeModelPreset, modelConfigSchema, withNewStoryPassDefaults, type ModelConfig } from '@/lib/ai/roles';
 import { CONTENT_RATINGS } from '@/lib/engine/content-ratings';
+import { readImageStyle } from '@/lib/engine/image-style';
 import { isMember, isOwner, requireRole, InsufficientRoleError } from '@/lib/engine/membership';
 import { UniverseNotFoundError, getLatestUniverseVersion } from '@/lib/engine/universes';
 import {
@@ -77,6 +78,8 @@ export interface Story extends StorySummary {
   combatPause: string;
   /** stories.turn_config.media.illustration */
   illustrationEnabled: boolean;
+  /** Fixed art style for chapter images (`turn_config.media.style`), the default when unset. */
+  imageStyle: string;
   resourceRegen: string;
 }
 
@@ -125,6 +128,7 @@ function toStory(row: StoryRow): Story {
     talkativeness: readTalkativeness(row.turn_config),
     combatPause: readCombatPause(row.turn_config),
     illustrationEnabled: readIllustrationEnabled(row.turn_config),
+    imageStyle: readImageStyle(row.turn_config),
     resourceRegen: readResourceRegen(row.turn_config),
   };
 }
@@ -302,10 +306,11 @@ export async function createStory(userId: string, input: CreateStoryInput): Prom
     p_owner_id: userId,
     p_title: parsed.title,
     p_content_rating: parsed.contentRating,
-    p_model_config: toJson(mergeModelPreset(
+    // New stories only: the one creation call site applies the new-story pass defaults.
+    p_model_config: toJson(withNewStoryPassDefaults(mergeModelPreset(
       resolveCreationPreset(parsed.subscriptionChoice ? 'claude' : parsed.useLocalModelPreset ? 'local' : 'hosted', parsed.subscriptionChoice) ?? fastDefaultModelConfig(),
       parsed.modelConfig ?? {},
-    )),
+    ))),
     ...(pin !== null ? { p_universe_id: pin.universeId, p_universe_version: pin.version } : {}),
   });
 

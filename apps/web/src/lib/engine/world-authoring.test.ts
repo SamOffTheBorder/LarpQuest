@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => {
     structured: 'ok' as 'ok' | 'unparseable' | 'transport',
     chapterRows: [] as Record<string, unknown>[],
     lastCall: null as { role: string; systemPrompt: string; userPrompt: string } | null,
+    rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   };
 });
 
@@ -22,6 +23,11 @@ vi.mock('@/lib/supabase/server', () => ({
   // `getArcPlan`'s `stories.select('turn_config')`. Writes are covered by
   // supabase/tests/gm_canon_edit.sql, not here.
   createServiceRoleClient: () => ({
+    // Writes go through apply_arc_plan_edit; record the call.
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      hoisted.rpcCalls.push({ fn, args });
+      return { data: 'applied', error: null };
+    },
     from: (table: string) => {
       if (table === 'chapters') {
         // Honours is(col, null) so the live-only filter is a real assertion.
@@ -124,6 +130,7 @@ import {
   liveArcs,
   readArcPlan,
   reviseArcPlan,
+  setArcPlan,
   sharedArcs,
   stripPrivateArcDirection,
   stripPrivateArcs,
@@ -455,6 +462,80 @@ describe('beat lifecycle writers', () => {
     await expect(
       armBeat('s', 'u', { arcName: 'nope', beatIndex: 0 }, 'armed by check'),
     ).rejects.toThrow(/no arc named/i);
+  });
+});
+
+describe('persistArcPlan callers pass source and editor to apply_arc_plan_edit', () => {
+  const arc = (beats: unknown[]) => [
+    {
+      name: 'SA-1',
+      summary: 's',
+      characters: ['Aya'],
+      kind: 'plot',
+      chaptersAway: 0,
+      active: true,
+      visibility: 'gm_private',
+      beats,
+    },
+  ];
+  const ref = { arcName: 'SA-1', beatIndex: 0 };
+
+  function lastArgs() {
+    expect(hoisted.rpcCalls).toHaveLength(1);
+    const call = hoisted.rpcCalls[0]!;
+    expect(call.fn).toBe('apply_arc_plan_edit');
+    return call.args;
+  }
+
+  it('setArcPlan: gm, the user, and the parsed plan only', async () => {
+    hoisted.role = 'gm';
+    hoisted.rpcCalls = [];
+    await setArcPlan('s1', 'u1', arc([]));
+    const args = lastArgs();
+    expect(args).toMatchObject({ p_story_id: 's1', p_user_id: 'u1', p_source: 'gm' });
+    expect((args.p_plan as { name: string }[]).map((a) => a.name)).toEqual(['SA-1']);
+    expect(Object.keys(args).sort()).toEqual(['p_plan', 'p_source', 'p_story_id', 'p_user_id']);
+  });
+
+  it('fireBeat and voidBeat: gm', async () => {
+    hoisted.role = 'gm';
+    hoisted.turnConfig = { arc_plan: arc([{ summary: 'b', trigger: 't', status: 'armed' }]) };
+    hoisted.rpcCalls = [];
+    await fireBeat('s1', 'u1', ref);
+    expect(lastArgs()).toMatchObject({ p_user_id: 'u1', p_source: 'gm' });
+    hoisted.rpcCalls = [];
+    await voidBeat('s1', 'u1', ref, 'no longer fits');
+    expect(lastArgs()).toMatchObject({ p_user_id: 'u1', p_source: 'gm' });
+    hoisted.turnConfig = {};
+  });
+
+  it('armBeat (the beat-check path): beat_check, with the user passed in', async () => {
+    hoisted.role = 'gm';
+    hoisted.turnConfig = { arc_plan: arc([{ summary: 'b', trigger: 't', status: 'pending' }]) };
+    hoisted.rpcCalls = [];
+    await armBeat('s1', 'owner-1', ref, 'armed by check');
+    expect(lastArgs()).toMatchObject({ p_user_id: 'owner-1', p_source: 'beat_check' });
+    hoisted.turnConfig = {};
+  });
+
+  it('addPrivateArmedBeat: story_creation (existing arc and new arc)', async () => {
+    hoisted.role = 'gm';
+    hoisted.turnConfig = { arc_plan: arc([]) };
+    hoisted.rpcCalls = [];
+    await addPrivateArmedBeat('s1', 'u1', 'SA-1', { summary: 'a', trigger: 'b' });
+    expect(lastArgs()).toMatchObject({ p_user_id: 'u1', p_source: 'story_creation' });
+    hoisted.rpcCalls = [];
+    await addPrivateArmedBeat('s1', 'u1', 'Sammy', { summary: 'a', trigger: 'b' });
+    expect(lastArgs()).toMatchObject({ p_user_id: 'u1', p_source: 'story_creation' });
+    hoisted.turnConfig = {};
+  });
+
+  it('a player is refused before any RPC call', async () => {
+    hoisted.role = 'player';
+    hoisted.rpcCalls = [];
+    await expect(setArcPlan('s1', 'u1', arc([]))).rejects.toThrow();
+    expect(hoisted.rpcCalls).toEqual([]);
+    hoisted.role = 'gm';
   });
 });
 

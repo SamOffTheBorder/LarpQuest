@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
 import { holdsRole } from '@/lib/engine/membership';
+import { DICE_OFF_MESSAGE } from '@/lib/engine/dice-enabled';
+import { getStoryDiceEnabled } from '@/lib/engine/dice-switch';
 import { configuredDiceCheck, DiceServiceError, freeDiceRoll, overrideDiceRoll, getOwnDiceRollByRequest } from '@/lib/engine/dice';
 import { DIFFICULTIES, OUTCOMES } from '@/lib/engine/resolution-models';
 import { assertWithinRateLimit, RateLimitExceededError } from '@/lib/rate-limit';
@@ -25,6 +27,7 @@ async function run(form: FormData, kind: 'free' | 'check' | 'override'): Promise
     await assertWithinRateLimit('dice_request', `${user.id}:${storyId}`);
     const allowed = kind === 'free' ? ['owner', 'gm', 'player'] as const : ['owner', 'gm'] as const;
     if (!await holdsRole(storyId, user.id, allowed)) return { status: 'pre_refused', message: messages.forbidden };
+    if (!await getStoryDiceEnabled(storyId)) return { status: 'pre_refused', message: `${DICE_OFF_MESSAGE}.` };
     if (kind === 'free') {
       const p = free.safeParse({ storyId, turnId: form.get('turnId'), requestId: form.get('requestId'), entityId: form.get('entityId') ?? '', notation: form.get('notation') });
       if (!p.success) return { status: 'pre_refused', message: messages.invalid };
@@ -61,6 +64,7 @@ export async function reconcileRollAction(storyId: string, requestId: string): P
   try {
     if (!uuid.safeParse(storyId).success || !uuid.safeParse(requestId).success) return { status: 'unknown' };
     await assertWithinRateLimit('dice_request', `${user.id}:${storyId}`);
+    if (!await getStoryDiceEnabled(storyId)) return { status: 'unknown' };
     const receipt = await getOwnDiceRollByRequest(storyId, user.id, requestId);
     return { status: receipt ? 'found' : 'missing' };
   } catch { return { status: 'unknown' }; }

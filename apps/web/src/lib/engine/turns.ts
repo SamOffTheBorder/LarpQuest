@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { after } from 'next/server';
 import { z } from 'zod';
 
 import { streamNarration } from '@/lib/ai/gateway';
@@ -15,6 +16,7 @@ import {
   type ContextPolicy,
 } from '@/lib/engine/context';
 import { evaluateProposal, evaluateProposals } from '@/lib/engine/gatekeeper';
+import { resolveOptionPicks } from '@/lib/engine/option-picks';
 import { assertMember, requireRole } from '@/lib/engine/membership';
 import { DEFAULT_PROGRESSION_MODEL } from '@/lib/engine/progression-models';
 import { ruleSchema, type CanonException, type Rule } from '@/lib/engine/rules/types';
@@ -48,8 +50,10 @@ import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { serverEnv } from '@/lib/env';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { loadPrivateUniverseForEngine } from './private-universe';
+import { loadMergedUniverseVersion } from './universe-version-loader';
 import { splitPrivateFlags } from './rule-visibility';
 import { toJson } from '@/lib/supabase/json';
+import { localWorkersEnabled } from '@/lib/worker/local-workers';
 
 /**
  * The turn loop.
@@ -933,6 +937,13 @@ export async function generateTurn(
           });
         }
 
+        // Automatic chapter images: same post-publish, never-blocking discipline.
+        scheduleAutoIllustration(chapter.id, turn.storyId);
+
+        // State extraction + memory: same discipline. Publication is done; the
+        // drain only moves queued rows along and a failure leaves them queued.
+        scheduleExtractionKick(turn.storyId);
+
         return {
           chapterId: chapter.id,
           prose: result.prose,
@@ -971,6 +982,70 @@ export async function generateTurn(
   } catch (cause) {
     await markTurnFailed(turnId, streamed, cause);
     throw cause;
+  }
+}
+
+/**
+ * Runs `autoIllustrateChapter` after the response: Next's `after()` inside a
+ * request scope, otherwise detached with its own catch. It never throws and is
+ * never awaited by publication; `autoIllustrateChapter` itself logs failures.
+ */
+export function scheduleAutoIllustration(chapterId: string, storyId: string): void {
+  const run = async () => {
+    try {
+      const { autoIllustrateChapter } = await import('@/lib/engine/chapter-illustration');
+      await autoIllustrateChapter(chapterId, storyId);
+    } catch (cause) {
+      console.error('auto chapter illustration failed to start', {
+        chapterId,
+        storyId,
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  };
+  try {
+    after(run);
+  } catch {
+    // Outside a request scope (scripts, tests): start detached.
+    void run();
+  }
+}
+
+/**
+ * Drains the extraction queue then the memory queue after the response, so
+ * local play (no cron) keeps entity state and summaries current. The queues
+ * are global, not per story: a claim takes the oldest queued row, which also
+ * rescues rows missed earlier. Never throws and is never awaited by
+ * publication; a failed run leaves its row queued for retry.
+ */
+export function scheduleExtractionKick(storyId: string): void {
+  // Local play only: hosted deployments drain via the worker crons.
+  if (!localWorkersEnabled()) return;
+  const run = async () => {
+    try {
+      const [{ drainQueue }, { runOneExtraction }, { runOneMemoryJob }, { runExclusive }] = await Promise.all([
+        import('@/lib/worker/drain'),
+        import('@/lib/engine/extraction-worker'),
+        import('@/lib/engine/memory-worker'),
+        import('@/lib/worker/single-flight'),
+      ]);
+      // One drain at a time per process: extraction then memory, and never
+      // alongside another kick or the cron sweep.
+      await runExclusive(async () => {
+        await drainQueue(() => runOneExtraction());
+        await drainQueue(() => runOneMemoryJob());
+      });
+    } catch (cause) {
+      console.error('post-publish extraction kick failed', {
+        storyId,
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  };
+  try {
+    after(run);
+  } catch {
+    void run();
   }
 }
 
@@ -1144,6 +1219,7 @@ export function buildProposalSubmissions(
 
 interface TurnContext {
   prompt: string;
+  previousChapterProse: string | null;
   canonBibleText: string | null;
   publicCanonBibleText: string | null;
   privateCanonBibleText: string | null;
@@ -1191,6 +1267,11 @@ async function evaluateTurnProposals(
 
   const universeRulesText = JSON.stringify({ rules: context.validationRules, canon: context.canonBibleText });
   const entityById = new Map(context.entities.map((entity) => [entity.id, entity]));
+  const resolve = (submission: ProposalSubmission) => resolveOptionPicks({
+    proposal: submission.proposal,
+    characterName: entityById.get(submission.entityId ?? '')?.name ?? '',
+    previousChapterProse: context.previousChapterProse,
+  });
 
   if (context.modelConfig?.passes?.gatekeeper === 'batch') {
     // Capture the mode from the generation's already-loaded config. Drain all
@@ -1204,7 +1285,7 @@ async function evaluateTurnProposals(
     });
     const verdicts = await evaluateProposals(eligible.map((submission) => ({
       storyId, turnId, submissionId: submission.submissionId, entityId: submission.entityId,
-      proposal: submission.proposal, progressionModel: context.progressionModel,
+      ...resolve(submission), progressionModel: context.progressionModel,
       universeRulesText, privateContext: context.privateContext,
       entity: submission.entityId === null ? null : entityById.get(submission.entityId) ?? null,
       canonExceptions, modelConfig: context.modelConfig,
@@ -1215,12 +1296,12 @@ async function evaluateTurnProposals(
       const entityLabel = entityById.get(submission.entityId ?? '')?.name ?? '(unclaimed entity)';
       const bypass = bypasses[index]!;
       if (bypass.status === 'fulfilled' && bypass.value) {
-        return `- ${entityLabel}: "${submission.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
+        return `- ${entityLabel}: "${resolve(submission).proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
       }
       const { verdict } = verdicts[rulingIndex++]!;
       const limits = verdict.imposed_limits !== undefined && verdict.imposed_limits.length > 0
         ? ` Limits: ${verdict.imposed_limits.join('; ')}.` : '';
-      return `- ${entityLabel} proposed: "${submission.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
+      return `- ${entityLabel} proposed: "${resolve(submission).proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
     });
   }
 
@@ -1241,12 +1322,13 @@ async function evaluateTurnProposals(
     context.proposalSubmissions.map(async (submission) => {
       const entity = submission.entityId === null ? null : (entityById.get(submission.entityId) ?? null);
       const entityLabel = entity?.name ?? '(unclaimed entity)';
+      const resolved = resolve(submission);
 
       // Owner/GM marked this action authoritative: skip the Gatekeeper, record
       // an append-only audit row (canon-exceptions capability), and tell the
       // Narrator it is a given rather than an attempt.
       if (submission.takeAsFact && await recordTakeAsFactException(storyId, submission)) {
-        return `- ${entityLabel}: "${submission.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
+        return `- ${entityLabel}: "${resolved.proposal}" — taken as an established fact by the GM; narrate it as having happened.`;
       }
 
       const { verdict } = await evaluateProposal({
@@ -1254,7 +1336,8 @@ async function evaluateTurnProposals(
         turnId,
         submissionId: submission.submissionId,
         entityId: submission.entityId,
-        proposal: submission.proposal,
+        proposal: resolved.proposal,
+        previousOptions: resolved.previousOptions,
         progressionModel: context.progressionModel,
         universeRulesText,
         privateContext: context.privateContext,
@@ -1269,7 +1352,7 @@ async function evaluateTurnProposals(
         ? ` Limits: ${verdict.imposed_limits.join('; ')}.`
         : '';
 
-      return `- ${entityLabel} proposed: "${submission.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
+      return `- ${entityLabel} proposed: "${resolved.proposal}" — verdict: ${verdict.verdict}. ${verdict.reasoning}${limits}`;
     }),
   );
 
@@ -1478,6 +1561,7 @@ async function buildTurnContext(turn: Turn): Promise<TurnContext> {
 
   return {
     prompt: assembled.prompt,
+    previousChapterProse: chapterResult.data[0]?.prose ?? null,
     canonBibleText,
     publicCanonBibleText,
     privateCanonBibleText,
@@ -1551,15 +1635,9 @@ async function resolveUniverseContext(
     };
   }
 
-  const supabase = createServiceRoleClient();
-  const { data, error } = await supabase
-    .from('universe_versions')
-    .select('context_policy, canon_bible_summary, canon_bible_rules_only, entity_schema, progression_model, validation_rules')
-    .eq('universe_id', universeId)
-    .eq('version', universeVersion)
-    .maybeSingle();
+  // The shared loader merges the base character fields into the schema.
+  const data = await loadMergedUniverseVersion(createServiceRoleClient(), universeId, universeVersion);
 
-  if (error) throw new Error(`Failed to read universe context: ${error.message}`);
   if (data === null) {
     return {
       contextPolicy: ENGINE_DEFAULT_CONTEXT_POLICY,
@@ -1573,7 +1651,7 @@ async function resolveUniverseContext(
     };
   }
 
-  const stored = data.context_policy as StoredContextPolicy | null;
+  const stored = data.contextPolicy as StoredContextPolicy | null;
   const contextPolicy: ContextPolicy = {
     recentChapters: stored?.recent_chapters ?? ENGINE_DEFAULT_CONTEXT_POLICY.recentChapters,
     tokenBudget: stored?.token_budget ?? ENGINE_DEFAULT_CONTEXT_POLICY.tokenBudget,
@@ -1585,8 +1663,8 @@ async function resolveUniverseContext(
   const privateContent = await loadPrivateUniverseForEngine(universeId, universeVersion, { storyId });
   const publicCanonBibleText = resolveCanonBibleText(
     contextPolicy.canonCompression,
-    data.canon_bible_summary,
-    data.canon_bible_rules_only,
+    data.canonBibleSummary,
+    data.canonBibleRulesOnly,
   );
 
   const privateCanon = privateContent === null ? null
@@ -1595,11 +1673,11 @@ async function resolveUniverseContext(
     : privateContent.canon_documents;
   const privateCanonBibleText = privateCanon && Object.keys(privateCanon).length ? JSON.stringify(privateCanon) : null;
   const canonBibleText = [publicCanonBibleText, privateCanonBibleText].filter(Boolean).join('\n\n') || null;
-  const validationRules = [...parseValidationRules(data.validation_rules), ...(privateContent?.validation_rules ?? [])];
-  const parsedEntitySchema = entitySchemaSchema.safeParse(data.entity_schema);
+  const validationRules = [...parseValidationRules(data.validationRules), ...(privateContent?.validation_rules ?? [])];
+  const parsedEntitySchema = entitySchemaSchema.safeParse(data.entitySchema);
   const entitySchema = parsedEntitySchema.success ? parsedEntitySchema.data : null;
 
-  return { contextPolicy, canonBibleText, publicCanonBibleText, privateCanonBibleText, entitySchema, progressionModel: data.progression_model, validationRules, privateContext: !!(privateContent?.validation_rules.length || privateCanonBibleText) };
+  return { contextPolicy, canonBibleText, publicCanonBibleText, privateCanonBibleText, entitySchema, progressionModel: data.progressionModel, validationRules, privateContext: !!(privateContent?.validation_rules.length || privateCanonBibleText) };
 }
 
 /** Preserve first-submission order, omit unassigned/unknown ids, and include

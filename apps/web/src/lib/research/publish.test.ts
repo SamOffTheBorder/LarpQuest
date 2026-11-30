@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withBaseFields } from '@/lib/engine/base-fields';
+
 /**
  * Publishing a draft against a fake database and a mocked `createUniverse`.
  *
@@ -120,7 +122,7 @@ describe('draftToUniverseVersionInput', () => {
 
     expect(input).toEqual({
       name: 'Jujutsu Kaisen',
-      entitySchema: validSchemaDerivation.entity_schema,
+      entitySchema: withBaseFields(validSchemaDerivation.entity_schema).schema,
       progressionModel: 'none',
       progressionConfig: {},
       validationRules: [],

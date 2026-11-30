@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import type { DraftDocument, DraftSectionKey } from '@/lib/research/draft';
+import { describeMergeNote, schemaDerivationMergeNotes, schemaDerivationParseNote } from '@/lib/research/merge-notes';
 import type { ResearchStage } from '@/lib/research/schemas';
 
 /**
@@ -137,6 +138,8 @@ export function SectionReview({
 
   const displayed = section.status === 'edited' ? (section.editedContent ?? section.content) : section.content;
   const stage = SECTION_TO_STAGE[sectionKey];
+  const mergeNotes = sectionKey === 'schemaDerivation' ? schemaDerivationMergeNotes(displayed) : [];
+  const parseNote = sectionKey === 'schemaDerivation' ? schemaDerivationParseNote(displayed) : null;
 
   return (
     <Card>
@@ -181,6 +184,16 @@ export function SectionReview({
           </div>
         ) : (
           <FactValue node={displayed} path="" />
+        )}
+
+        {parseNote !== null && <p className="text-xs text-muted-foreground">{parseNote}</p>}
+
+        {mergeNotes.length > 0 && (
+          <ul className="list-disc pl-5 text-xs text-muted-foreground">
+            {mergeNotes.map((note) => (
+              <li key={`${note.typeKey}.${note.fieldKey}`}>{describeMergeNote(note)}</li>
+            ))}
+          </ul>
         )}
 
         <div className="flex flex-wrap items-center gap-2">

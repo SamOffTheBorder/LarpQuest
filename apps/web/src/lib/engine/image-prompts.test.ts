@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   realTextGateway: false,
   usageEntries: [] as { payer: unknown[]; entry: unknown }[],
   entityReads: 0,
+  playerCharacters: 0,
+  systemPrompts: [] as string[],
   textRoles: [] as string[],
   payerCalls: [] as unknown[][],
   keyUsers: [] as string[],
@@ -63,7 +65,7 @@ vi.mock('@/lib/ai/gateway', async () => {
 
   return {
     ...actual,
-    callStructured: async (_deps: import('@/lib/ai/gateway').GatewayDeps, args: { userPrompt: string; role: string }) => {
+    callStructured: async (_deps: import('@/lib/ai/gateway').GatewayDeps, args: { userPrompt: string; systemPrompt?: string; role: string }) => {
       if (state.realTextGateway) {
         return actual.callStructured({ ..._deps, timeoutMs: 1000, fetchImpl: vi.fn().mockImplementation(async () => new Response(JSON.stringify({
           choices: [{ message: { content: '{"prompts":[]}' } }],
@@ -71,6 +73,7 @@ vi.mock('@/lib/ai/gateway', async () => {
         }))) }, args as never);
       }
       state.capturedPrompts.push(args.userPrompt);
+      state.systemPrompts.push(args.systemPrompt ?? '');
       state.textRoles.push(args.role);
 
       if (state.illustratorBehavior === 'throw') {
@@ -94,7 +97,10 @@ vi.mock('@/lib/supabase/server', () => {
   function from(table: string) {
     const builder = {
       _filters: {} as Record<string, unknown>,
-      select() {
+      _playerCount: false,
+      _columns: '',
+      select(columns: string) {
+        builder._columns = columns;
         return builder;
       },
       eq(column: string, value: unknown) {
@@ -106,7 +112,12 @@ vi.mock('@/lib/supabase/server', () => {
         state.images.set(id, { id, ...values });
         return { select: () => ({ single: async () => ({ data: { id }, error: null }) }) };
       },
+      not() {
+        builder._playerCount = true;
+        return builder;
+      },
       in() { return builder; },
+      order() { return builder; },
       update(values: Record<string, unknown>) {
         if (table === 'chapter_images') {
           return { eq: (_column: string, id: string) => {
@@ -153,9 +164,13 @@ vi.mock('@/lib/supabase/server', () => {
         return { data: null, error: null };
       },
       then(resolve: (v: { data: unknown[]; error: null }) => void) {
+        if (table === 'entities' && builder._playerCount) {
+          resolve({ data: Array.from({ length: state.playerCharacters }, (_, i) => ({ id: `pc-${i}` })), error: null });
+          return;
+        }
         if (table === 'entities') {
           state.entityReads += 1;
-          resolve({ data: [...state.entities.values()], error: null });
+          resolve({ data: [...state.entities.values()].map((entity) => Object.fromEntries(builder._columns.split(',').map((key) => key.trim()).filter((key) => key in entity).map((key) => [key, entity[key]]))), error: null });
           return;
         }
 
@@ -199,6 +214,8 @@ beforeEach(() => {
   state.realTextGateway = false;
   state.usageEntries.length = 0;
   state.entityReads = 0;
+  state.playerCharacters = 0;
+  state.systemPrompts.length = 0;
   state.textRoles.length = 0;
   state.payerCalls.length = 0;
   state.keyUsers.length = 0;
@@ -605,4 +622,32 @@ describe('fresh prompt proof issuance and single dispatch', () => {
       expect(state.rendered).toHaveLength(1);
     } finally { warn.mockRestore(); }
   });
+
+  it.each([[0, 3], [1, 3], [4, 6], [40, 6]])('asks for exactly the PC-based count (%i player characters -> %i prompts), in story order', async (pcs, wanted) => {
+    const { generatePrompts } = await import('./image-prompts');
+    state.playerCharacters = pcs;
+    await generatePrompts(CHAPTER, 'story-1');
+    expect(state.systemPrompts.at(-1)).toContain(`Produce exactly ${wanted} prompts`);
+    expect(state.systemPrompts.at(-1)).toContain('earliest first');
+  });
+});
+
+describe('image prompt system prompt style and naming rules', () => {
+  it('tells the summarizer not to describe art style or medium', async () => {
+    const { IMAGE_PROMPT_SYSTEM_PROMPT } = await import('@/lib/engine/image-prompts');
+    expect(IMAGE_PROMPT_SYSTEM_PROMPT).toMatch(/style|medium/i);
+    expect(IMAGE_PROMPT_SYSTEM_PROMPT).toMatch(/do not (describe|mention|name)[^.]*(style|medium)/i);
+    expect(IMAGE_PROMPT_SYSTEM_PROMPT).not.toMatch(/manga-style illustrator/i);
+  });
+
+  it('tells the summarizer to name every depicted character exactly', async () => {
+    const { IMAGE_PROMPT_SYSTEM_PROMPT } = await import('@/lib/engine/image-prompts');
+    expect(IMAGE_PROMPT_SYSTEM_PROMPT).toMatch(/exact[^.]*name/i);
+  });
+});
+
+it('passes selected public appearance from entity query to prompt writer', async () => {
+  state.entities.set('entity-1', { id: 'entity-1', story_id: STORY, name: 'Ada', type: 'character', data: { appearance: 'Silver hair', notes: 'PRIVATE' } });
+  const { generatePrompts } = await import('./image-prompts'); await generatePrompts(CHAPTER, STORY);
+  expect(state.capturedPrompts[0]).toContain('Silver hair'); expect(state.capturedPrompts[0]).not.toContain('PRIVATE');
 });

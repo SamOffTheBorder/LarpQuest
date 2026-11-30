@@ -19,7 +19,7 @@ const { evaluateProposal, evaluateProposals } = await import('./gatekeeper');
 type Entry = Parameters<import('@/lib/ai/gateway').UsageRecorder['record']>[0];
 const usageEntries: Entry[] = [];
 const usage = { record: async (entry: Entry) => { usageEntries.push(entry); } };
-const args = (id: string, key: string) => ({ storyId: 'story', turnId: 'turn', submissionId: id, entityId: null, proposal: `proposal-${id}`, progressionModel: 'progress', universeRulesText: 'rules', entity: null, canonExceptions: [], modelConfig: { gatekeeper: 'custom/model' }, usage, budget: allowAllBudget, checks: { keys: [key], tiers: ['standard'], guidance: 'Use these checks.' } });
+const args = (id: string, key: string) => ({ storyId: 'story', turnId: 'turn', submissionId: id, entityId: null, proposal: `proposal-${id}`, progressionModel: 'progress', universeRulesText: 'rules', entity: null, canonExceptions: [], modelConfig: { gatekeeper: 'custom/model' }, usage, budget: allowAllBudget, diceEnabled: true, checks: { keys: [key], tiers: ['standard'], guidance: 'Use these checks.' } });
 const verdict = (key: string) => ({ verdict: 'allow', reasoning: 'ok', uncertain: true, check_key: key, difficulty_tier: 'standard' });
 const response = (value: unknown) => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { prompt_tokens: 3, completion_tokens: 2, cost: 0.01 } }));
 let requests: { messages: { content: string }[] }[];

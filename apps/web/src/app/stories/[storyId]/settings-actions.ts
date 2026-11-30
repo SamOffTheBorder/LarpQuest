@@ -16,6 +16,7 @@ import {
   knownModelModality,
   claudeSubscriptionModelConfig, CLAUDE_CODE_MODELS, CLAUDE_CODE_EFFORTS, isClaudeCodeModel, parseClaudeCodeModel, formatClaudeCodeModel, type ClaudeCodeEffort,
   type ModelTier,
+  type ModelConfig,
 } from '@/lib/ai/roles';
 import { buildFastFreeModelConfig } from '@/lib/ai/performance-profiles';
 import { listFreeModels } from '@/lib/ai/openrouter-models';
@@ -34,6 +35,14 @@ export type SettingsActionState = {
 };
 
 const initialIdle: SettingsActionState = { status: 'idle' };
+
+/** Form field, pass key, default value, and whether the key is always stored (model-call-reduction 5.2). */
+const NEW_PASS_FIELDS = [
+  ['validatorRulesPass', 'validator_rules', 'model', false],
+  ['retrievalPass', 'retrieval', 'vector', true],
+  ['moderationPass', 'moderation', 'model', false],
+  ['postPublishPass', 'post_publish', 'separate', false],
+] as const;
 
 async function applyProfile(storyId: string, userId: string, profile: ReturnType<typeof localModelConfig>, preserveMedia = false) {
   const story = await getStory(storyId, userId);
@@ -185,6 +194,20 @@ export async function updateModelOverridesAction(
       if (parsed?.validator === 'compact') passes.validator = 'compact';
       else delete passes.validator;
       if (Object.keys(passes).length) nextConfig.passes = passes;
+      else delete nextConfig.passes;
+    }
+    // model-call-reduction 5.2: each field sets or clears only its own key.
+    // A value equal to the key's default deletes it, except `retrieval`, which
+    // is always stored explicitly so a later change of default cannot move it.
+    for (const [field, passKey, defaultValue, keepExplicit] of NEW_PASS_FIELDS) {
+      const raw = formData.get(field);
+      if (raw === null) continue;
+      const parsed = modelConfigSchema.shape.passes.parse({ [passKey]: raw });
+      const value = parsed?.[passKey];
+      const passes: Record<string, string | undefined> = { ...nextConfig.passes };
+      if (value !== undefined && (keepExplicit || value !== defaultValue)) passes[passKey] = value;
+      else delete passes[passKey];
+      if (Object.values(passes).some((v) => v !== undefined)) nextConfig.passes = passes as NonNullable<ModelConfig['passes']>;
       else delete nextConfig.passes;
     }
     modelConfigSchema.parse(nextConfig);

@@ -29,6 +29,7 @@ vi.mock('@/lib/engine/world-advisor', () => ({
 }));
 
 const { askWorldAdvisorAction, applyWorldAdvisorEditAction } = await import('./actions');
+const { InsufficientRoleError } = await import('@/lib/engine/membership');
 
 function form(question: string): FormData {
   const data = new FormData();
@@ -55,6 +56,13 @@ describe('World Advisor actions', () => {
     const result = await askWorldAdvisorAction('story-1', { status: 'idle' }, form('Question'));
     expect(result.status).toBe('error');
     expect(state.appliedBy).toBeNull();
+  });
+
+  it('returns an error state, not a throw, when the advisor refuses a player', async () => {
+    state.askError = new InsufficientRoleError('story-secret-77', 'user-secret-88', ['owner', 'gm']);
+    const result = await askWorldAdvisorAction('story-1', { status: 'idle' }, form('Question'));
+    expect(result).toEqual({ status: 'error', message: 'Only the GM can do that.' });
+    expect(JSON.stringify(result)).not.toMatch(/secret-77|secret-88|owner/);
   });
 
   it('applies only through the explicit apply action and reports failures', async () => {

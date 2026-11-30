@@ -22,7 +22,7 @@ import { applyRecommendedModelFallbackAction } from '@/app/stories/[storyId]/set
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { Story } from '@/lib/engine/stories';
+import type { TurnPanelStory } from '@/app/stories/[storyId]/turn-panel-story';
 import type { Submission, Turn } from '@/lib/engine/turns';
 import { RECOMMENDED_FREE_MODEL } from '@/lib/ai/roles';
 import { useStoryPresence, useTurnPresence } from '@/lib/realtime/presence';
@@ -49,7 +49,7 @@ export interface ModelUnavailableSuggestion {
 interface TurnPanelProps {
   dicePanel: ReactNode;
   storyId: string;
-  story: Story;
+  story: TurnPanelStory;
   turn: Turn | null;
   submissions: Submission[];
   userId: string;

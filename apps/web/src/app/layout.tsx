@@ -17,7 +17,11 @@ import { AppHeader } from "@/components/app-header";
 import { parseAppearanceCookie, APPEARANCE_COOKIE_NAME } from "@/lib/appearance/cookie";
 import { DEFAULT_APPEARANCE } from "@/lib/appearance/types";
 import { getServerAppearancePrefs } from "@/lib/appearance/get-preferences";
+import { buildLookInitScript } from "@/lib/looks";
+import { InlineScript } from "@/components/looks/inline-script";
+import { LookSync } from "@/components/looks/look-sync";
 import "./globals.css";
+import "./looks.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -110,9 +114,13 @@ export default async function RootLayout({
       style={{ "--accent-hue": prefs.accentHue } as React.CSSProperties}
       className={`${geistSans.variable} ${geistMono.variable} ${cinzel.variable} ${spectral.variable} ${cormorant.variable} ${ebGaramond.variable} ${marcellus.variable} ${crimsonPro.variable} h-full antialiased`}
     >
+      <head>
+        <InlineScript html={buildLookInitScript()} />
+      </head>
       {/* Browser extensions may add attributes to body before React hydrates. */}
       <body suppressHydrationWarning className="min-h-full flex flex-col">
         <AppearanceProvider initialPrefs={prefs}>
+          <LookSync />
           <AppHeader />
           {children}
           <AppFooter />

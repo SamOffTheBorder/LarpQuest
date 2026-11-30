@@ -3,6 +3,7 @@ import { getServerAppearancePrefs } from '@/lib/appearance/get-preferences';
 import { DEFAULT_APPEARANCE } from '@/lib/appearance/types';
 import { getServerTurnPrefs } from '@/lib/turn-prefs/get-preferences';
 import { AppearancePanel } from '@/app/settings/appearance/appearance-panel';
+import { LookPicker } from '@/components/looks/look-picker';
 import { TurnPrefsPanel } from '@/app/settings/appearance/turn-prefs-panel';
 
 export default async function AppearanceSettingsPage() {
@@ -22,6 +23,7 @@ export default async function AppearanceSettingsPage() {
         </p>
       </div>
       <AppearancePanel initialPrefs={prefs ?? DEFAULT_APPEARANCE} />
+      <LookPicker />
       <TurnPrefsPanel initial={turnPrefs.characterActionLabel} />
     </main>
   );

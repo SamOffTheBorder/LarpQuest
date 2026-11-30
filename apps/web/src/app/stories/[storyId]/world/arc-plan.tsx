@@ -501,7 +501,7 @@ export function ArcPlanView({ plan }: { plan: ArcPlan }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {plan.length === 0 ? (
-          <p className="text-sm text-muted-foreground">The GM has not laid out upcoming arcs yet.</p>
+          <p className="text-sm text-muted-foreground">The GM hasn't set a direction for this story yet.</p>
         ) : (
           plan.map((arc, index) => {
             const track = arc.track ?? 'main';

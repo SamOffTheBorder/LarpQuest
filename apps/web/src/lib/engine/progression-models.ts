@@ -66,6 +66,15 @@ export interface ProgressionModel {
    * validates transitions never touches this.
    */
   describe?(progressionConfig?: Record<string, unknown>): ProgressionModelDescription | null;
+
+  /**
+   * Capability statuses in which a capability may be used in a submission.
+   * Omitted means the model declares no usable-status vocabulary, so the
+   * deterministic capability-gating check produces no finding for it
+   * (model-call-reduction, slice 1). Every listed status MUST be one of the
+   * model's own `statuses`.
+   */
+  usableStatuses?: readonly string[];
 }
 
 /** statuses whose transition list is empty — the single source for "terminal". */
@@ -101,6 +110,7 @@ function isCapabilityStatus(value: unknown): value is CapabilityStatus {
 
 const ABILITY_UNLOCK: ProgressionModel = {
   name: 'ability_unlock',
+  usableStatuses: ['available', 'mastered'],
   validateTransition(field, from, to) {
     if (field.type !== 'capability_list') {
       return true;

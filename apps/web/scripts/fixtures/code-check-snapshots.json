@@ -1,0 +1,83 @@
+{
+  "note": "Hand-built entity snapshots with known answers for the deterministic validator pre-checks. Not derived from any story. Each case lists the exact findings expected. Capability statuses are placeholders resolved from the progression registry by the loader: $unusable is a declared status that is not usable, $usable is a usable one.",
+  "progressionModel": "ability_unlock",
+  "cases": [
+    {
+      "id": "dead-positive",
+      "rule": "standard.dead_entity_acts",
+      "entities": [{ "id": "e1", "type": "t", "name": "Ash", "status": "Dead", "data": {} }],
+      "submissions": [{ "entityId": "e1" }],
+      "expected": [{ "ruleId": "standard.dead_entity_acts", "entityId": "e1" }]
+    },
+    {
+      "id": "dead-negative-alive",
+      "rule": "standard.dead_entity_acts",
+      "entities": [{ "id": "e1", "type": "t", "name": "Ash", "status": "alive", "data": {} }],
+      "submissions": [{ "entityId": "e1" }],
+      "expected": []
+    },
+    {
+      "id": "dead-negative-undeclared-substring",
+      "rule": "standard.dead_entity_acts",
+      "entities": [{ "id": "e1", "type": "t", "name": "Ash", "status": "undead", "data": {} }],
+      "submissions": [{ "entityId": "e1" }],
+      "expected": []
+    },
+    {
+      "id": "dead-negative-not-acting",
+      "rule": "standard.dead_entity_acts",
+      "entities": [{ "id": "e1", "type": "t", "name": "Ash", "status": "dead", "data": {} }],
+      "submissions": [{ "entityId": null }],
+      "expected": []
+    },
+    {
+      "id": "destroyed-positive",
+      "rule": "standard.destroyed_stays_destroyed",
+      "entities": [{ "id": "b1", "type": "t", "name": "Bridge", "status": "destroyed", "data": {} }],
+      "submissions": [{ "entityId": "b1" }],
+      "expected": [{ "ruleId": "standard.destroyed_stays_destroyed", "entityId": "b1" }]
+    },
+    {
+      "id": "destroyed-negative-intact",
+      "rule": "standard.destroyed_stays_destroyed",
+      "entities": [{ "id": "b1", "type": "t", "name": "Bridge", "status": "intact", "data": {} }],
+      "submissions": [{ "entityId": "b1" }],
+      "expected": []
+    },
+    {
+      "id": "destroyed-negative-undeclared-word",
+      "rule": "standard.destroyed_stays_destroyed",
+      "entities": [{ "id": "b1", "type": "t", "name": "Bridge", "status": "destroyed-ish", "data": {} }],
+      "submissions": [{ "entityId": "b1" }],
+      "expected": []
+    },
+    {
+      "id": "capability-positive-unusable",
+      "rule": "standard.capability_gating",
+      "entities": [{ "id": "h1", "type": "t", "name": "Hero", "status": "alive", "data": { "abilities": [{ "id": "c1", "name": "Fireball", "status": "$unusable" }] } }],
+      "submissions": [{ "entityId": "h1", "capabilityId": "c1" }],
+      "expected": [{ "ruleId": "standard.capability_gating", "entityId": "h1", "capabilityId": "c1" }]
+    },
+    {
+      "id": "capability-negative-available",
+      "rule": "standard.capability_gating",
+      "entities": [{ "id": "h1", "type": "t", "name": "Hero", "status": "alive", "data": { "abilities": [{ "id": "c1", "name": "Spark", "status": "$usable" }] } }],
+      "submissions": [{ "entityId": "h1", "capabilityId": "c1" }],
+      "expected": []
+    },
+    {
+      "id": "capability-negative-undeclared-status",
+      "rule": "standard.capability_gating",
+      "entities": [{ "id": "h1", "type": "t", "name": "Hero", "status": "alive", "data": { "abilities": [{ "id": "c1", "name": "Odd", "status": "dormant" }] } }],
+      "submissions": [{ "entityId": "h1", "capabilityId": "c1" }],
+      "expected": []
+    },
+    {
+      "id": "capability-negative-no-capability-supplied",
+      "rule": "standard.capability_gating",
+      "entities": [{ "id": "h1", "type": "t", "name": "Hero", "status": "alive", "data": { "abilities": [{ "id": "c1", "name": "Fireball", "status": "$unusable" }] } }],
+      "submissions": [{ "entityId": "h1" }],
+      "expected": []
+    }
+  ]
+}

@@ -47,3 +47,18 @@ export type ArcPlanDraftActionState = {
 };
 
 export const initialArcPlanDraftState: ArcPlanDraftActionState = { status: 'idle' };
+
+/** State for the GM premise editor. */
+export type PremiseEditActionState = {
+  status: 'idle' | 'error' | 'success';
+  message?: string;
+  /** Submitted values, returned on error so typed text is not lost. */
+  values?: {
+    tldr: string;
+    setting: string;
+    openingSituation: string;
+    toneGuidance: string;
+  };
+};
+
+export const initialPremiseEditState: PremiseEditActionState = { status: 'idle' };

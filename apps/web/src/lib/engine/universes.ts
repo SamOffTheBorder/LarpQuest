@@ -9,6 +9,11 @@ import { untrustedSections, withUntrustedPreamble } from '@/lib/ai/untrusted';
 import { nullUsageRecorder } from '@/lib/ai/usage';
 import type { ModelConfig } from '@/lib/ai/roles';
 import { entitySchemaSchema, type EntitySchema } from '@/lib/engine/schema';
+import { withBaseFields } from '@/lib/engine/base-fields';
+import {
+  toUniverseVersion,
+  type UniverseVersionRow,
+} from '@/lib/engine/universe-version-loader';
 import { resolveProgressionModel } from '@/lib/engine/progression-models';
 import { resolveResolutionModel } from '@/lib/engine/resolution-models';
 import { contextPolicySchema, DEFAULT_CONTEXT_POLICY, type ContextPolicy } from '@/lib/memory/schemas';
@@ -20,14 +25,14 @@ import { toJson } from '@/lib/supabase/json';
  * Universe and universe-version persistence.
  *
  * A universe is a named, owned, versioned container for an Entity Schema and
- * a Progression Model (build plan Part 2.4, Part 3). Versions are immutable Ã¢â‚¬â€
- * `universe_versions` has no update policy Ã¢â‚¬â€ so every write here either
+ * a Progression Model (build plan Part 2.4, Part 3). Versions are immutable —
+ * `universe_versions` has no update policy — so every write here either
  * creates a universe's first version or appends the next one; nothing ever
  * mutates a published version in place (see universe-versioning spec).
  *
  * Phase 4 adds `context_policy` and two compressed canon-bible
  * representations, generated synchronously here during publish (design.md's
- * resolved "canon compression is synchronous" decision) Ã¢â‚¬â€ a published version
+ * resolved "canon compression is synchronous" decision) — a published version
  * is never in a partially-ready state that `assembleContext` could observe.
  */
 
@@ -37,7 +42,7 @@ export const universeVersionInputSchema = z.object({
   progressionModel: z.string().min(1),
   progressionConfig: z.record(z.string(), z.unknown()).default({}),
   /** Free-form canon content (rules, entities, timeline, rule pack, etc.) to
-   * compress into the two canon_compression variants. Optional Ã¢â‚¬â€ a universe
+   * compress into the two canon_compression variants. Optional — a universe
    * created without research (or by hand) has no canon bible to compress, and
    * gets null compressed variants, exactly like `canon_compression: 'full'`
    * needs neither. */
@@ -45,7 +50,7 @@ export const universeVersionInputSchema = z.object({
   privateCanonBible: z.record(z.string(), z.unknown()).optional(),
   contextPolicy: contextPolicySchema.optional(),
   /** Stage 7 research-derived validation rules (rule-engine capability).
-   * Optional Ã¢â‚¬â€ a universe created without research, or before Phase 6, runs
+   * Optional — a universe created without research, or before Phase 6, runs
    * the engine-provided Standard Rule Pack only. */
   validationRules: z.array(z.record(z.string(), z.unknown())).optional(),
   /** Dice resolution model and its config (dice-roll-system D1). Validated by
@@ -72,42 +77,6 @@ export interface UniverseVersion {
   resolutionModel: string;
   resolutionConfig: Record<string, unknown>;
   publishedAt: string;
-}
-
-interface UniverseVersionRow {
-  id: string;
-  universe_id: string;
-  version: number;
-  entity_schema: unknown;
-  progression_model: string;
-  progression_config: unknown;
-  context_policy: unknown;
-  canon_bible_summary: unknown;
-  canon_bible_rules_only: unknown;
-  validation_rules: unknown;
-  resolution_model?: string | null;
-  resolution_config?: unknown;
-  published_at: string;
-}
-
-function toUniverseVersion(row: UniverseVersionRow): UniverseVersion {
-  return {
-    id: row.id,
-    universeId: row.universe_id,
-    version: row.version,
-    // Written only through this module, always parsed by entitySchemaSchema
-    // first, so this cast reflects a real invariant rather than asserting one.
-    entitySchema: (row.entity_schema ?? { entity_types: {} }) as EntitySchema,
-    progressionModel: row.progression_model,
-    progressionConfig: (row.progression_config ?? {}) as Record<string, unknown>,
-    contextPolicy: (row.context_policy ?? DEFAULT_CONTEXT_POLICY) as ContextPolicy,
-    canonBibleSummary: (row.canon_bible_summary ?? null) as Record<string, unknown> | null,
-    canonBibleRulesOnly: (row.canon_bible_rules_only ?? null) as Record<string, unknown> | null,
-    validationRules: (row.validation_rules ?? []) as Record<string, unknown>[],
-    resolutionModel: row.resolution_model ?? 'none',
-    resolutionConfig: (row.resolution_config ?? {}) as Record<string, unknown>,
-    publishedAt: row.published_at,
-  };
 }
 
 /**
@@ -167,7 +136,7 @@ const CANON_RULES_ONLY_SYSTEM_PROMPT = withUntrustedPreamble(
 
 /**
  * Generate both compressed canon-bible representations from whatever canon
- * content is available. Runs at publish time, not per-turn Ã¢â‚¬â€ see
+ * content is available. Runs at publish time, not per-turn — see
  * context-policy spec, "Compressed canon bible generated at universe-version
  * publish." A universe with no canon bible (created without research) yields
  * null for both; `context_policy.canon_compression: 'full'` needs neither.
@@ -288,7 +257,7 @@ export class UniverseVersionNotFoundError extends Error {
 
 /**
  * Create a universe and publish its first version in one transaction.
- * Rejects unregistered progression models before any database write Ã¢â‚¬â€ a
+ * Rejects unregistered progression models before any database write — a
  * universe naming a model the engine has no dispatch entry for could never
  * run a turn.
  */
@@ -316,7 +285,7 @@ export async function createUniverse(
   const publicArgs = {
     p_owner_id: ownerId,
     p_name: parsed.name,
-    p_entity_schema: toJson(parsed.entitySchema),
+    p_entity_schema: toJson(withBaseFields(parsed.entitySchema).schema),
     p_progression_model: parsed.progressionModel,
     p_progression_config: toJson(parsed.progressionConfig),
     p_context_policy: toJson(contextPolicy),
@@ -344,7 +313,7 @@ export async function createUniverse(
 
 /**
  * Publish the next version of an existing universe. The prior version's row
- * is never touched Ã¢â‚¬â€ see universe-versioning spec, "Immutable versions".
+ * is never touched — see universe-versioning spec, "Immutable versions".
  */
 export async function publishUniverseVersion(
   universeId: string,
@@ -370,7 +339,7 @@ export async function publishUniverseVersion(
   const publicArgs = {
     p_universe_id: universeId,
     p_owner_id: ownerId,
-    p_entity_schema: toJson(parsed.entitySchema),
+    p_entity_schema: toJson(withBaseFields(parsed.entitySchema).schema),
     p_progression_model: parsed.progressionModel,
     p_progression_config: toJson(parsed.progressionConfig),
     p_context_policy: toJson(contextPolicy),
@@ -406,7 +375,7 @@ export interface PinnableUniverse {
  * public one, restricted to those that have at least one published version
  * (an unpublished universe cannot be pinned). Read through the RLS client so
  * the "owned or public" scoping is enforced by the database, not re-derived
- * here. Returns just `{ id, name }` Ã¢â‚¬â€ this feeds a picker, nothing else.
+ * here. Returns just `{ id, name }` — this feeds a picker, nothing else.
  */
 export async function listPinnableUniverses(): Promise<PinnableUniverse[]> {
   const supabase = await createClient();
@@ -496,3 +465,5 @@ export async function getLatestUniverseVersion(universeId: string): Promise<Univ
 
   return toUniverseVersion(data);
 }
+
+export { loadMergedUniverseVersion, UniverseVersionReadError } from '@/lib/engine/universe-version-loader';

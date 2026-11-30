@@ -539,16 +539,25 @@ describe('dice context regression', () => {
   const fixtures = [baseInput(), baseInput({ entities: [activeEntity], recentChapters: [{ turnNumber: 2, prose: 'Earlier.' }] }), baseInput({ story: { title: 'Empty', toneDirectives: null, worldLedger: {} }, submissions: [], turn: { turnNumber: 1, mode: 'freeform', sceneSetup: null } })];
   it.each(fixtures)('preserves baseline %#', (input) => {
     expect(assembleContext(input)).toMatchSnapshot();
-    expect(assembleContext({ ...input, dice: { facts: [], unavailable: [] } } as AssembleContextInput)).toEqual(assembleContext(input));
+    expect(assembleContext({ ...input, diceEnabled: true, dice: { facts: [], unavailable: [] } } as AssembleContextInput)).toEqual(assembleContext(input));
   });
   const fact = { rollId: 'r', submissionId: 's', submissionOrder: 0, actionText: 'Open the door', objectiveLabel: 'Get inside', limits: ['No damage'], narrativeCost: null, originalOutcome: 'failure', effectiveOutcome: 'success', overridden: true, hidden: true, hiddenAudience: 'gm_only', source: 'manual' } as const;
   it('places binding facts before constraints', () => {
-    const result = assembleContext({ ...baseInput(), dice: { facts: [fact], unavailable: [] } } as AssembleContextInput);
+    const result = assembleContext({ ...baseInput(), diceEnabled: true, dice: { facts: [fact], unavailable: [] } } as AssembleContextInput);
     expect(result.prompt.indexOf('## Binding outcomes')).toBeGreaterThan(result.prompt.indexOf('## Player actions'));
     expect(result.prompt.indexOf('## Binding outcomes')).toBeLessThan(result.prompt.indexOf('## Constraints'));
   });
+  it('adds no dice material when diceEnabled is absent or false', () => {
+    const base = assembleContext(baseInput());
+    for (const flag of [undefined, false]) {
+      const input = { ...baseInput(), dice: { facts: [fact], unavailable: [] }, ...(flag === undefined ? {} : { diceEnabled: flag }) } as AssembleContextInput;
+      const result = assembleContext(input);
+      expect(result.prompt).not.toContain('## Binding outcomes');
+      expect(result).toEqual(base);
+    }
+  });
   it('requires binding facts in the budget and trims optional chapters', () => {
-    const input = { ...baseInput(), dice: { facts: [fact], unavailable: [] }, recentChapters: [{ turnNumber: 1, prose: 'Earlier.'.repeat(100) }] } as AssembleContextInput;
+    const input = { ...baseInput(), diceEnabled: true, dice: { facts: [fact], unavailable: [] }, recentChapters: [{ turnNumber: 1, prose: 'Earlier.'.repeat(100) }] } as AssembleContextInput;
     let required = 0;
     try { assembleContext({ ...input, policy: { recentChapters: 3, tokenBudget: 0 } }); } catch (error) { if (error instanceof ContextBudgetError) required = error.requiredTokens; else throw error; }
     let baselineRequired = 0;

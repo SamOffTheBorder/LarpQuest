@@ -1,4 +1,4 @@
-## 1. Phase A â€” pure resolution functions (mergeable alone)
+## 1. Phase A — pure resolution functions (mergeable alone)
 
 Every task below is estimated under two hours. Paths marked **new** are proposed files; unmarked paths exist. Builder uses a safe branch after Manager review, reads applicable app AGENTS and installed Next documentation before UI work, and does not commit/deploy/promote without authorization. Security, concurrency and binding work retain the high-complexity allocation in proposal; docs may use a lighter assigned session. No model API calls are required by checks.
 
@@ -7,7 +7,7 @@ Every task below is estimated under two hours. Paths marked **new** are proposed
 - [x] 1.3 (90m) Add single_die and dice_pool pure rolling/grading to `apps/web/src/lib/engine/resolution-models.ts` (**new**, created in 1.2); extend `apps/web/src/lib/engine/resolution-models.test.ts` (**new**, created in 1.2) with exhaustive small-domain outcomes, seeded fixtures, precedence, pool sizing, face sums/hit counts and renaming-field invariance.
 - [x] 1.4 (45m) Verify Phase A independently with npm test, npm run typecheck and npm run build from apps/web; record exact results in **new** `handoffs/2026-11-22-done-dice-roll-system-phase-a.md`. Confirm no runtime import/wiring or migrations needed before handing A for independent review.
 
-## 2. Phase B â€” schema and authorized recording
+## 2. Phase B — schema and authorized recording
 
 - [x] 2.1 (90m) Add configuration columns, the three part-1 audit tables, constraints, composite FKs and the story-following lifecycle (cascade from stories, set null elsewhere, no RESTRICT) from D3 as amended in **new** `supabase/migrations/20261123000020_dice_resolution.sql`; enable every new table's RLS immediately. Check timestamp uniqueness before creating it and update task references if changed.
 - [x] 2.2 (90m) In `supabase/migrations/20261123000020_dice_resolution.sql` (**new**, created in 2.1), implement membership/visibility SELECT policies, service-only grants/RPC execution, fixed search_path, append-only by grants (service_role SELECT only, writes through the security definer functions, no blocking triggers) and config-write authorization including pinned-story/standalone restrictions. Review existing permissive stories UPDATE policy so direct PostgREST cannot bypass owner/GM config restrictions.
@@ -18,7 +18,7 @@ Every task below is estimated under two hours. Paths marked **new** are proposed
 - [x] 2.7 (90m) Implement server crypto adapter, authorization, safe receipt projection and RPC calls in **new** `apps/web/src/lib/engine/dice.ts`; add **new** `apps/web/src/lib/engine/dice.test.ts` for actor spoofing, invalid inputs, lost responses, duplicate UUID and secret redaction. Never return candidate randomness before commit.
 - [x] 2.8 (75m) Wire standalone config/hiddenAudience reads and owner/GM settings writes in `apps/web/src/lib/engine/stories.ts`, `apps/web/src/lib/engine/stories.test.ts`, `apps/web/src/app/stories/[storyId]/settings-actions.ts`, `apps/web/src/app/stories/[storyId]/settings-actions.test.ts`; all future column/RPC adjustments belong in `supabase/migrations/20261123000020_dice_resolution.sql` (**new**, created in 2.1). (020 is applied and immutable; later SQL goes into a new migration.)
 
-## 3. Phase B â€” manual controls and readable audit
+## 3. Phase B — manual controls and readable audit
 
 - [x] 3.1 (75m) Add **new** `apps/web/src/app/stories/[storyId]/dice-actions.ts` and **new** `apps/web/src/app/stories/[storyId]/dice-actions.test.ts` for free/manual/override requests, membership, rate/count bounds and safe errors. Server derives actors and constants; never trusts submitted outcomes.
 - [x] 3.2 (90m) Add **new** `apps/web/src/app/stories/[storyId]/dice-controls.tsx`; wire free/manual forms and audit load into `apps/web/src/app/stories/[storyId]/turn-panel.tsx` and `apps/web/src/app/stories/[storyId]/page.tsx`. Keep configured checks separate from unbound notation and existing entity-field Roll controls.
@@ -27,7 +27,7 @@ Every task below is estimated under two hours. Paths marked **new** are proposed
 - [x] 3.5 (90m) Extend `apps/web/src/lib/engine/account-export.ts`, `apps/web/src/lib/engine/account-export.test.ts`, `apps/web/src/lib/engine/export.ts`, `apps/web/src/lib/engine/export.test.ts` with membership-safe dice audit projections; verify private payloads never cross reader/export boundaries and no secret table is added to raw Realtime publication (any publication SQL change belongs in `supabase/migrations/20261123000020_dice_resolution.sql`, **new**, created in 2.1). (020 is applied and immutable; later SQL goes into a new migration.)
 - [ ] 3.6 (90m) Run local migration/security SQL plus existing RLS coverage and local advisors as authorized; run web npm test/typecheck/build; inspect manual roll, hidden marker and reduced-motion flow with a local fixture story. Record commands/output and independent-review request in **new** `handoffs/2026-11-22-done-dice-roll-system-phase-b.md`. Do not execute hosted DB commands without owner authorization.
 
-## 4. Phase C â€” durable automatic checks and binding
+## 4. Phase C — durable automatic checks and binding
 
 - [x] 4.1 (90m) Extend `apps/web/src/lib/ai/gatekeeper-schema.ts`, `apps/web/src/lib/engine/gatekeeper.ts`, `apps/web/src/lib/engine/gatekeeper.test.ts` with three optional flat fields, entity-valid catalog, semantic retry, marked unresolved fallback and billed-call logging fixtures; exercise legacy local output, false/null tuples, unknown check/tier and suppressed/rejected/take-as-fact actions without network calls.
 - [ ] 4.2 (90m) Implement atomic full/empty plan commit/read RPC in `supabase/migrations/20261123000020_dice_resolution.sql` (**new**, created in 2.1); extend `supabase/tests/dice_resolution.sql` (**new**, created in 2.5) for concurrent plan commits, cross-story links, mismatched input hashes, complete-set transaction rollback and unknown commit recovery. Regenerate `apps/web/src/lib/supabase/database.types.ts` for RPC signatures.
@@ -38,8 +38,9 @@ Every task below is estimated under two hours. Paths marked **new** are proposed
 - [ ] 4.7 (60m) Implement exact-roll exception semantics in `apps/web/src/lib/engine/rule-engine.ts` and `apps/web/src/lib/engine/rule-engine.test.ts`; prove broad canon exceptions cannot suppress dice.outcome_binding while all existing nondice suppression remains intact. Protect reader diagnostics through `apps/web/src/lib/engine/validator.ts`.
 - [ ] 4.8 (75m) Consult registry exchange-input capability in `apps/web/src/lib/engine/turns.ts` and `apps/web/src/lib/engine/turn-modes.ts`; extend `apps/web/src/lib/engine/turns.test.ts` and `apps/web/src/lib/engine/turn-modes.test.ts` for first-blow pause, meaningful exchange, no future rolls, turning-point suppression and unchanged none continuation.
 - [ ] 4.9 (90m) Run web npm test/typecheck/build and local SQL security checks, plus fault-injection fixtures for persisted rolls followed by narrator timeout, validation exhaustion, extraction failure and sheet/config edits. Record exact output in **new** `handoffs/2026-11-22-done-dice-roll-system-phase-c.md`; hand off for independent review, including limitations of semantic validation and pending signed-in walkthroughs.
+- [ ] 4.10 (30m) Dice on/off switch wiring (review finding 4, 2026-11-25): every caller that passes dice material (`checks` to the gatekeeper, `dice` to `assembleContext`) in `apps/web/src/lib/engine/turns.ts` and `apps/web/src/lib/engine/chapter-revision.ts` must also pass `diceEnabled: await getStoryDiceEnabled(storyId)` (or `isDiceEnabled(story.turn_config)` from an already-loaded row), with a test that a story with dice off sends no dice material. Covers the plan table in `supabase/migrations/20261123000024_dice_turn_plans.sql`.
 
-## 5. Phase D â€” docs and review handoff
+## 5. Phase D — docs and review handoff
 
 - [ ] 5.1 (75m) Update `docs/docs/architecture/turn-loop.md`, `docs/docs/architecture/validation-gatekeeping.md`, `docs/docs/architecture/context-assembly.md`, `docs/docs/architecture/schema-system.md` for timing/retries, role schemas, hidden audiences, config examples, notation/outcomes, exchange controls, audit retention and entity-history separation. Avoid unescaped MDX braces and preserve root-relative links.
 - [ ] 5.2 (60m) Validate dice-roll-system with OpenSpec, build docs, and record final evidence/model-switch checkpoint in **new** `handoffs/2026-11-22-done-dice-roll-system-implementation.md`. Request a different author's review against all spec scenarios; record unresolved owner defaults without treating them as approvals. No commits, hosted migrations or promotion in this task.

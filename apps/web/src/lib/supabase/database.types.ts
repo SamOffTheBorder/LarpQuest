@@ -599,6 +599,7 @@ export type Database = {
       }
       chapter_images: {
         Row: {
+          batch_id: string | null
           chapter_id: string
           created_at: string
           error: string | null
@@ -610,6 +611,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          batch_id?: string | null
           chapter_id: string
           created_at?: string
           error?: string | null
@@ -621,6 +623,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          batch_id?: string | null
           chapter_id?: string
           created_at?: string
           error?: string | null
@@ -719,6 +722,7 @@ export type Database = {
           published_at: string
           rolled_back_at: string | null
           search_vector: unknown
+          speaker_tags: Json | null
           story_id: string
           summary: string | null
           turn_id: string | null
@@ -745,6 +749,7 @@ export type Database = {
           published_at?: string
           rolled_back_at?: string | null
           search_vector?: unknown
+          speaker_tags?: Json | null
           story_id: string
           summary?: string | null
           turn_id?: string | null
@@ -771,6 +776,7 @@ export type Database = {
           published_at?: string
           rolled_back_at?: string | null
           search_vector?: unknown
+          speaker_tags?: Json | null
           story_id?: string
           summary?: string | null
           turn_id?: string | null
@@ -804,6 +810,7 @@ export type Database = {
       }
       entities: {
         Row: {
+          aliases: string[]
           controlled_by: string | null
           created_at: string
           data: Json
@@ -816,6 +823,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          aliases?: string[]
           controlled_by?: string | null
           created_at?: string
           data?: Json
@@ -828,6 +836,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          aliases?: string[]
           controlled_by?: string | null
           created_at?: string
           data?: Json
@@ -906,6 +915,7 @@ export type Database = {
       }
       entity_reference_images: {
         Row: {
+          is_primary: boolean
           created_at: string
           entity_id: string
           id: string
@@ -914,6 +924,7 @@ export type Database = {
           uploaded_by: string | null
         }
         Insert: {
+          is_primary?: boolean
           created_at?: string
           entity_id: string
           id?: string
@@ -922,6 +933,7 @@ export type Database = {
           uploaded_by?: string | null
         }
         Update: {
+          is_primary?: boolean
           created_at?: string
           entity_id?: string
           id?: string
@@ -945,6 +957,65 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      profile_character_images: {
+        Row: {
+          character_id: string
+          created_at: string
+          id: string
+          storage_path: string
+          user_id: string
+        }
+        Insert: {
+          character_id: string
+          created_at?: string
+          id?: string
+          storage_path: string
+          user_id: string
+        }
+        Update: {
+          character_id?: string
+          created_at?: string
+          id?: string
+          storage_path?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_character_images_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "profile_characters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_characters: {
+        Row: {
+          created_at: string
+          data: Json
+          id: string
+          name: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          data?: Json
+          id?: string
+          name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          data?: Json
+          id?: string
+          name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       export_jobs: {
         Row: {
@@ -2203,6 +2274,47 @@ export type Database = {
         }
         Relationships: []
       }
+      story_plan_edits: {
+        Row: {
+          after_value: Json | null
+          before_value: Json | null
+          created_at: string
+          editor_id: string | null
+          id: string
+          source: string
+          story_id: string
+          target: string
+        }
+        Insert: {
+          after_value?: Json | null
+          before_value?: Json | null
+          created_at?: string
+          editor_id?: string | null
+          id?: string
+          source: string
+          story_id: string
+          target: string
+        }
+        Update: {
+          after_value?: Json | null
+          before_value?: Json | null
+          created_at?: string
+          editor_id?: string | null
+          id?: string
+          source?: string
+          story_id?: string
+          target?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_plan_edits_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       world_advisor_requests: {
         Row: {
           after_ledger: Json | null
@@ -2480,6 +2592,24 @@ export type Database = {
           before_ledger: Json
           request_id: string
         }[]
+      }
+      apply_premise_edit: {
+        Args: {
+          p_expected_updated_at: string
+          p_premise: Json
+          p_story_id: string
+          p_user_id: string
+        }
+        Returns: string
+      }
+      apply_arc_plan_edit: {
+        Args: {
+          p_plan: Json
+          p_source: string
+          p_story_id: string
+          p_user_id: string
+        }
+        Returns: string
       }
       apply_world_advisor_edit: {
         Args: { p_request_id: string; p_user_id: string }

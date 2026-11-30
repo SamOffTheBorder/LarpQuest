@@ -5,6 +5,7 @@ import { createBudgetGuard } from '@/lib/ai/spend';
 import { createUsageRecorder } from '@/lib/ai/usage';
 import { applyDiffs, extractionResultSchema } from '@/lib/engine/diff';
 import { buildExtractorPrompt, EXTRACTOR_SYSTEM_PROMPT } from '@/lib/engine/extractor';
+import { runSpeakerStep } from '@/lib/engine/speaker-extraction';
 import { resolveTurnMode } from '@/lib/engine/turn-modes';
 import { resolveStoryApiKey } from '@/lib/ai/api-key';
 import { stripGmNotes } from '@/lib/markdown/gm-notes';
@@ -52,21 +53,45 @@ export async function runOneExtraction(staleAfterMinutes = 5): Promise<Extractio
     return { claimed: false, applied: 0, rejected: 0 };
   }
 
+  let outcome: ExtractionOutcome;
+  // True only once the diff path runs; a chapter already `complete` is never
+  // flipped to failed by a status-read or speaker-retry problem.
+  let diffPathStarted = false;
+
   try {
-    const result = await extractAndApply(job.chapter_id, job.story_id);
-
-    await supabase.from('extraction_queue').update({ status: 'complete' }).eq('id', job.id);
-    await supabase
+    // A job re-queued by the speaker step finds its chapter already `complete`.
+    // Its diffs were applied once; running the extractor again could apply
+    // relative changes twice and could flip a complete chapter to failed. Only
+    // the speaker step runs for such a job.
+    const { data: current, error: statusError } = await supabase
       .from('chapters')
-      .update({ extraction_status: 'complete', extracted_diffs: toJson(result.diffs) })
-      .eq('id', job.chapter_id);
+      .select('extraction_status')
+      .eq('id', job.chapter_id)
+      .single();
 
-    return {
-      claimed: true,
-      chapterId: job.chapter_id,
-      applied: result.applied,
-      rejected: result.rejected,
-    };
+    if (statusError !== null) {
+      throw new Error(`Failed to read chapter status: ${statusError.message}`);
+    }
+
+    let applied = 0;
+    let rejected = 0;
+
+    if (current.extraction_status !== 'complete') {
+      diffPathStarted = true;
+      const result = await extractAndApply(job.chapter_id, job.story_id);
+      applied = result.applied;
+      rejected = result.rejected;
+
+      await supabase.from('extraction_queue').update({ status: 'complete' }).eq('id', job.id);
+      await supabase
+        .from('chapters')
+        .update({ extraction_status: 'complete', extracted_diffs: toJson(result.diffs) })
+        .eq('id', job.chapter_id);
+    } else {
+      await supabase.from('extraction_queue').update({ status: 'complete' }).eq('id', job.id);
+    }
+
+    outcome = { claimed: true, chapterId: job.chapter_id, applied, rejected };
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
 
@@ -79,10 +104,27 @@ export async function runOneExtraction(staleAfterMinutes = 5): Promise<Extractio
       .update({ status: 'failed', last_error: message.slice(0, 2000) })
       .eq('id', job.id);
 
-    await supabase.from('chapters').update({ extraction_status: 'failed' }).eq('id', job.chapter_id);
+    if (diffPathStarted) {
+      await supabase
+        .from('chapters')
+        .update({ extraction_status: 'failed' })
+        .eq('id', job.chapter_id);
+    }
 
     throw cause;
   }
+
+  // Speaker tags and NPCs come last, outside the try above: the chapter and its
+  // diff extraction are already marked complete, so nothing here may mark them
+  // failed. The step handles its own failures (re-queue or record); this catch is
+  // a backstop so an unexpected throw still cannot reach the outcome.
+  try {
+    await runSpeakerStep(job);
+  } catch {
+    // Never affects extraction state or publication.
+  }
+
+  return outcome;
 }
 
 interface ExtractAndApplyResult {

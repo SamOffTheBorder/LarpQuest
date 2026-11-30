@@ -56,11 +56,22 @@ Each slice ends green on `npm test`, `npm run typecheck` and (once per slice) `n
 - [ ] 7.3 Copy `draft-migrations/tests/search_without_gm_notes.sql` into `supabase/tests/`.
 - [ ] 7.4 Builder: add a shared fixture file `apps/web/src/lib/markdown/gm-notes.fixtures.json` (synthetic text only) and a vitest that runs it through `stripGmNotes`. The Manager runs the same fixtures through `strip_gm_note_paragraphs` locally and records any mismatch. Known difference: JavaScript's `trim()` also strips Unicode whitespace, which the SQL `\s` class may not. Add a fixture that covers it.
 
-## 8. Slice 8: `stories` and `turn_config` (after slices 1 and 3.3)
+## 8. Slice 8: `stories`, `turn_config` and `world_ledger` (after slices 1 and 3.3)
 
+- [ ] 8.0 Builder: move `world_ledger` reads off the session client. Inventory of every app read of `stories.world_ledger` (2026-11-25; no `select('*')` on `stories` exists anywhere in `apps/web/src`):
+  - `lib/engine/stories.ts:137` (`STORY_COLUMNS`, used at :192, :226, :263, :421 and by `createStory` through the `create_story` RPC row): service role (`createServiceRoleClient`, after `requireMember` in `getStory`). Replacement: none needed for the revoke. `getStory` returns the raw `worldLedger` to any member's server code, so members must only ever receive `publicPremise(...)` output; callers today are `page.tsx:97` and `world/page.tsx:41` (both `publicPremise`) and the GM-only `world/page.tsx:88`. Guard that already exists: `app/stories/[storyId]/turn-panel-story.ts` with `turn-panel-story.test.ts`, used at `page.tsx:148`, strips the story before it reaches the client turn panel. Still missing: a test that no `'use client'` component takes a `Story`-typed prop. The advisor path (see the `world-advisor.ts:180` item below) is closed by restricting asking to owner and GM.
+  - `lib/engine/turns.ts:1398` (`buildTurnContext`, :1396): service role. No change; the narrator needs the full ledger.
+  - `lib/engine/chapter-revision.ts:105`: service role (`createServiceRoleClient`, :78). No change.
+  - `lib/engine/premise-edit.ts:97` (read, `.from('stories')` at :98, select at :99) and :140 (write through the `apply_premise_edit` RPC): service role (client created at :96). No change; the caller gates on GM.
+  - `lib/engine/premise.ts:498` (write in `approvePremise`): service role. No change.
+  - `app/stories/[storyId]/world/page.tsx:88`: `rawPremiseSections(story.worldLedger)` from `getStory` (service role), rendered only inside `isGM`. No change; keep the `isGM` condition.
+  - `lib/engine/world-advisor.ts:180` consumes `story.worldLedger` from `getStory` and sends it to the model. Until part B of the F2 round 2 job, any member could ask the World Advisor and was shown the answer, so a player could draw GM-private premise triggers and hook gates out of it. That path is now closed: asking is owner and GM only (`requireRole(..., ['owner', 'gm'])` in `askWorldAdvisor`, checked before `getStory` or any model call; the panel is not rendered for players). `lib/engine/context.ts:276` (`assembleContext`) is not fed by `getStory`: it is fed by `turns.ts:1533` (the narrator) and `chapter-revision.ts:152` (owner or GM only). Neither returns the raw ledger to members.
+  - Database functions `apply_world_advisor_edit` and `apply_gm_canon_edit` read and write the column as security definer: unaffected.
+  - Database functions `apply_premise_edit` and `apply_arc_plan_edit` (`20261125000010_story_plan_edits.sql`, F5) read and write the column (premise and arc plan) as security definer, and append the `story_plan_edits` history row: unaffected. They are called only by the service role (`premise-edit.ts:140`).
+  - Result: no session-client read of `world_ledger` exists today, so no replacement is required before the revoke. Re-run the grep (`world_ledger`, `worldLedger`, `select('*')` on `stories`, users of `STORY_COLUMNS`) at build time to confirm nothing was added.
 - [ ] 8.1 Copy `draft-migrations/20261124000008_stories_select_and_turn_config.sql`.
-- [ ] 8.2 Add a SQL test (Builder authors it, Manager runs it) in the house style. It asserts that a member can read `stories.title`, that selecting `turn_config` as `authenticated` raises 42501, that only the owner can update, and that delete is refused.
-- [ ] 8.3 Grep check: no session-client code selects `turn_config` or `*` from `stories`.
+- [ ] 8.2 Add a SQL test (Builder authors it, Manager runs it) in the house style. It asserts that a member can read `stories.title`, that selecting `turn_config` as `authenticated` raises 42501, that selecting `world_ledger` as `authenticated` raises 42501, that only the owner can update, and that delete is refused. (No slice 8 test exists yet in `draft-migrations/tests/`.)
+- [ ] 8.3 Grep check: no session-client code selects `turn_config`, `world_ledger` or `*` from `stories`.
 
 ## 9. Slice 9: manager-only store (after slices 6 and 8)
 
@@ -75,6 +86,7 @@ Each slice ends green on `npm test`, `npm run typecheck` and (once per slice) `n
 
 ## 10. Slice 10: remaining policy replacements
 
+- [ ] 10.0 Inventory note (2026-11-26): `story_plan_edits_select` (`20261125000010_story_plan_edits.sql:29-30`, F5) is already `for select to authenticated using (can_read_private_story(story_id))`. It does not call `is_story_role` or any revoked helper, so slice 10 does not replace it; keep it in the `policy_inventory_no_revoked_helpers.sql` run and in the owner/GM group.
 - [ ] 10.1 Re-run the service-role writer grep from `design.md` section 3. Confirm that no browser-side insert, update or delete on the slice 10 tables exists, apart from the `security definer` RPCs.
 - [ ] 10.2 Copy `draft-migrations/20261124000010_remaining_policy_replacements.sql`.
 - [ ] 10.3 Copy `draft-migrations/tests/policy_inventory_no_revoked_helpers.sql` into `supabase/tests/`. It passes fully only after slice 11.

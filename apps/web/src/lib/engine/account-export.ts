@@ -68,12 +68,30 @@ export interface AccountExport {
     label: string | null;
     createdAt: string;
   }[];
+  /** The user's profile character library: base fields plus image storage paths. */
+  characterLibrary: {
+    id: string;
+    name: string;
+    data: unknown;
+    updatedAt: string;
+    imagePaths: string[];
+  }[];
 }
 
 export async function requestAccountExport(userId: string): Promise<AccountExport> {
   const supabase = createServiceRoleClient();
 
-  const [profileResult, preferencesResult, membershipResult, submissionsResult, reportsResult, usageResult, apiKeysResult] =
+  const [
+    profileResult,
+    preferencesResult,
+    membershipResult,
+    submissionsResult,
+    reportsResult,
+    usageResult,
+    apiKeysResult,
+    libraryResult,
+    libraryImagesResult,
+  ] =
     await Promise.all([
       supabase.from('profiles').select('username').eq('id', userId).maybeSingle(),
       supabase
@@ -101,6 +119,8 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
         .from('api_keys')
         .select('scope, story_id, label, created_at')
         .eq('owner_id', userId),
+      supabase.from('profile_characters').select('id, name, data, updated_at').eq('user_id', userId),
+      supabase.from('profile_character_images').select('character_id, storage_path').eq('user_id', userId),
     ]);
 
   for (const result of [
@@ -111,6 +131,8 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
     reportsResult,
     usageResult,
     apiKeysResult,
+    libraryResult,
+    libraryImagesResult,
   ]) {
     if (result.error !== null) {
       throw new Error(`Failed to build account export: ${result.error.message}`);
@@ -169,6 +191,15 @@ export async function requestAccountExport(userId: string): Promise<AccountExpor
       storyId: row.story_id,
       label: row.label,
       createdAt: row.created_at,
+    })),
+    characterLibrary: (libraryResult.data ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      data: row.data,
+      updatedAt: row.updated_at,
+      imagePaths: (libraryImagesResult.data ?? [])
+        .filter((image) => image.character_id === row.id)
+        .map((image) => image.storage_path),
     })),
   };
 }

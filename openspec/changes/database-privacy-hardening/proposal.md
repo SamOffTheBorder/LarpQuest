@@ -4,7 +4,7 @@ The owner delegated two items on 2026-11-24: item 8 ("you figure it out") and it
 
 That combination has two effects at once:
 
-- **Latent over-exposure.** If anyone re-granted the old helpers, about 49 member-wide policies on 24 tables would switch on. Every member could then read raw chapter prose with GM-note paragraphs, hidden, archived and rolled-back chapters, the whole `stories.turn_config` (arc plan and draft), queued and failed media rows with prompts and error text, and media files for hidden chapters. They could also update chapters.
+- **Latent over-exposure.** If anyone re-granted the old helpers, about 49 member-wide policies on 24 tables would switch on. Every member could then read raw chapter prose with GM-note paragraphs, hidden, archived and rolled-back chapters, the whole `stories.turn_config` (arc plan and draft), `stories.world_ledger` (GM-private premise triggers and hook gates), queued and failed media rows with prompts and error text, and media files for hidden chapters. They could also update chapters.
 - **Live breakage.** Postgres checks function EXECUTE when it initialises a policy expression. So a query on any table, or any `storage.objects` read in any bucket, whose permissive policy set contains a call to a revoked helper fails with 42501. A `bucket_id` filter does not short-circuit this. This already breaks `supabase/tests/export_jobs_requester_only.sql`, story search, the spending page and the per-story spend cap. It broke the first version of the character-sheet export, which has since moved to the service role.
 
 Today nothing leaks only because every working read goes through the service role and app-level filtering. The owner's direction is that this stays the access model: the browser does not read story content directly. The database must still refuse anything the app would refuse, so that one mistaken session-client read or one re-grant cannot expose GM material.
@@ -20,7 +20,7 @@ There are eleven independent slices, smallest first (details, file:line evidence
 5. **Chapter media rows.** Members see only complete media of visible chapters. `prompt` and `error` are hidden from `authenticated` by column grants.
 6. **`chapters`.** Reads are limited to managers (owner and GM). Browser insert, update and delete are refused.
 7. **Search without GM notes.** An immutable `strip_gm_note_paragraphs(text)` function, mirroring `lib/markdown/gm-notes.ts`, feeds `chapters.search_vector` and the `search_story` headline for non-managers.
-8. **`stories` and `turn_config`.** `stories_select` uses a granted helper. `turn_config` is no longer selectable by `authenticated`.
+8. **`stories`, `turn_config` and `world_ledger`.** `stories_select` uses a granted helper. `turn_config` and `world_ledger` (GM-private premise triggers and hook gates) are no longer selectable by `authenticated`.
 9. **Manager-only store.** New tables `chapter_gm_notes` and `story_arc_direction`, readable by managers only and written only by the service role. Existing data is copied in first, then writers dual-write, then readers switch. Old columns and keys are never dropped in this change.
 10. **Remaining policies.** Every other policy that calls a revoked helper is rewritten onto granted helpers, keeping its name. This includes the dice policies that subquery `story_members`. An inventory test asserts that no policy references a revoked helper.
 11. **`story_members` dead write policies** become `false`. Dropping them needs owner approval.

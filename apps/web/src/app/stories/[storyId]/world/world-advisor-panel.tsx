@@ -83,6 +83,12 @@ export function WorldAdvisorPanel({
   const [state, action, pending] = useActionState(boundAction, initialWorldAdvisorState);
   const latest = state.request;
 
+  // Asking is owner/GM only (the advisor sees GM-private ledger content), and
+  // stored answers are GM-only too, so there is nothing here for a player.
+  if (!isGM) {
+    return null;
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <Card>

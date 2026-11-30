@@ -49,16 +49,37 @@ export class MediaGenerationError extends Error {
     readonly role: 'illustrator' | 'videographer',
     message: string,
     cause?: unknown,
+    readonly status?: number,
   ) {
     super(message, { cause });
     this.name = 'MediaGenerationError';
   }
 }
 
+/** GM-facing text for a failed image request. No provider body, key or token ever goes in it. */
+export function imageFailureMessage(status: number, viaBridge: boolean): string {
+  if (viaBridge) {
+    return status === 401 || status === 403
+      ? `The Antigravity image bridge refused the request (${status}). Check the bridge token (the AGY_IMAGE_BRIDGE_TOKEN setting).`
+      : `Image generation failed (${status}).`;
+  }
+  if (status === 401 || status === 402 || status === 403) {
+    return `The image model needs OpenRouter credit or a key (error ${status}). In Settings, Models, set illustrator to Antigravity on this computer, or add OpenRouter credit.`;
+  }
+  return `Image generation failed (${status}).`;
+}
+
+const BRIDGE_UNREACHABLE_MESSAGE = 'The Antigravity image bridge is not reachable. Start it on this computer, then press Retry.';
+
+export interface ImageReference { bytes: Uint8Array; contentType: string }
+
 interface GenerateImageArgs {
   modelConfig: ModelConfig | null | undefined;
   prompt: string;
   storyId: string | null;
+  /** Optional reference images (character looks). Omitted or empty: the request is unchanged. */
+  referenceImages?: readonly ImageReference[];
+  aspectRatio?: string;
 }
 
 interface GenerateImageResult {
@@ -88,16 +109,25 @@ function decodeDataUrl(url: string): { bytes: Uint8Array; contentType: string } 
   return { bytes: Uint8Array.from(Buffer.from(base64, 'base64')), contentType };
 }
 
+/** Plain text with no references; otherwise OpenAI-shaped multimodal parts, text first. */
+function messageContent(text: string, refs: readonly ImageReference[]): string | Record<string, unknown>[] {
+  if (refs.length === 0) return text;
+  return [
+    { type: 'text', text },
+    ...refs.map((ref) => ({ type: 'image_url', image_url: { url: `data:${ref.contentType};base64,${Buffer.from(ref.bytes).toString('base64')}` } })),
+  ];
+}
+
 interface ImageEndpoint { url: string; headers: Record<string, string>; model: string; prompt: string; body: Record<string, unknown> }
 
 /**
  * Image routes, matched by model-id prefix (same convention as the text
  * gateway's LOCAL_ROUTES). No branching on universe, genre or media type.
  */
-const IMAGE_ROUTES: readonly { prefix: string; endpoint: (deps: MediaGatewayDeps, model: string, prompt: string) => Promise<ImageEndpoint> }[] = [
+const IMAGE_ROUTES: readonly { prefix: string; endpoint: (deps: MediaGatewayDeps, model: string, prompt: string, refs: readonly ImageReference[]) => Promise<ImageEndpoint> }[] = [
   {
     prefix: AGY_PREFIX,
-    endpoint: async (deps, model, prompt) => {
+    endpoint: async (deps, model, prompt, refs) => {
       parseAgyModel(model);
       // Lazy: reading server env at import time would break pure unit tests.
       const env = deps.agyBridgeToken !== undefined && deps.agyBridgeUrl !== undefined ? null : (await import('@/lib/env')).serverEnv();
@@ -106,25 +136,25 @@ const IMAGE_ROUTES: readonly { prefix: string; endpoint: (deps: MediaGatewayDeps
         url: `${deps.agyBridgeUrl ?? env?.AGY_IMAGE_BRIDGE_URL}/v1/chat/completions`,
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' },
         model, prompt,
-        body: { model, messages: [{ role: 'user', content: prompt }], modalities: ['image', 'text'] },
+        body: { model, messages: [{ role: 'user', content: messageContent(prompt, refs) }], modalities: ['image', 'text'] },
       };
     },
   },
 ];
 
-async function imageEndpointFor(deps: MediaGatewayDeps, model: string, prompt: string): Promise<ImageEndpoint> {
+async function imageEndpointFor(deps: MediaGatewayDeps, model: string, prompt: string, refs: readonly ImageReference[]): Promise<ImageEndpoint> {
   const route = IMAGE_ROUTES.find((entry) => model.startsWith(entry.prefix));
-  if (route) return route.endpoint(deps, model, prompt);
+  if (route) return route.endpoint(deps, model, prompt, refs);
   return {
     url: `${OPENROUTER_BASE_URL}/chat/completions`,
     headers: { Authorization: `Bearer ${deps.openRouterApiKey}`, 'Content-Type': 'application/json' },
     model, prompt,
-    body: { model, messages: [{ role: 'user', content: `Manga-style panel illustration. ${prompt}` }], modalities: ['image', 'text'], usage: { include: true } },
+    body: { model, messages: [{ role: 'user', content: messageContent(prompt, refs) }], modalities: ['image', 'text'], usage: { include: true } },
   };
 }
 
 /**
- * Render one manga-style panel image from an illustrator-role prompt.
+ * Render one illustration image from an illustrator-role prompt.
  *
  * Failure — a non-2xx response, or a response with no image payload — always
  * records a `usage_log` row before throwing `MediaGenerationError`, since a
@@ -139,33 +169,43 @@ export async function generateImage(
   const resolved = resolveModel('illustrator', args.modelConfig);
   const doFetch = deps.fetchImpl ?? fetch;
   const startedAt = Date.now();
+  const viaBridge = resolved.model.startsWith(AGY_PREFIX);
 
   let promptTokens = 0;
   let completionTokens = 0;
   let costUsd = 0;
   let image: ReturnType<typeof decodeDataUrl>;
   try {
-    const endpoint = await imageEndpointFor(deps, resolved.model, args.prompt);
-    const response = await doFetch(endpoint.url, {
-      method: 'POST',
-      headers: endpoint.headers,
-      body: JSON.stringify(endpoint.body),
-    });
+    const endpoint = await imageEndpointFor(deps, resolved.model, args.prompt, args.referenceImages ?? []);
+    if (!viaBridge && args.aspectRatio) endpoint.body.image_config = { aspect_ratio: args.aspectRatio };
+    let response: Response;
+    try {
+      response = await doFetch(endpoint.url, {
+        method: 'POST',
+        headers: endpoint.headers,
+        body: JSON.stringify(endpoint.body),
+      });
+    } catch (fetchCause) {
+      if (viaBridge) throw new MediaGenerationError('illustrator', BRIDGE_UNREACHABLE_MESSAGE, fetchCause);
+      throw fetchCause;
+    }
 
     // Read billing before validating the image: a missing/remote/invalid asset
     // can still have been billed. Non-2xx JSON bodies may carry usage too.
     const body = await response.text();
     let payload: OpenRouterImageResponse = {};
     try {
-      payload = JSON.parse(body) as OpenRouterImageResponse;
+      const parsed: unknown = JSON.parse(body);
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as OpenRouterImageResponse;
     } catch (cause) {
+      if (!response.ok) throw new MediaGenerationError('illustrator', imageFailureMessage(response.status, viaBridge), cause, response.status);
       throw new MediaGenerationError('illustrator', 'Image provider returned invalid JSON.', cause);
     }
     promptTokens = payload.usage?.prompt_tokens ?? 0;
     completionTokens = payload.usage?.completion_tokens ?? 0;
     costUsd = payload.usage?.cost ?? 0;
     if (!response.ok) {
-      throw new MediaGenerationError('illustrator', `Image generation failed (${response.status}).`);
+      throw new MediaGenerationError('illustrator', imageFailureMessage(response.status, viaBridge), undefined, response.status);
     }
     const imageUrl = payload.choices?.[0]?.message?.images?.[0]?.image_url?.url;
     if (imageUrl === undefined) {

@@ -4,6 +4,14 @@ import { loadPrivateUniverseForEngine } from './private-universe';
 import { z } from 'zod';
 
 import { getUniverseVersion, type UniverseVersion } from '@/lib/engine/universes';
+import {
+  BASE_CHARACTER_FIELDS,
+  isBaseFieldKey,
+  isCharacterLike,
+  LEGACY_CHARACTER_TYPE_KEYS,
+  schemaHasCharacterLikeFlag,
+  withBaseFields,
+} from '@/lib/engine/base-fields';
 import { entitySchemaSchema, fieldSchema, type EntitySchema, type Field } from '@/lib/engine/schema';
 import { toJson } from '@/lib/supabase/json';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -56,6 +64,11 @@ export const schemaEditOperationSchema = z.discriminatedUnion('op', [
     entityType: z.string().min(1),
     key: z.string().min(1),
   }),
+  z.object({
+    op: z.literal('set_character_like'),
+    entityType: z.string().min(1),
+    value: z.boolean(),
+  }),
 ]);
 
 export type SchemaEditOperation = z.infer<typeof schemaEditOperationSchema>;
@@ -73,6 +86,34 @@ function withFields(schema: EntitySchema, entityType: string, fields: Field[]): 
   return {
     entity_types: { ...schema.entity_types, [entityType]: { ...definition, fields } },
   };
+}
+
+/** Base fields on a character-like type are maintained by the engine: they can
+ * be relabelled but never removed, renamed or retyped. */
+function assertBaseFieldIntact(
+  schema: EntitySchema,
+  entityType: string,
+  key: string,
+  replacement: Field | null,
+  stored: Field | undefined,
+): void {
+  if (!isCharacterLike(schema, entityType) || !isBaseFieldKey(key)) {
+    return;
+  }
+
+  if (replacement === null) {
+    throw new SchemaEditError(`"${key}" is a base character field on "${entityType}" and cannot be removed.`);
+  }
+
+  if (replacement.key !== key) {
+    throw new SchemaEditError(`"${key}" is a base character field on "${entityType}" and cannot be renamed.`);
+  }
+
+  // Only a type change is blocked: a label-only edit on a stored field whose
+  // type already differs from the base is allowed.
+  if (replacement.type !== (stored?.type ?? BASE_CHARACTER_FIELDS[key]?.type)) {
+    throw new SchemaEditError(`"${key}" is a base character field on "${entityType}" and cannot change type.`);
+  }
 }
 
 /** Operation dispatch. A new operation is an entry here and no change to
@@ -98,6 +139,7 @@ const OPERATIONS: {
     if (operation.field.key !== operation.key && fields.some((field) => field.key === operation.field.key)) {
       throw new SchemaEditError(`"${operation.entityType}" already has a field called "${operation.field.key}".`);
     }
+    assertBaseFieldIntact(schema, operation.entityType, operation.key, operation.field, fields.find((field) => field.key === operation.key));
     return withFields(
       schema,
       operation.entityType,
@@ -109,11 +151,28 @@ const OPERATIONS: {
     if (!fields.some((field) => field.key === operation.key)) {
       throw new SchemaEditError(`"${operation.entityType}" has no field called "${operation.key}".`);
     }
+    assertBaseFieldIntact(schema, operation.entityType, operation.key, null, undefined);
     return withFields(
       schema,
       operation.entityType,
       fields.filter((field) => field.key !== operation.key),
     );
+  },
+  set_character_like: (schema, operation) => {
+    entityTypeOrThrow(schema, operation.entityType);
+    const entityTypes: EntitySchema['entity_types'] = {};
+
+    for (const [typeKey, type] of Object.entries(schema.entity_types)) {
+      // The first flag in a schema also pins the legacy matches, so the type
+      // that stopped being "unflagged" keeps the behaviour it had by key.
+      const pinned =
+        !schemaHasCharacterLikeFlag(schema) && LEGACY_CHARACTER_TYPE_KEYS.includes(typeKey)
+          ? { ...type, character_like: true }
+          : type;
+      entityTypes[typeKey] = typeKey === operation.entityType ? { ...pinned, character_like: operation.value } : pinned;
+    }
+
+    return { ...schema, entity_types: entityTypes };
   },
 };
 
@@ -149,10 +208,33 @@ export interface SchemaEditWarning {
   readonly message: string;
 }
 
-export function schemaEditWarnings(operations: readonly SchemaEditOperation[]): SchemaEditWarning[] {
+export function schemaEditWarnings(
+  operations: readonly SchemaEditOperation[],
+  schema?: EntitySchema,
+): SchemaEditWarning[] {
   const warnings: SchemaEditWarning[] = [];
 
   for (const operation of operations) {
+    if (
+      operation.op === 'add_field' &&
+      schema !== undefined &&
+      isCharacterLike(schema, operation.entityType) &&
+      isBaseFieldKey(operation.field.key) &&
+      operation.field.type !== BASE_CHARACTER_FIELDS[operation.field.key]?.type
+    ) {
+      warnings.push({
+        entityType: operation.entityType,
+        message: `"${operation.field.key}" is a base character field of type ${BASE_CHARACTER_FIELDS[operation.field.key]?.type}; your ${operation.field.type} version is kept only because the stored schema wins.`,
+      });
+    }
+
+    if (operation.op === 'set_character_like' && !operation.value) {
+      warnings.push({
+        entityType: operation.entityType,
+        message: `"${operation.entityType}" will stop receiving the base character fields. Fields it already has stay.`,
+      });
+    }
+
     if (operation.op === 'remove_field') {
       warnings.push({
         entityType: operation.entityType,
@@ -187,7 +269,7 @@ export async function publishSchemaEdit(
   }
 
   const previous = await getUniverseVersion(universeId, fromVersion);
-  const entitySchema = applySchemaEdits(previous.entitySchema, operations);
+  const entitySchema = withBaseFields(applySchemaEdits(previous.entitySchema, operations), 'stored').schema;
 
   const supabase = createServiceRoleClient();
   const privateContent = await loadPrivateUniverseForEngine(universeId, fromVersion, { ownerId });

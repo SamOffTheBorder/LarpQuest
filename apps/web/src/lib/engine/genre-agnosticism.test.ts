@@ -88,4 +88,22 @@ describe('engine code stays genre-agnostic', () => {
       expect(schemaSource.toLowerCase()).not.toContain(forbidden);
     }
   });
+
+  it('moderation pre-filter files (term packs and matcher) carry no genre or universe literal', () => {
+    // Packs are keyed by content rating only (model-call-reduction 3.1).
+    const moderationDir = join(ENGINE_DIR, '..', 'moderation');
+    const offenders: string[] = [];
+
+    for (const name of ['term-packs.ts', 'prefilter.ts']) {
+      const contents = readFileSync(join(moderationDir, name), 'utf8');
+
+      for (const pattern of FORBIDDEN_PATTERNS) {
+        if (pattern.test(contents)) {
+          offenders.push(`${name}: matched ${pattern}`);
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
 });

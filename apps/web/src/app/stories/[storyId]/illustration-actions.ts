@@ -5,13 +5,16 @@ import { isLiveChapter } from '@/lib/memory/live-chapters';
 import { after } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
-import { isIllustrationEnabled, regenerateChapterImages, setIllustrationEnabled } from '@/lib/engine/chapter-illustration';
-import { requireRole } from '@/lib/engine/membership';
+import { isChapterGenerating, isIllustrationEnabled, regenerateChapterImages, setIllustrationEnabled, setImageStyle } from '@/lib/engine/chapter-illustration';
+import { FAILED_PLACEHOLDER_PROMPT } from '@/lib/engine/chapter-images-batch';
+import { InsufficientRoleError, requireRole } from '@/lib/engine/membership';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export type IllustrationActionState = { status: 'ok' | 'error'; message: string };
 
 function errorMessage(error: unknown): string {
+  // The real role error text carries user, story and role names; never surface it.
+  if (error instanceof InsufficientRoleError) return 'Only the GM can do that.';
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
 
@@ -25,6 +28,21 @@ export async function setIllustrationAction(storyId: string, enabled: boolean): 
   }
   revalidatePath(`/stories/${storyId}/settings`);
   return { status: 'ok', message: enabled ? 'Chapter illustration is on.' : 'Chapter illustration is off. Existing images are kept.' };
+}
+
+/** Owner/GM: sets the story's fixed art style. Empty resets to the default. */
+export async function setImageStyleAction(storyId: string, style: string): Promise<IllustrationActionState> {
+  const user = await requireUser();
+  try {
+    await setImageStyle(storyId, user.id, style);
+  } catch (error) {
+    if (error instanceof Error && error.name === 'ZodError') {
+      return { status: 'error', message: 'Art style must be 1 to 300 characters.' };
+    }
+    return { status: 'error', message: errorMessage(error) };
+  }
+  revalidatePath(`/stories/${storyId}/settings`);
+  return { status: 'ok', message: style.trim().length === 0 ? 'Art style reset to the default.' : 'Art style saved. It applies to images generated from now on.' };
 }
 
 /**
@@ -48,6 +66,10 @@ export async function generateChapterImagesAction(storyId: string, chapterId: st
     if (!isIllustrationEnabled(story.turn_config as Record<string, unknown> | null)) {
       return { status: 'error', message: 'Chapter illustration is off. Turn it on in Settings first.' };
     }
+    // F1: never start a second batch while one is in flight (automatic or manual) for this chapter.
+    if (await isChapterGenerating(chapterId)) {
+      return { status: 'error', message: 'Images for this chapter are already generating. Wait for them to finish, then try again.' };
+    }
   } catch (error) {
     return { status: 'error', message: errorMessage(error) };
   }
@@ -56,6 +78,8 @@ export async function generateChapterImagesAction(storyId: string, chapterId: st
     try {
       await regenerateChapterImages(chapterId, user.id);
     } catch (error) {
+      // Lost a race with a batch that just started: nothing failed, so leave no failed row.
+      if (error instanceof Error && error.name === 'ChapterBusyError') return;
       const message = errorMessage(error);
       console.error('chapter image generation failed', { chapterId, message });
       // Leave a trace so the card is not silent: one failed row. Only owner/GM are sent
@@ -63,7 +87,7 @@ export async function generateChapterImagesAction(storyId: string, chapterId: st
       try {
         const { error: insertError } = await createServiceRoleClient()
           .from('chapter_images')
-          .insert({ chapter_id: chapterId, story_id: storyId, prompt: 'Image generation failed', status: 'failed', error: `Image generation failed: ${message}`.slice(0, 300) });
+          .insert({ chapter_id: chapterId, story_id: storyId, prompt: FAILED_PLACEHOLDER_PROMPT, status: 'failed', error: `Image generation failed: ${message}`.slice(0, 300) });
         if (insertError !== null) {
           console.error('could not record chapter image failure', { chapterId, message: insertError.message });
         }

@@ -13,6 +13,7 @@ import {
   type SettingsActionState,
 } from '@/app/stories/[storyId]/settings-actions';
 import { RoleModelPicker } from '@/app/stories/[storyId]/role-model-picker';
+import { AdvancedRoleDetails, NewPassSelects } from '@/app/stories/[storyId]/model-settings-advanced';
 import { TierModelPicker } from '@/app/stories/[storyId]/tier-model-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -192,7 +193,7 @@ export function ModelSettings({
                     onValueChange={(value) => setFormState((previous) => ({ ...previous, tiers: { ...previous.tiers, [tier]: value || undefined } }))} />
                   <button type="submit" name="clearTierOverrides" value={tier} className="text-xs underline">Clear {tier} role overrides and save</button>
                 </div>
-                <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                <AdvancedRoleDetails tier={tier} explicit={explicit} saved={modelConfig}>
                   {(MODEL_TIER_ROLES[tier] as readonly string[]).map((role) => {
                     const r = role as (typeof CONFIGURABLE_TEXT_ROLES)[number] | 'premise' | 'illustrator';
                     return (
@@ -208,7 +209,7 @@ export function ModelSettings({
                       />
                     );
                   })}
-                </div>
+                </AdvancedRoleDetails>
               </section>
             ))}
           </div>
@@ -228,6 +229,7 @@ export function ModelSettings({
                 <option value="compact">Compact (closed IDs and reason codes)</option>
               </select>
             </label>
+            <NewPassSelects config={modelConfig} />
           </div>
           <p className="text-xs text-muted-foreground">
             Pick a free OpenRouter model, a model running locally on your Ollama server, or choose{' '}

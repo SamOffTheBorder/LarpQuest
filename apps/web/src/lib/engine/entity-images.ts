@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { checkReferenceUpload, isCharacterType, isUuid } from '@/lib/engine/character-refs';
 import { assertMember, holdsRole } from '@/lib/engine/membership';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
@@ -70,16 +71,22 @@ export async function uploadEntityImage(
   entityId: string,
   storyId: string,
   userId: string,
-  file: { bytes: Uint8Array | ArrayBuffer; contentType: string; extension: string },
+  file: { bytes: Uint8Array },
 ): Promise<EntityReferenceImage> {
   await assertMember(storyId, userId);
+  if (!isUuid(storyId) || !isUuid(entityId)) throw new Error('Reference images attach to a character in this story.');
 
   const supabase = createServiceRoleClient();
-  const storagePath = `${storyId}/${entityId}/${crypto.randomUUID()}.${file.extension}`;
+  const character = await supabase.from('entities').select('id, type').eq('id', entityId).eq('story_id', storyId).maybeSingle();
+  if (character.error !== null || character.data === null || !isCharacterType(character.data.type)) throw new Error('Reference images attach to a character in this story.');
+  // The type and extension come from the bytes, never from the browser's claim.
+  const checked = checkReferenceUpload(file.bytes);
+  if ('error' in checked) throw new Error(checked.error);
+  const storagePath = `${storyId}/${entityId}/${crypto.randomUUID()}.${checked.extension}`;
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)
-    .upload(storagePath, file.bytes, { contentType: file.contentType });
+    .upload(storagePath, file.bytes, { contentType: checked.contentType });
 
   if (uploadError !== null) {
     throw new Error(`Failed to upload reference image: ${uploadError.message}`);
@@ -107,6 +114,7 @@ export async function listEntityImages(entityId: string, storyId: string, userId
     .from('entity_reference_images')
     .select(COLUMNS)
     .eq('entity_id', entityId)
+    .eq('story_id', storyId)
     .order('created_at');
 
   if (error !== null) {

@@ -39,6 +39,9 @@ const state = vi.hoisted(() => ({
   beatCheckBehavior: 'succeed' as 'succeed' | 'throw',
   beatCheckCalls: 0,
   pinned: false,
+  pinnedVersion: 1,
+  versionSchemas: {} as Record<number, unknown>,
+  loadedVersions: [] as { version: number; keys: string[] }[],
   privateReadError: false,
   modelPrompts: [] as { role: string; userPrompt?: string | undefined; systemPrompt?: string }[],
   lastPrivateFlags: null as unknown,
@@ -64,6 +67,26 @@ const state = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
+const illustration = vi.hoisted(() => ({ after: vi.fn(), autoIllustrateChapter: vi.fn() }));
+vi.mock('next/server', () => ({ after: illustration.after }));
+vi.mock('@/lib/engine/chapter-illustration', () => ({ autoIllustrateChapter: illustration.autoIllustrateChapter }));
+const kick = vi.hoisted(() => ({ drain: vi.fn(), extract: vi.fn(), memory: vi.fn() }));
+vi.mock('@/lib/worker/drain', () => ({ drainQueue: kick.drain }));
+vi.mock('@/lib/engine/extraction-worker', () => ({ runOneExtraction: kick.extract }));
+vi.mock('@/lib/engine/memory-worker', () => ({ runOneMemoryJob: kick.memory }));
+vi.mock('./universe-version-loader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./universe-version-loader')>();
+  return {
+    ...actual,
+    loadMergedUniverseVersion: async (...args: Parameters<typeof actual.loadMergedUniverseVersion>) => {
+      const result = await actual.loadMergedUniverseVersion(...args);
+      const types = (result?.entitySchema.entity_types ?? {}) as Record<string, { fields: { key: string }[] }>;
+      state.loadedVersions.push({ version: args[2], keys: types.hero?.fields.map((field) => field.key) ?? [] });
+      return result;
+    },
+  };
+});
 vi.mock('@/lib/auth', () => ({
   requireUser: async () => ({ id: 'user-1' }),
   requireUserForApi: async () => ({ id: 'user-1' }),
@@ -354,13 +377,13 @@ vi.mock('@/lib/supabase/server', () => {
           };
         }
 
-        if (table === 'stories') return { data: { owner_id: state.storyOwnerId, universe_id: state.pinned ? 'universe-private' : null, universe_version: state.pinned ? 1 : null }, error: null };
+        if (table === 'stories') return { data: { owner_id: state.storyOwnerId, universe_id: state.pinned ? 'universe-private' : null, universe_version: state.pinned ? state.pinnedVersion : null }, error: null };
         if (table === 'universes') return { data: { owner_id: state.storyOwnerId }, error: null };
         if (table === 'universe_version_private') {
           return { data: state.pinned ? { validation_rules: [{ id: 'private-rule', source: 'user', severity: 'warn', visibility: 'gm', check: 'Secret check.' }], canon_documents: { source: 'Secret canon.' } } : null, error: state.privateReadError ? { message: 'private read unavailable' } : null };
         }
         if (table === 'universe_versions') {
-          return { data: state.pinned ? { context_policy: { retrieved_chapters: state.retrievedChapters }, entity_schema: { entity_types: {} }, progression_model: 'none', validation_rules: [], canon_bible_summary: null, canon_bible_rules_only: null } : null, error: null };
+          return { data: state.pinned ? { context_policy: { retrieved_chapters: state.retrievedChapters }, entity_schema: state.versionSchemas[builder._filters.version as number] ?? { entity_types: {} }, progression_model: 'none', validation_rules: [], canon_bible_summary: null, canon_bible_rules_only: null } : null, error: null };
         }
         if (table === 'turns') {
           return { data: turnRow(builder._filters.id as string), error: null };
@@ -418,11 +441,13 @@ vi.mock('@/lib/supabase/server', () => {
           return;
         }
 
+        if (table === 'entities') { resolve({ data: [...state.entities.values()], error: null }); return; }
         if (table === 'chapters' && state.recentChapterRows.length > 0) {
           const rows = state.recentChapterRows.filter((row) =>
             builder._nulls.every((column) => (row[column] ?? null) === null),
           );
-          resolve({ data: rows, error: null, count: rows.length });
+          rows.sort((a, b) => Number(b.turn_number) - Number(a.turn_number));
+          resolve({ data: rows.slice(0, 5), error: null, count: rows.length });
           return;
         }
 
@@ -679,6 +704,9 @@ beforeEach(() => {
   state.beatCheckBehavior = 'succeed';
   state.beatCheckCalls = 0;
   state.pinned = false;
+  state.pinnedVersion = 1;
+  state.versionSchemas = {};
+  state.loadedVersions = [];
   state.privateReadError = false;
   state.modelPrompts = [];
   state.lastPrivateFlags = null;
@@ -1091,6 +1119,147 @@ describe('generation duration diagnostics', () => {
   });
 });
 
+describe('post-publish extraction kick', () => {
+  it('schedules the kick via after() on successful publish only', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    illustration.after.mockReset();
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+    await generateTurn(TURN, USER);
+    // one after() for illustration, one for the extraction kick
+    expect(illustration.after).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not schedule anything when generation fails', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    illustration.after.mockReset();
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+    state.narrationBehavior = 'throw';
+    await expect(generateTurn(TURN, USER)).rejects.toThrow();
+    expect(illustration.after).not.toHaveBeenCalled();
+  });
+});
+
+describe('scheduleExtractionKick', () => {
+  beforeEach(() => {
+    illustration.after.mockReset();
+    kick.drain.mockReset().mockResolvedValue({});
+  });
+
+  it('drains extraction then memory inside after()', async () => {
+    const { scheduleExtractionKick } = await import('@/lib/engine/turns');
+    illustration.after.mockImplementation(() => undefined);
+    scheduleExtractionKick('s1');
+    expect(kick.drain).not.toHaveBeenCalled();
+    await (illustration.after.mock.calls[0]![0] as () => Promise<void>)();
+    expect(kick.drain).toHaveBeenCalledTimes(2);
+    // Runner identity and order: extraction first, memory second.
+    kick.drain.mockReset().mockResolvedValue({});
+    kick.extract.mockReset().mockResolvedValue({ claimed: false });
+    kick.memory.mockReset().mockResolvedValue({ claimed: false });
+    const order: string[] = [];
+    kick.drain.mockImplementation(async (runner: () => Promise<unknown>) => {
+      await runner();
+      return {};
+    });
+    kick.extract.mockImplementation(async () => {
+      order.push('extraction');
+      return { claimed: false };
+    });
+    kick.memory.mockImplementation(async () => {
+      order.push('memory');
+      return { claimed: false };
+    });
+    illustration.after.mockClear();
+    scheduleExtractionKick('s1');
+    await (illustration.after.mock.calls[0]![0] as () => Promise<void>)();
+    expect(order).toEqual(['extraction', 'memory']);
+  });
+
+  it('serialises concurrent kicks: runners never interleave', async () => {
+    const { scheduleExtractionKick } = await import('@/lib/engine/turns');
+    // Warm the dynamic-import cache so both kicks resolve the mocked modules.
+    await Promise.all([import('@/lib/worker/drain'), import('@/lib/engine/extraction-worker'), import('@/lib/engine/memory-worker'), import('@/lib/worker/single-flight')]);
+    const events: string[] = [];
+    kick.drain.mockImplementation(async (runner: () => Promise<unknown>) => {
+      await runner();
+      return {};
+    });
+    const slow = (name: string) => async () => {
+      events.push(`${name}:start`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push(`${name}:end`);
+      return { claimed: false };
+    };
+    kick.extract.mockReset().mockImplementation(slow('extraction'));
+    kick.memory.mockReset().mockImplementation(slow('memory'));
+    illustration.after.mockImplementation(() => undefined);
+    scheduleExtractionKick('a');
+    scheduleExtractionKick('b');
+    const [first, second] = illustration.after.mock.calls.map((call) => call[0] as () => Promise<void>);
+    const firstDone = first!();
+    // Let the first kick pass its imports and start draining before the second begins.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    await Promise.all([firstDone, second!()]);
+    expect(events).toEqual([
+      'extraction:start', 'extraction:end', 'memory:start', 'memory:end',
+      'extraction:start', 'extraction:end', 'memory:start', 'memory:end',
+    ]);
+  });
+
+  it('is a no-op when local workers are disabled', async () => {
+    const { scheduleExtractionKick } = await import('@/lib/engine/turns');
+    vi.stubEnv('VERCEL', '1');
+    try {
+      illustration.after.mockImplementation(() => undefined);
+      scheduleExtractionKick('s4');
+      expect(illustration.after).not.toHaveBeenCalled();
+      expect(kick.drain).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('still schedules the drain and cannot throw when after() throws', async () => {
+    const { scheduleExtractionKick } = await import('@/lib/engine/turns');
+    illustration.after.mockImplementation(() => {
+      throw new Error('outside request scope');
+    });
+    expect(() => scheduleExtractionKick('s3')).not.toThrow();
+    await vi.waitFor(() => expect(kick.drain).toHaveBeenCalledTimes(2));
+  });
+
+  it('leaves the publish result unchanged when the drain fails', async () => {
+    const { createSubmission, generateTurn, lockTurn } = await import('@/lib/engine/turns');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    kick.drain.mockRejectedValue(new Error('drain down'));
+    illustration.after.mockImplementation((callback: () => Promise<void>) => {
+      void callback();
+    });
+    await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+    await lockTurn(TURN, USER);
+    const result = await generateTurn(TURN, USER);
+    expect(result.chapterId).toBeTruthy();
+    expect(result.prose).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(error).toHaveBeenCalledWith('post-publish extraction kick failed', expect.anything()),
+    );
+    error.mockRestore();
+  });
+
+  it('never throws and logs when a drain rejects', async () => {
+    const { scheduleExtractionKick } = await import('@/lib/engine/turns');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    illustration.after.mockImplementation(() => undefined);
+    kick.drain.mockRejectedValue(new Error('boom'));
+    expect(() => scheduleExtractionKick('s2')).not.toThrow();
+    await expect((illustration.after.mock.calls[0]![0] as () => Promise<void>)()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('post-publish extraction kick failed', expect.objectContaining({ storyId: 's2' }));
+    error.mockRestore();
+  });
+});
+
 describe('retry', () => {
   it('reuses the original submissions and can succeed', async () => {
     const { createSubmission, lockTurn, generateTurn, retryTurn } = await import(
@@ -1304,6 +1473,24 @@ it('loads private context through the trusted generation path even when a player
   expect(JSON.stringify(report)).not.toMatch(/Secret|secret-entity/);
   expect(JSON.stringify(report)).toContain('A GM-only rule flagged this chapter.');
   expect(JSON.stringify(state.lastPrivateFlags)).toContain('Secret violation.');
+});
+
+it('a story pinned to an older universe version resolves that version with the base fields merged (task 1.3)', async () => {
+  const { createSubmission, generateTurn, lockTurn } = await import('./turns');
+  state.pinned = true;
+  state.pinnedVersion = 1;
+  state.versionSchemas = {
+    1: { entity_types: { hero: { label: 'Hero', character_like: true, fields: [{ key: 'rank', type: 'string' }] } } },
+    2: { entity_types: { hero: { label: 'Hero', character_like: true, fields: [{ key: 'rank', type: 'string' }, { key: 'newer', type: 'string' }] } } },
+  };
+  await createSubmission(TURN, USER, { content: 'I wait.', entityId: null });
+  await lockTurn(TURN, USER);
+  await generateTurn(TURN, USER);
+  expect(state.loadedVersions.length).toBeGreaterThan(0);
+  for (const loaded of state.loadedVersions) {
+    expect(loaded.version).toBe(1);
+    expect(loaded.keys).toEqual(['rank', 'description', 'appearance', 'personality', 'attitudes', 'ambitions', 'backstory', 'notes']);
+  }
 });
 
 it('fails generation explicitly if private rules cannot be loaded', async () => {
@@ -2126,6 +2313,42 @@ describe('creator poll acceptance boundary', () => {
 });
 
 
+describe('option picks in turn generation', () => {
+  it.each(['per_action', 'batch'])('resolves picks through %s and preserves submissions and audits', async (mode) => {
+    const engine = await import('./turns');
+    state.storyModelConfig = { passes: { gatekeeper: mode } };
+    const entityId = '11111111-1111-4111-8111-111111111111';
+    state.entities.set(entityId, { id: entityId, name: 'Gino', type: 'character', status: 'active', data: {}, controlled_by: USER });
+    const chapter = (text: string) => `## Options\n### Gino\n1. ${text}\n2. Hide`;
+    state.recentChapterRows = [
+      { turn_number: 1, prose: chapter('Old live choice') },
+      { turn_number: 5, prose: chapter('Hidden choice'), hidden_at: 'date' },
+      { turn_number: 4, prose: chapter('Archived choice'), archived_at: 'date' },
+      { turn_number: 3, prose: chapter('Rolled choice'), rolled_back_at: 'date' },
+      { turn_number: 2, prose: chapter('Approach the guard') },
+    ];
+    for (let i = 0; i < 3; i++) state.submissions.push({ id: `pick-${i}`, turn_id: TURN, story_id: STORY, user_id: USER,
+      entity_id: entityId, content: '1', proposals: { text: '1' }, take_as_fact: i === 2 });
+    const before = structuredClone(state.submissions);
+    await engine.lockTurn(TURN, USER);
+    await engine.generateTurn(TURN, USER);
+    const prompts = state.modelPrompts.filter((p) => p.role === 'gatekeeper').map((p) => p.userPrompt ?? '');
+    expect(prompts).toHaveLength(mode === 'batch' ? 1 : 2);
+    for (const prompt of prompts) {
+      expect(prompt).toContain('Option 1 (the player replied "1"): Approach the guard');
+      expect(prompt).toContain('Previous options for this character');
+      expect(prompt).toContain('1. Approach the guard');
+      for (const excluded of ['Old live choice', 'Hidden choice', 'Archived choice', 'Rolled choice']) expect(prompt).not.toContain(excluded);
+    }
+    const narrator = state.modelPrompts.find((p) => p.role === 'narrator')?.systemPrompt ?? '';
+    expect(narrator).toContain('proposed: "Option 1 (the player replied "1"): Approach the guard"');
+    expect(state.submissions).toEqual(before);
+    expect(engine.buildProposalSubmissions(before as unknown as Parameters<typeof engine.buildProposalSubmissions>[0], new Set([USER])).map((p) => p.proposal)).toEqual(['1', '1', '1']);
+    expect(state.bypassAudits).toHaveLength(1);
+    expect(state.bypassAudits[0]).toMatchObject({ exception_note: '1' });
+  });
+});
+
 describe('recent-chapters context excludes non-live chapters', () => {
   it('keeps hidden, archived and rolled-back prose out of the narrator prompt', async () => {
     const { lockTurn, generateTurn } = await import('./turns');
@@ -2231,5 +2454,81 @@ describe('creator poll action generation', () => {
       .rejects.toThrow('Poll-origin actions are immutable after confirmation.');
     expect(state.submissions).toEqual(originals);
     expect(state.writes.filter((w) => w.table === 'submissions')).toEqual([]);
+  });
+});
+
+
+describe('Gatekeeper call counts for a 3-action turn (model-call-reduction 0.3)', () => {
+  async function generateThree(gatekeeper: 'batch' | 'per_action') {
+    state.storyModelConfig = { passes: { gatekeeper } };
+    const engine = await import('./turns');
+    for (let i = 0; i < 3; i++) {
+      await engine.createSubmission(TURN, USER, { content: `Action ${i}`, entityId: null, proposal: `Proposal ${i}` });
+    }
+    await engine.lockTurn(TURN, USER);
+    await engine.generateTurn(TURN, USER);
+  }
+
+  it('makes 1 Gatekeeper call under batch', async () => {
+    await generateThree('batch');
+    expect(state.gatekeeperCalls).toBe(1);
+    expect(state.rulings).toHaveLength(3);
+  });
+
+  it('makes 3 Gatekeeper calls under per_action', async () => {
+    await generateThree('per_action');
+    expect(state.gatekeeperCalls).toBe(3);
+    expect(state.rulings).toHaveLength(3);
+  });
+
+  it('parses recorded gatekeeper outputs from the bakeoff fixture through the batch schema', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { gatekeeperBatchSchema } = await import('@/lib/ai/gatekeeper-batch-schema');
+    const fixtures = JSON.parse(readFileSync(join(process.cwd(), 'scripts/bakeoff/fixtures/structured.json'), 'utf8')) as
+      { id: string; contract: string; expected: Record<string, unknown> }[];
+    const recorded = fixtures.filter((f) => f.contract === 'gatekeeper').slice(0, 3);
+    expect(recorded).toHaveLength(3);
+    const ids = recorded.map((f) => f.id);
+    const parsed = gatekeeperBatchSchema(ids).parse({
+      actions: recorded.map((f) => ({ submission_id: f.id, ...f.expected })),
+    });
+    expect(parsed.actions).toHaveLength(3);
+  });
+});
+
+describe('scheduleAutoIllustration', () => {
+  beforeEach(() => {
+    illustration.after.mockReset();
+    illustration.autoIllustrateChapter.mockReset();
+    illustration.autoIllustrateChapter.mockResolvedValue(undefined);
+  });
+
+  it('hands the job to after() inside a request', async () => {
+    const { scheduleAutoIllustration } = await import('@/lib/engine/turns');
+    illustration.after.mockImplementation(() => undefined);
+    scheduleAutoIllustration('c1', 's1');
+    expect(illustration.after).toHaveBeenCalledTimes(1);
+    expect(illustration.autoIllustrateChapter).not.toHaveBeenCalled();
+    await (illustration.after.mock.calls[0]![0] as () => Promise<void>)();
+    expect(illustration.autoIllustrateChapter).toHaveBeenCalledWith('c1', 's1');
+  });
+
+  it('falls back to running detached when after() throws', async () => {
+    const { scheduleAutoIllustration } = await import('@/lib/engine/turns');
+    illustration.after.mockImplementation(() => { throw new Error('outside request scope'); });
+    expect(() => scheduleAutoIllustration('c2', 's2')).not.toThrow();
+    await vi.waitFor(() => expect(illustration.autoIllustrateChapter).toHaveBeenCalledWith('c2', 's2'));
+  });
+
+  it('never throws, even when the illustration job rejects', async () => {
+    const { scheduleAutoIllustration } = await import('@/lib/engine/turns');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    illustration.after.mockImplementation(() => undefined);
+    illustration.autoIllustrateChapter.mockRejectedValue(new Error('boom'));
+    expect(() => scheduleAutoIllustration('c3', 's3')).not.toThrow();
+    await expect((illustration.after.mock.calls[0]![0] as () => Promise<void>)()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('auto chapter illustration failed to start', expect.objectContaining({ chapterId: 'c3' }));
+    error.mockRestore();
   });
 });

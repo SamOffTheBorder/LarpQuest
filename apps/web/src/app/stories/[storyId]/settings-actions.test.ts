@@ -448,3 +448,42 @@ describe('Validator pass switch', () => {
     expect(state.saved?.passes).toEqual({ validator: 'compact' });
   });
 });
+
+describe('New pass keys (model-call-reduction 5.2)', () => {
+  const fields = [
+    ['validatorRulesPass', 'validator_rules', 'code_assist', 'model'],
+    ['moderationPass', 'moderation', 'prefilter', 'model'],
+    ['postPublishPass', 'post_publish', 'bookkeeper', 'separate'],
+  ] as const;
+
+  it.each(fields)('%s stores a non-default value and deletes the key at its default', async (field, key, value, def) => {
+    await updateModelOverridesAction('story-1', { status: 'idle' }, form({ [field]: value }));
+    expect(state.saved?.passes).toEqual({ [key]: value });
+    state.modelConfig = state.saved!;
+    await updateModelOverridesAction('story-1', { status: 'idle' }, form({ [field]: def }));
+    expect(state.saved).not.toHaveProperty('passes');
+  });
+
+  it('stores retrieval vector explicitly instead of deleting it', async () => {
+    await updateModelOverridesAction('story-1', { status: 'idle' }, form({ retrievalPass: 'vector' }));
+    expect(state.saved?.passes).toEqual({ retrieval: 'vector' });
+    state.modelConfig = state.saved!;
+    await updateModelOverridesAction('story-1', { status: 'idle' }, form({ retrievalPass: 'fts' }));
+    expect(state.saved?.passes).toEqual({ retrieval: 'fts' });
+  });
+
+  it('preserves hidden and other keys when none of the new fields are submitted', async () => {
+    state.modelConfig = { passes: { canon: 'combined', gatekeeper: 'batch', post_publish: 'bookkeeper' } };
+    await updateModelOverridesAction('story-1', { status: 'idle' }, form({ retrievalPass: 'hybrid' }));
+    expect(state.saved?.passes).toEqual({ canon: 'combined', gatekeeper: 'batch', post_publish: 'bookkeeper', retrieval: 'hybrid' });
+  });
+
+  it('refuses a player and rejects unknown values', async () => {
+    state.role = 'player';
+    expect((await updateModelOverridesAction('story-1', { status: 'idle' }, form({ retrievalPass: 'fts' }))).status).toBe('error');
+    expect(state.saved).toBeNull();
+    state.role = 'owner';
+    expect((await updateModelOverridesAction('story-1', { status: 'idle' }, form({ moderationPass: 'nope' }))).status).toBe('error');
+    expect(state.saved).toBeNull();
+  });
+});

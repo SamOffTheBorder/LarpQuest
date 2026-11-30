@@ -8,6 +8,7 @@ import { resolveResolutionModel, ResolutionConfigurationError, DIFFICULTIES, OUT
 import { entitySchemaSchema, type EntitySchema, type Field } from './schema';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import { toJson } from '@/lib/supabase/json';
+import { loadMergedUniverseVersion } from './universe-version-loader';
 import type { Database } from '@/lib/supabase/database.types';
 
 type Roll = Database['public']['Tables']['dice_rolls']['Row'];
@@ -208,10 +209,9 @@ async function effectiveSettings(db: Client, storyId: string) {
   const story = checked(await db.from('stories').select('universe_id, universe_version, resolution_model, resolution_config').eq('id', storyId).maybeSingle());
   if (!story) throw new DiceServiceError('not_found');
   if (story.universe_id !== null) {
-    const version = checked(await db.from('universe_versions').select('resolution_model, resolution_config, entity_schema')
-      .eq('universe_id', story.universe_id).eq('version', story.universe_version!).maybeSingle());
+    const version = await loadMergedUniverseVersion(db, story.universe_id, story.universe_version!);
     if (!version) throw new DiceServiceError('not_found');
-    return { model: resolveResolutionModel(version.resolution_model ?? 'none', version.resolution_config ?? {}), schema: entitySchemaSchema.parse(version.entity_schema), readOnly: true };
+    return { model: resolveResolutionModel(version.resolutionModel, version.resolutionConfig), schema: entitySchemaSchema.parse(version.entitySchema), readOnly: true };
   }
   return { model: resolveResolutionModel(story.resolution_model ?? 'none', story.resolution_config ?? {}), schema: null, readOnly: false };
 }

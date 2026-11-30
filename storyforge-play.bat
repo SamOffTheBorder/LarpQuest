@@ -60,7 +60,10 @@ echo [*] Checking Docker...
 docker info >nul 2>nul
 if not errorlevel 1 goto docker_ok
 echo [*] Docker is not running. Trying to start Docker Desktop...
+rem Docker Desktop installs either for all users (Program Files) or for one
+rem user (LocalAppData\Programs\DockerDesktop); look in both.
 if exist "%ProgramFiles%\Docker\Docker\Docker Desktop.exe" start "" "%ProgramFiles%\Docker\Docker\Docker Desktop.exe"
+if exist "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe" start "" "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe"
 set /a DOCKER_TRIES=0
 :wait_docker
 timeout /t 5 /nobreak >nul

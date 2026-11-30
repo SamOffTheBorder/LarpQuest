@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createUsageRecorder } from '@/lib/ai/usage';
+import { withBaseFields } from '@/lib/engine/base-fields';
 import { createUniverse, type UniverseVersion } from '@/lib/engine/universes';
 import { getDraft } from '@/lib/research/drafts';
 import type { DraftDocument, DraftSectionKey } from '@/lib/research/draft';
@@ -70,7 +71,7 @@ export function draftToUniverseVersionInput(draftId: string, name: string, docum
 
   return {
     name,
-    entitySchema: schemaDerivation.entity_schema,
+    entitySchema: withBaseFields(schemaDerivation.entity_schema).schema,
     progressionModel: schemaDerivation.progression_model,
     progressionConfig: schemaDerivation.progression_config,
     validationRules,

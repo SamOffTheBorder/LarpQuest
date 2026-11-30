@@ -6,11 +6,13 @@ import { listEntities } from "@/lib/engine/entities";
 import { isOwner, listMembers } from "@/lib/engine/membership";
 import { StoryNotFoundError } from "@/lib/engine/stories";
 import { searchQuery } from "@/lib/search/text";
+import { illustratorNote } from "@/lib/ai/illustrator-note";
 import { loadChapterImages, imagesStartOpen } from "@/app/stories/[storyId]/chapter-images-data";
 import { ChapterCard } from "@/app/stories/[storyId]/chapter-card";
 import { ChapterNav } from "@/app/stories/[storyId]/chapter-nav";
 import { ChapterReader } from "@/app/stories/[storyId]/chapter-reader";
 import { loadChapterDiceData } from "@/app/stories/[storyId]/chapter-dice-data";
+import { getStoryDiceEnabled } from "@/lib/engine/dice-switch";
 import {
   getRequestRole,
   getRequestStory,
@@ -29,9 +31,10 @@ export default async function ChaptersPage({
   const query = searchQuery((await searchParams).q);
   const user = await getRequestUser();
 
+  let story: Awaited<ReturnType<typeof getRequestStory>>;
   // Gate: any member (getStory checks membership itself).
   try {
-    await getRequestStory(storyId, user.id);
+    story = await getRequestStory(storyId, user.id);
   } catch (error) {
     if (error instanceof StoryNotFoundError) notFound();
     throw error;
@@ -46,9 +49,10 @@ export default async function ChaptersPage({
   ]);
   const isGM = role === "owner" || role === "gm";
 
+  const diceEnabled = await getStoryDiceEnabled(storyId);
   const [chapterEntityIds, chapterDice] = await Promise.all([
     listChapterRelevantEntityIds(storyId, user.id, chapters.map((c) => c.id)),
-    loadChapterDiceData({ storyId, userId: user.id, chapters, members }),
+    diceEnabled ? loadChapterDiceData({ storyId, userId: user.id, chapters, members }) : Promise.resolve(new Map<string, never>()),
   ]);
 
   const chapterImages = await loadChapterImages({ storyId, userId: user.id, chapters, canSeeErrors: isGM });
@@ -101,6 +105,8 @@ export default async function ChaptersPage({
                 diceRolls={chapterDice.get(chapter.id)}
                 images={chapterImages.get(chapter.id) ?? []}
                 imagesStartOpen={imagesStartOpen(chapter.id, newestChapterId)}
+                imageNote={isGM ? illustratorNote(story.modelConfig) : undefined}
+                illustrationEnabled={story.illustrationEnabled}
               />
             ))}
           </div>

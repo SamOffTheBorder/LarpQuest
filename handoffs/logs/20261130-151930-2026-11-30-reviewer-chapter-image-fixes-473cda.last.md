@@ -1,0 +1,1 @@
+Done: review verdict is **CHANGES NEEDED**, with four fix-now findings. Tests and typecheck pass. Done note: [2026-11-30-done-chapter-image-fixes-review.md](/C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-30-done-chapter-image-fixes-review.md). No owner questions.

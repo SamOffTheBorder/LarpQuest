@@ -220,6 +220,10 @@ export const modelConfigSchema = z
       gatekeeper: z.enum(['per_action', 'batch']).optional(),
       validator: z.enum(['standard', 'compact']).optional(),
       canon: z.enum(['separate', 'combined']).optional(),
+      validator_rules: z.enum(['model', 'code_assist']).optional(),
+      retrieval: z.enum(['fts', 'vector', 'hybrid']).optional(),
+      moderation: z.enum(['model', 'prefilter']).optional(),
+      post_publish: z.enum(['separate', 'bookkeeper']).optional(),
     }).strict().optional(),
   }).strict().superRefine((config, ctx) => {
     for (const [tier, model] of Object.entries(config.tiers ?? {}) as [ModelTier, string][]) {
@@ -270,6 +274,36 @@ export const modelConfigSchema = z
   });
 
 export type ModelConfig = z.infer<typeof modelConfigSchema>;
+
+type Passes = NonNullable<ModelConfig['passes']>;
+type ConfigWithPasses = { passes?: Passes | undefined } | null | undefined;
+
+/**
+ * Pure resolvers for the model-call-reduction pass switches. An absent key
+ * (every existing story) resolves to today's behaviour.
+ */
+export function resolveValidatorRules(config: ConfigWithPasses): NonNullable<Passes['validator_rules']> {
+  return config?.passes?.validator_rules ?? 'model';
+}
+export function resolveRetrieval(config: ConfigWithPasses): NonNullable<Passes['retrieval']> {
+  return config?.passes?.retrieval ?? 'vector';
+}
+export function resolveModeration(config: ConfigWithPasses): NonNullable<Passes['moderation']> {
+  return config?.passes?.moderation ?? 'model';
+}
+export function resolvePostPublish(config: ConfigWithPasses): NonNullable<Passes['post_publish']> {
+  return config?.passes?.post_publish ?? 'separate';
+}
+
+/**
+ * Defaults applied to a NEW story's model_config at creation only: the
+ * gatekeeper batches, unless the config already chose a value. Sets nothing
+ * else. Never call this for an existing story.
+ */
+export function withNewStoryPassDefaults<T extends { passes?: Passes | undefined }>(config: T): T {
+  if (config.passes?.gatekeeper !== undefined) return config;
+  return { ...config, passes: { ...config.passes, gatekeeper: 'batch' } };
+}
 
 export interface ModelFormState {
   committed: ModelConfig;

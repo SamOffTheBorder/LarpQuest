@@ -21,11 +21,11 @@ Builder checkpoint 2026-11-22 round 3: natural seeded landmass supports, offshor
 
 ## 2. Phase B — pure TypeScript extraction (after accepted findings)
 
-- [ ] 2.1 (90m) Read `apps/web/AGENTS.md` and installed Next docs; port descriptor types, version registry and integer/RNG utilities into `apps/web/src/lib/world-map/types.ts` (new), `apps/web/src/lib/world-map/random.ts` (new), `apps/web/src/lib/world-map/generate.ts` (new); use `experiments/world-map/FINDINGS.md` (new) fixtures unchanged.
-- [ ] 2.2 (90m) Port terrain/climate/drainage into `apps/web/src/lib/world-map/terrain.ts` (new) and compose through `apps/web/src/lib/world-map/generate.ts` (new); add invariant tests in `apps/web/src/lib/world-map/generate.test.ts` (new).
-- [ ] 2.3 (90m) Port settlements/names/roads into `apps/web/src/lib/world-map/sites.ts` (new), `apps/web/src/lib/world-map/routes.ts` (new) and wire `apps/web/src/lib/world-map/generate.ts` (new); add island/scale/road tests in `apps/web/src/lib/world-map/routes.test.ts` (new).
-- [ ] 2.4 (90m) Port regional refinement to `apps/web/src/lib/world-map/region.ts` (new) and tests to `apps/web/src/lib/world-map/region.test.ts` (new); compare seams and overlays against `experiments/world-map/index.html` (new).
-- [ ] 2.5 (90m) Port pure SVG rendering/style table to `apps/web/src/lib/world-map/render.ts` (new) and `apps/web/src/lib/world-map/styles.ts` (new); add escaping/string-repeat tests to `apps/web/src/lib/world-map/render.test.ts` (new).
+- [x] 2.1 (90m) Read `apps/web/AGENTS.md` and installed Next docs; port descriptor types, version registry and integer/RNG utilities into `apps/web/src/lib/world-map/types.ts` (new), `apps/web/src/lib/world-map/random.ts` (new), `apps/web/src/lib/world-map/generate.ts` (new); use `experiments/world-map/FINDINGS.md` (new) fixtures unchanged.
+- [x] 2.2 (90m) Port terrain/climate/drainage into `apps/web/src/lib/world-map/terrain.ts` (new) and compose through `apps/web/src/lib/world-map/generate.ts` (new); add invariant tests in `apps/web/src/lib/world-map/generate.test.ts` (new).
+- [x] 2.3 (90m) Port settlements/names/roads into `apps/web/src/lib/world-map/sites.ts` (new), `apps/web/src/lib/world-map/routes.ts` (new) and wire `apps/web/src/lib/world-map/generate.ts` (new); add island/scale/road tests in `apps/web/src/lib/world-map/routes.test.ts` (new).
+- [x] 2.4 (90m) Port regional refinement to `apps/web/src/lib/world-map/region.ts` (new) and tests to `apps/web/src/lib/world-map/region.test.ts` (new); compare seams and overlays against `experiments/world-map/index.html` (new).
+- [x] 2.5 (90m) Port pure SVG rendering/style table to `apps/web/src/lib/world-map/render.ts` (new) and `apps/web/src/lib/world-map/styles.ts` (new); add escaping/string-repeat tests to `apps/web/src/lib/world-map/render.test.ts` (new).
 - [ ] 2.6 (90m) Commit fixed canonical expected outputs/digests as source fixtures in `apps/web/src/lib/world-map/fixtures.ts` (new); add Node/browser cross-port and poisoned-ambient-API checks to `apps/web/src/lib/world-map/generate.test.ts` (new), using `experiments/world-map/index.html` (new) and its findings. Record real browser evidence in `experiments/world-map/FINDINGS.md` (new); blocked browser execution is not a pass.
 
 ## 3. Phase C — storage, permissions, history and overrides

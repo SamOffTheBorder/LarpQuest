@@ -12,13 +12,11 @@ export type ImageActionState = {
 
 const initialIdle: ImageActionState = { status: 'idle' };
 
+/** Must stay in step with next.config.ts serverActions.bodySizeLimit (5 x 2 MB plus multipart overhead). */
+const MAX_FILES_PER_UPLOAD = 5;
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
-}
-
-function extensionFor(contentType: string): string {
-  const subtype = contentType.split('/')[1];
-  return subtype !== undefined && subtype.length > 0 ? subtype : 'bin';
 }
 
 export async function uploadEntityImageAction(
@@ -33,15 +31,14 @@ export async function uploadEntityImageAction(
   if (files.length === 0) {
     return { status: 'error', message: 'Choose one or more image files.' };
   }
+  if (files.length > MAX_FILES_PER_UPLOAD) {
+    return { status: 'error', message: `Upload at most ${MAX_FILES_PER_UPLOAD} images at a time.` };
+  }
 
   try {
     await Promise.all(files.map(async (file) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      return uploadEntityImage(entityId, storyId, user.id, {
-        bytes,
-        contentType: file.type,
-        extension: extensionFor(file.type),
-      });
+      return uploadEntityImage(entityId, storyId, user.id, { bytes });
     }));
   } catch (error) {
     return { status: 'error', message: errorMessage(error) };

@@ -64,6 +64,11 @@ import {
   MODEL_TIER_ROLES,
   LEGACY_DEFAULT_MODELS,
   mergeModelPreset,
+  resolveValidatorRules,
+  resolveRetrieval,
+  resolveModeration,
+  resolvePostPublish,
+  withNewStoryPassDefaults,
   resolveInheritedModel,
   reconcileModelFormState,
   countTierOverrides,
@@ -482,5 +487,51 @@ describe('voice_caster role', () => {
   it.each(['provider/model:free', 'claude-code/sonnet', 'ollama/llama3'])('accepts the %s route', (model) => {
     expect(modelConfigSchema.safeParse({ voice_caster: model }).success).toBe(true);
     expect(resolveModel('voice_caster', { voice_caster: model }).model).toBe(model);
+  });
+});
+
+
+describe('model-call-reduction pass keys (0.1)', () => {
+  it.each([
+    ['validator_rules', ['model', 'code_assist']],
+    ['retrieval', ['fts', 'vector', 'hybrid']],
+    ['moderation', ['model', 'prefilter']],
+    ['post_publish', ['separate', 'bookkeeper']],
+  ] as const)('%s accepts its values, rejects others, and may be absent', (key, values) => {
+    expect(modelConfigSchema.parse({ passes: {} })).toEqual({ passes: {} });
+    for (const value of values) expect(modelConfigSchema.parse({ passes: { [key]: value } })).toEqual({ passes: { [key]: value } });
+    expect(modelConfigSchema.safeParse({ passes: { [key]: 'nonsense' } }).success).toBe(false);
+  });
+  it('still rejects unknown pass keys', () => {
+    expect(modelConfigSchema.safeParse({ passes: { retrieval: 'fts', unknown_pass: 'x' } }).success).toBe(false);
+  });
+  it('resolvers return today behaviour for an existing-shaped config and the set value otherwise', () => {
+    for (const config of [undefined, null, {}, { passes: {} }, { passes: { gatekeeper: 'batch' as const } }]) {
+      expect(resolveValidatorRules(config)).toBe('model');
+      expect(resolveRetrieval(config)).toBe('vector');
+      expect(resolveModeration(config)).toBe('model');
+      expect(resolvePostPublish(config)).toBe('separate');
+    }
+    const set = { passes: { validator_rules: 'code_assist', retrieval: 'fts', moderation: 'prefilter', post_publish: 'bookkeeper' } as const };
+    expect(resolveValidatorRules(set)).toBe('code_assist');
+    expect(resolveRetrieval(set)).toBe('fts');
+    expect(resolveModeration(set)).toBe('prefilter');
+    expect(resolvePostPublish(set)).toBe('bookkeeper');
+  });
+});
+
+describe('withNewStoryPassDefaults (0.2)', () => {
+  it('sets only gatekeeper batch when absent', () => {
+    expect(withNewStoryPassDefaults({})).toEqual({ passes: { gatekeeper: 'batch' } });
+    expect(withNewStoryPassDefaults({ passes: { canon: 'combined' } })).toEqual({ passes: { canon: 'combined', gatekeeper: 'batch' } });
+  });
+  it('keeps an explicit gatekeeper value and never adds retrieval', () => {
+    expect(withNewStoryPassDefaults({ passes: { gatekeeper: 'per_action' } })).toEqual({ passes: { gatekeeper: 'per_action' } });
+    expect(withNewStoryPassDefaults({ passes: {} }).passes).not.toHaveProperty('retrieval');
+  });
+  it('does not mutate its input', () => {
+    const input = { passes: { validator: 'compact' as const } };
+    withNewStoryPassDefaults(input);
+    expect(input).toEqual({ passes: { validator: 'compact' } });
   });
 });

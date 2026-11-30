@@ -2,7 +2,7 @@
 
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import Link from 'next/link';
-import { SettingsIcon, LogOutIcon, ChevronDownIcon, WalletIcon, UserIcon, KeyIcon, RadioIcon } from 'lucide-react';
+import { SettingsIcon, LogOutIcon, ChevronDownIcon, WalletIcon, GaugeIcon, UserIcon, KeyIcon, RadioIcon, UsersIcon } from 'lucide-react';
 
 import { signOutAction } from '@/lib/auth-actions';
 import { cn } from '@/lib/utils';
@@ -37,6 +37,13 @@ export function UserMenu({ displayName }: { displayName: string }) {
               Spending
             </MenuPrimitive.Item>
             <MenuPrimitive.Item
+              render={<Link href="/settings/usage" />}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+            >
+              <GaugeIcon className="size-4" />
+              Usage
+            </MenuPrimitive.Item>
+            <MenuPrimitive.Item
               render={<Link href="/settings/openrouter" />}
               className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
             >
@@ -56,6 +63,13 @@ export function UserMenu({ displayName }: { displayName: string }) {
             >
               <RadioIcon className="size-4" />
               Creator mode
+            </MenuPrimitive.Item>
+            <MenuPrimitive.Item
+              render={<Link href="/settings/characters" />}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+            >
+              <UsersIcon className="size-4" />
+              My characters
             </MenuPrimitive.Item>
             <MenuPrimitive.Separator className="my-1 h-px bg-border" />
             <MenuPrimitive.Item

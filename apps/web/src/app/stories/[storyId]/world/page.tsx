@@ -5,10 +5,16 @@ import { isOwner, listMembers } from '@/lib/engine/membership';
 import { StoryNotFoundError, getStory } from '@/lib/engine/stories';
 import { listWorldAdvisorRequests } from '@/lib/engine/world-advisor';
 import { getArcPlan, getArcPlanDraft } from '@/lib/engine/world-authoring';
+import { listStoryPlanEdits } from '@/lib/engine/story-plan-history';
+import { PlanHistory } from '@/app/stories/[storyId]/world/plan-history';
 import { WorldAdvisorPanel } from '@/app/stories/[storyId]/world/world-advisor-panel';
 import { CanonFactForm } from '@/app/stories/[storyId]/world/canon-fact-form';
 import { ArcPlanEditor, ArcPlanView, ArmedBeatsPanel } from '@/app/stories/[storyId]/world/arc-plan';
 import { SchemaEditor } from '@/app/stories/[storyId]/world/schema-editor';
+import { publicPremise } from '@/lib/engine/public-premise';
+import { rawPremiseSections } from '@/lib/engine/premise-sections';
+import { PremiseCard } from '@/app/stories/[storyId]/world/premise-card';
+import { PremiseEditor } from '@/app/stories/[storyId]/world/premise-editor';
 import { getUniverseVersion } from '@/lib/engine/universes';
 import { previewModel } from '@/lib/ai/roles';
 
@@ -32,6 +38,17 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
     getArcPlanDraft(storyId, user.id).catch(() => null),
   ]);
   const isGM = owner || members.some((member) => member.userId === user.id && member.role === 'gm');
+  const premise = publicPremise(story.worldLedger);
+  // GM-only: premise and arc plan hold GM-private text, so a player's page never queries this.
+  let planEdits: Awaited<ReturnType<typeof listStoryPlanEdits>> = [];
+  let historyUnavailable = false;
+  if (isGM) {
+    try {
+      planEdits = await listStoryPlanEdits(storyId, user.id);
+    } catch {
+      historyUnavailable = true;
+    }
+  }
 
   // Entity types come from the pinned universe version, so the editor offers
   // exactly the types this world defines and never a hardcoded list.
@@ -58,6 +75,7 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
 
       <section id="canon-plan" className="flex scroll-mt-4 flex-col gap-6">
         <h2 className="text-lg font-semibold">Canon &amp; plan</h2>
+        <PremiseCard premise={premise} storyTitle={story.title} isGM={isGM} />
         <ArcPlanView plan={arcPlan} />
         <WorldAdvisorPanel storyId={storyId} requests={requests} isGM={isGM} />
       </section>
@@ -65,6 +83,10 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
       {isGM && (
         <section id="author" className="flex scroll-mt-4 flex-col gap-6">
           <h2 className="text-lg font-semibold">Author</h2>
+          <PremiseEditor
+            storyId={storyId}
+            values={rawPremiseSections(story.worldLedger)}
+          />
           <CanonFactForm storyId={storyId} />
           {entityTypes.length > 0 && (
             <>
@@ -88,6 +110,11 @@ export default async function WorldPage({ params }: { params: Promise<{ storyId:
             storyId={storyId}
             plan={arcPlan.length > 0 ? arcPlan : (arcPlanDraft ?? [])}
           />
+          {historyUnavailable ? (
+            <p className="text-sm text-muted-foreground">History unavailable.</p>
+          ) : (
+            <PlanHistory edits={planEdits} />
+          )}
         </section>
       )}
     </main>

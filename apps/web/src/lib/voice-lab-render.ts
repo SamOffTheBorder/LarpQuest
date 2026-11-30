@@ -31,6 +31,7 @@ type VoiceLabStorySnapshot = {
   storyId: string;
   title: string;
   syncedAt: string;
+  speakerTags?: unknown;
   characters: Array<{
     entityId: string;
     name: string;
@@ -53,10 +54,10 @@ async function responseError(response: Response, fallback: string): Promise<Erro
 }
 
 /** Sync the authorized StoryForge roster into the local Voice Lab service. */
-export async function syncVoiceLabStory(storyId: string): Promise<void> {
+export async function syncVoiceLabStory(storyId: string, chapterId?: string): Promise<unknown> {
   let snapshotResponse: Response;
   try {
-    snapshotResponse = await fetch(`/api/stories/${encodeURIComponent(storyId)}/voice-lab/snapshot`, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    snapshotResponse = await fetch(`/api/stories/${encodeURIComponent(storyId)}/voice-lab/snapshot${chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
   } catch {
     throw new Error('Voice Lab is unavailable. Start the Voice Lab launcher, then try again.');
   }
@@ -85,17 +86,18 @@ export async function syncVoiceLabStory(storyId: string): Promise<void> {
     throw new Error('Voice Lab is unavailable. Start the Voice Lab launcher, then try again.');
   }
   if (!syncResponse.ok) throw await responseError(syncResponse, 'Voice Lab roster synchronization failed.');
+  return snapshot.speakerTags ?? null;
 }
 
 export async function startVoiceLabRender(chapterId: string, markdown: string, storyId?: string, chapterLabel?: string): Promise<VoiceLabRenderJob> {
-  if (storyId) await syncVoiceLabStory(storyId);
+  const speakerTags = storyId ? await syncVoiceLabStory(storyId, chapterId) : null;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
   try {
     const response = await fetch('http://localhost:8000/storyforge-render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chapter_id: chapterId, markdown, ...(storyId ? { story_id: storyId } : {}), ...(chapterLabel ? { chapter_label: chapterLabel } : {}) }),
+      body: JSON.stringify({ chapter_id: chapterId, markdown, speaker_tags: speakerTags, ...(storyId ? { story_id: storyId } : {}), ...(chapterLabel ? { chapter_label: chapterLabel } : {}) }),
       signal: controller.signal,
     });
     if (!response.ok) throw await responseError(response, 'Voice Lab rejected the render request.');
@@ -157,6 +159,55 @@ export function postVoiceLabPause(
   return true;
 }
 
+export const VOICE_LAB_IMAGES_MESSAGE = 'storyforge:voice-lab-chapter-images';
+
+export interface VoiceLabImagesPayload {
+  chapters: Record<string, {
+    images: Array<{ id: string; order: number; status: 'queued' | 'complete' | 'failed'; url: string | null }>;
+    done: number;
+    total: number;
+    failed: number;
+  }>;
+}
+
+/** Strict shape check for the chapter-images payload; returns a clean copy or null. Used by the host; the frame has its own copy. */
+export function parseVoiceLabImagesPayload(value: unknown): VoiceLabImagesPayload | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const rawChapters = (value as { chapters?: unknown }).chapters;
+  if (!rawChapters || typeof rawChapters !== 'object' || Array.isArray(rawChapters)) return null;
+  const chapters: VoiceLabImagesPayload['chapters'] = {};
+  for (const [chapterId, raw] of Object.entries(rawChapters)) {
+    const c = raw as { images?: unknown; done?: unknown; total?: unknown; failed?: unknown } | null;
+    if (!c || !Array.isArray(c.images)) return null;
+    const nums = [c.done, c.total, c.failed];
+    if (!nums.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) return null;
+    const images: VoiceLabImagesPayload['chapters'][string]['images'] = [];
+    for (const img of c.images as unknown[]) {
+      const i = img as { id?: unknown; order?: unknown; status?: unknown; url?: unknown } | null;
+      if (!i || typeof i.id !== 'string' || typeof i.order !== 'number' || !Number.isInteger(i.order)) return null;
+      if (i.status !== 'queued' && i.status !== 'complete' && i.status !== 'failed') return null;
+      if (!(i.url === null || typeof i.url === 'string')) return null;
+      images.push({ id: i.id, order: i.order, status: i.status, url: i.url });
+    }
+    chapters[chapterId] = { images, done: c.done as number, total: c.total as number, failed: c.failed as number };
+  }
+  return { chapters };
+}
+
+/** Send the latest image batches to the frame. Never uses a wildcard target origin; refuses a malformed payload. */
+export function postVoiceLabImages(
+  target: { postMessage: (message: unknown, targetOrigin: string) => void } | null | undefined,
+  origin: string,
+  storyId: string,
+  payload: unknown,
+): boolean {
+  if (!target || !origin || origin === '*') return false;
+  const parsed = parseVoiceLabImagesPayload(payload);
+  if (!parsed) return false;
+  target.postMessage({ type: VOICE_LAB_IMAGES_MESSAGE, storyId, chapters: parsed.chapters }, origin);
+  return true;
+}
+
 /**
  * Decides whether a ready message should trigger a refresh. At most one refresh per gate (one gate per iframe load),
  * and only once the roster is synced, so a refresh can never lead to another ready-driven refresh.
@@ -169,5 +220,55 @@ export function createReadyRefreshGate(): { onReady: (synced: boolean) => boolea
       used = true;
       return true;
     },
+  };
+}
+
+/** Fast poll while any image is queued; slow poll otherwise so batches started after the Voice Lab opened are found. */
+export const IMAGE_POLL_FAST_MS = 4000;
+export const IMAGE_POLL_IDLE_MS = 30_000;
+/** The idle poll fetches freshly signed URLs; the host swaps them in once the kept ones near expiry (IMAGE_URL_KEEP_MS). */
+export function nextImagePollDelay(anyQueued: boolean): number {
+  return anyQueued ? IMAGE_POLL_FAST_MS : IMAGE_POLL_IDLE_MS;
+}
+
+/** The 50 min window assumes the server signs fresh URLs on every request (true today; revisit if signing is cached). */
+/** Signed URLs last 1 h (chapter-images-data.ts); a kept URL is replaced once it is this old, well before expiry. */
+export const IMAGE_URL_KEEP_MS = 50 * 60_000;
+
+/** imageId -> the URL last sent to the frame and when it was first seen. */
+export type KeptImageUrls = Map<string, { url: string; since: number }>;
+
+/**
+ * Each poll re-signs every image, and every signature differs, so the raw payload would change every poll. Keep an
+ * image's earlier URL while it is complete, still the same image, and younger than IMAGE_URL_KEEP_MS. Returns a new
+ * payload and the next kept map (images no longer present are dropped). Pure.
+ */
+const urlPath = (url: string): string => url.split('?')[0]!;
+
+export function keepStableImageUrls(kept: KeptImageUrls, payload: VoiceLabImagesPayload, nowMs: number): { payload: VoiceLabImagesPayload; kept: KeptImageUrls } {
+  const next: KeptImageUrls = new Map();
+  const chapters: VoiceLabImagesPayload['chapters'] = {};
+  for (const [chapterId, chapter] of Object.entries(payload.chapters)) {
+    chapters[chapterId] = {
+      ...chapter,
+      images: chapter.images.map((image) => {
+        if (image.status !== 'complete' || image.url === null) return image;
+        const old = kept.get(image.id);
+        const entry = old && nowMs - old.since < IMAGE_URL_KEEP_MS && urlPath(old.url) === urlPath(image.url) ? old : { url: image.url, since: nowMs };
+        next.set(image.id, entry);
+        return entry.url === image.url ? image : { ...image, url: entry.url };
+      }),
+    };
+  }
+  return { payload: { chapters }, kept: next };
+}
+
+/** Lets one async job run at a time; a call made while it is running is skipped (returns undefined). */
+export function createInFlightGuard(): <T>(job: () => Promise<T>) => Promise<T | undefined> {
+  let running = false;
+  return async <T,>(job: () => Promise<T>): Promise<T | undefined> => {
+    if (running) return undefined;
+    running = true;
+    try { return await job(); } finally { running = false; }
   };
 }

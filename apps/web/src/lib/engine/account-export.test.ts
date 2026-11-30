@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   reports: [] as Record<string, unknown>[],
   usageLog: [] as Record<string, unknown>[],
   apiKeys: [] as Record<string, unknown>[],
+  library: [] as Record<string, unknown>[],
+  libraryImages: [] as Record<string, unknown>[],
 }));
 
 vi.mock('server-only', () => ({}));
@@ -46,6 +48,8 @@ vi.mock('@/lib/supabase/server', () => {
           story_reports: state.reports,
           usage_log: state.usageLog,
           api_keys: state.apiKeys,
+          profile_characters: state.library,
+          profile_character_images: state.libraryImages,
         };
 
         const rows = (tableData[table] ?? []).filter((row) => row[filterKey] === filterValue);
@@ -76,6 +80,8 @@ beforeEach(() => {
   state.reports.length = 0;
   state.usageLog.length = 0;
   state.apiKeys.length = 0;
+  state.library.length = 0;
+  state.libraryImages.length = 0;
 });
 
 describe('requestAccountExport', () => {
@@ -93,6 +99,7 @@ describe('requestAccountExport', () => {
     expect(result.reportsFiled).toEqual([]);
     expect(result.usageHistory).toEqual([]);
     expect(result.apiKeys).toEqual([]);
+    expect(result.characterLibrary).toEqual([]);
     expect(result.userId).toBe(USER);
   });
 
@@ -191,5 +198,30 @@ describe('requestAccountExport', () => {
     expect(result.submissions[0]?.content).toBe('Mine.');
     expect(JSON.stringify(result)).not.toContain('Theirs.');
     expect(JSON.stringify(result)).not.toContain(OTHER_USER);
+  });
+
+  it('includes the user character library with image paths, and not another user library', async () => {
+    state.library.push(
+      { id: 'lib-mine', user_id: USER, name: 'Wren Alder', data: { description: 'Quiet.' }, updated_at: '2026-11-26T00:00:00Z' },
+      { id: 'lib-other', user_id: OTHER_USER, name: 'Hidden Person', data: { description: 'Secret.' }, updated_at: '2026-11-26T00:00:00Z' },
+    );
+    state.libraryImages.push(
+      { character_id: 'lib-mine', user_id: USER, storage_path: `${USER}/lib-mine/a.png` },
+      { character_id: 'lib-other', user_id: OTHER_USER, storage_path: `${OTHER_USER}/lib-other/b.png` },
+    );
+
+    const result = await requestAccountExport(USER);
+
+    expect(result.characterLibrary).toEqual([
+      {
+        id: 'lib-mine',
+        name: 'Wren Alder',
+        data: { description: 'Quiet.' },
+        updatedAt: '2026-11-26T00:00:00Z',
+        imagePaths: [`${USER}/lib-mine/a.png`],
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain('Hidden Person');
+    expect(JSON.stringify(result)).not.toContain(`${OTHER_USER}/`);
   });
 });

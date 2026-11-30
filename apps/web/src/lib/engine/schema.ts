@@ -109,6 +109,8 @@ export type FieldType = Field['type'];
 const entityTypeSchema = z.object({
   label: z.string().min(1),
   fields: z.array(fieldSchema),
+  /** Marks a character-like type; base character fields are merged into it (profile-character-library D2). */
+  character_like: z.boolean().optional(),
 });
 
 export const entitySchemaSchema = z.object({

@@ -323,6 +323,13 @@ describe('action mode turning-point marker prompt wiring', () => {
   });
 });
 
+it('instructs campaign chapters to resolve number choices and label option blocks', () => {
+  const prompt = resolveTurnMode('action').systemPrompt({ ...DEFAULT_STORY_CONTEXT, chapterFormat: 'campaign' });
+  expect(prompt).toContain('picks from that character\'s ## Options in the previous chapter');
+  expect(prompt).toContain('copy the chosen option into the Player choices line');
+  expect(prompt).toContain('### <character name> followed by the numbered list');
+});
+
 describe('Phase 7 turn modes', () => {
   const newModeNames = ['action', 'scene', 'investigation', 'dialogue', 'montage'] as const;
 

@@ -135,7 +135,7 @@ function proposalToState(
     status: 'proposed',
     reasoning: proposal.reasoning,
     operations: proposal.operations,
-    warnings: schemaEditWarnings(proposal.operations),
+    warnings: schemaEditWarnings(proposal.operations, entitySchema),
     model,
   };
 }

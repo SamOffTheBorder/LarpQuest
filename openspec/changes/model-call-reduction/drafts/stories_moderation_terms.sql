@@ -1,3 +1,9 @@
+-- SUPERSEDED 2026-11-24 by drafts/story_moderation_terms.sql. DO NOT APPLY.
+-- Reason: GM-only data must not be a column on stories (RLS does not hide
+-- columns; see openspec/changes/database-privacy-hardening/design.md), and
+-- the terms must be frozen into the turn's moderation claim. Kept for the
+-- review record only (no deletes).
+--
 -- DRAFT ONLY (model-call-reduction, Slice 3, last task; owner decision 7).
 -- Not a migration.
 -- Implementer: copy into supabase/migrations/<timestamp>_stories_moderation_terms.sql

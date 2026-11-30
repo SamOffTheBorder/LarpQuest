@@ -15,6 +15,7 @@ import { createBudgetGuard } from '@/lib/ai/spend';
 import { getStory } from '@/lib/engine/stories';
 import { createEntity } from '@/lib/engine/entities';
 import { buildEntityDataValidator } from '@/lib/engine/schema';
+import { withBaseFields } from '@/lib/engine/base-fields';
 import type { EntityData } from '@/lib/engine/context';
 import { assertUnusedCampaignTarget, entityBlockToData, pinStoryToUniverse, type CampaignImportProgress } from './campaign-importer';
 import { syncCampaignSupplementalContent } from './campaign-supplemental';
@@ -70,6 +71,9 @@ export async function importConfiguredCampaign(
   const sinks = plan.configuredSinks;
   if (plan.mode !== 'configured' || sinks === undefined || plan.universeOptions === null) throw new ConfiguredPlanRequiredError();
   const options = plan.universeOptions;
+  // Merge the base character fields first, so entity data is validated against
+  // the same schema createUniverse will store (profile-character-library D3).
+  const entitySchema = withBaseFields(options.entitySchema).schema;
 
   // Validate every entity before any target check, model call or write.
   onProgress?.({ phase: 'entity validation' });
@@ -79,7 +83,7 @@ export async function importConfiguredCampaign(
   ];
   for (const entry of entries) {
     let valid = false;
-    try { valid = buildEntityDataValidator(options.entitySchema, entry.type).safeParse(entry.data).success; } catch { valid = false; }
+    try { valid = buildEntityDataValidator(entitySchema, entry.type).safeParse(entry.data).success; } catch { valid = false; }
     if (!valid) {
       throw new Error(`Invalid entity ${entry.name} (${entry.sourcePath}) of type ${entry.type}: it does not match the configured schema.`);
     }
@@ -93,6 +97,7 @@ export async function importConfiguredCampaign(
   onProgress?.({ phase: 'universe creation' });
   const universeVersion = await createUniverse(ownerId, {
     ...options,
+    entitySchema,
     canonBible: buildCampaignCanonBible(sinks.publicCanonSources),
     ...(privateDocuments.length > 0 ? { privateCanonBible: buildPrivateCanonBible(privateDocuments) } : {}),
     validationRules: sinks.rules as unknown as Record<string, unknown>[],

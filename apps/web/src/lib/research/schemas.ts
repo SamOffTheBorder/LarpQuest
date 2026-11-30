@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { subscriptionChoiceSchema } from '@/lib/ai/roles';
+import { registeredProgressionModels } from '@/lib/engine/progression-models';
 import { entitySchemaSchema } from '@/lib/engine/schema';
 
 /**
@@ -91,7 +92,9 @@ export type TimelineResult = z.infer<typeof timelineResultSchema>;
  */
 export const schemaDerivationResultSchema = z.object({
   entity_schema: entitySchemaSchema,
-  progression_model: z.string().min(1),
+  progression_model: z.string().min(1).refine((slug) => registeredProgressionModels().includes(slug), {
+    message: 'progression_model must be one of the registered progression model slugs',
+  }),
   progression_config: z.record(z.string(), z.unknown()).default({}),
 });
 

@@ -1,0 +1,1 @@
+Done: re-review found five fix-now issues. R2’s duplicate race is closed; R1, R3 and R4 remain partly unresolved. Results are in the [done note](/C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-voice-lab-quirks-rereview.md). No owner questions.

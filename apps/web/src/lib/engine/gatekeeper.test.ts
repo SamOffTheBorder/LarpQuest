@@ -447,6 +447,16 @@ function normalizeFences(prompt: string): string {
   return prompt.replace(/id="[a-f0-9]{16}"/g, 'id="NONCE"');
 }
 
+it('adds previous options only when provided, as an untrusted per-action section', async () => {
+  const { gatekeeperPromptParts, gatekeeperBatchPromptParts } = await import('./gatekeeper');
+  const args = retryArgs();
+  const base = gatekeeperPromptParts(args);
+  expect(gatekeeperPromptParts({ ...args, previousOptions: '  ' })).toEqual(base);
+  const withOptions = gatekeeperPromptParts({ ...args, previousOptions: '1. Go' });
+  expect(withOptions.sections.find((section) => section.heading === 'Previous options for this character')).toEqual({ heading: 'Previous options for this character', untrusted: 'A bare number or "n"/"and" list in the proposal is a pick from this list.\n1. Go' });
+  expect(gatekeeperBatchPromptParts([{ submissionId: 'one', parts: withOptions }]).sections).toContainEqual(withOptions.sections[1]);
+});
+
 it('renders exactly the hashed pre-fence parts, preserving all fields and fresh physical fence ids', async () => {
   const { gatekeeperPromptParts, buildGatekeeperPrompt } = await import('./gatekeeper');
   const { untrustedSections } = await import('@/lib/ai/untrusted');
@@ -601,7 +611,7 @@ describe('batch Gatekeeper adapter', () => {
 
 it('adapts an enabled check and keeps the winning provenance', async () => {
   Object.assign(state.verdictToReturn, { uncertain: true, check_key: 'focus', difficulty_tier: 'standard' });
-  const result = await evaluateProposal({ ...retryArgs(), checks: { keys: ['focus'], tiers: ['standard'], guidance: 'Use the catalog.' } });
+  const result = await evaluateProposal({ ...retryArgs(), diceEnabled: true, checks: { keys: ['focus'], tiers: ['standard'], guidance: 'Use the catalog.' } });
   expect(result.check).toEqual({ key: 'focus', tier: 'standard' });
   expect(result.checkUnavailable).toBe(false);
   expect(state.rulings[0]?.verdict).toMatchObject({ uncertain: true, check_key: 'focus', difficulty_tier: 'standard' });
@@ -616,19 +626,19 @@ describe('check-enabled adjudication', () => {
   const checks = { keys: ['focus'], tiers: ['standard'], guidance: 'Use the catalog.' };
   it('keeps empty catalogs identical and changes identity for catalog changes', async () => {
     const { gatekeeperPromptParts, buildGatekeeperPrompt } = await import('./gatekeeper');
-    const a = retryArgs(); const b = { ...a, checks: { ...checks, keys: [] } };
+    const a = retryArgs(); const b = { ...a, diceEnabled: true, checks: { ...checks, keys: [] } };
     expect(gatekeeperPromptParts(a)).toEqual(gatekeeperPromptParts(b));
     expect(normalizeFences(buildGatekeeperPrompt(a))).toBe(normalizeFences(buildGatekeeperPrompt(b)));
     const first = await evaluateProposal(a); expect(await evaluateProposal(b)).toEqual(first);
     expect(first.check).toBeNull(); expect(first.checkUnavailable).toBe(false);
-    const enabled = { ...a, checks }; const e = await evaluateProposal(enabled);
+    const enabled = { ...a, checks, diceEnabled: true }; const e = await evaluateProposal(enabled);
     expect(await evaluateProposal(enabled)).toEqual(e);
     const variants = [{ ...checks, keys: [...checks.keys, 'other'] }, { ...checks, tiers: ['different'] }, { ...checks, guidance: 'Different' }];
-    const results = await Promise.all(variants.map((c) => evaluateProposal({ ...a, checks: c })));
+    const results = await Promise.all(variants.map((c) => evaluateProposal({ ...a, checks: c, diceEnabled: true })));
     expect(new Set([e.inputHash, ...results.map((r) => r.inputHash)]).size).toBe(4);
   });
   it('handles rejection, suppression and exhausted parsing', async () => {
-    const a = { ...retryArgs(), checks };
+    const a = { ...retryArgs(), checks, diceEnabled: true };
     Object.assign(state.verdictToReturn, { verdict: 'reject', uncertain: true, check_key: 'focus', difficulty_tier: 'standard' });
     const rejected = await evaluateProposal(a); expect(rejected.check).toBeNull(); expect(rejected.checkUnavailable).toBe(false);
     const suppressed = await evaluateProposal({ ...a, submissionId: 'suppressed', canonExceptions: [{ ruleId: 'gatekeeper.proposal', entityId: null, capabilityId: null }] });
@@ -639,13 +649,13 @@ describe('check-enabled adjudication', () => {
   });
   it('returns the saved winner metadata and check on a race and reuse', async () => {
     state.raceWinner = { id: 'winner', adjudication_revision: 7, mode: 'batch', source: 'model', verdict: { verdict: 'allow', reasoning: 'Winner', uncertain: true, check_key: 'focus', difficulty_tier: 'standard' } };
-    const a = { ...retryArgs(), checks }; const first = await evaluateProposal(a);
+    const a = { ...retryArgs(), checks, diceEnabled: true }; const first = await evaluateProposal(a);
     expect(first).toMatchObject({ rulingId: 'winner', revision: 7, mode: 'batch', source: 'model', check: { key: 'focus', tier: 'standard' }, checkUnavailable: false });
     expect(await evaluateProposal(a)).toEqual(first); expect(state.callStructuredCalls).toBe(1);
   });
   it('uses each catalog in a mixed batch and per-action fallback', async () => {
     const { evaluateProposals } = await import('./gatekeeper');
-    const a = { ...retryArgs(), submissionId: 'one', checks }; const b = { ...retryArgs(), submissionId: 'two' };
+    const a = { ...retryArgs(), submissionId: 'one', checks, diceEnabled: true }; const b = { ...retryArgs(), submissionId: 'two' };
     await evaluateProposals([b, a]);
     const schema = state.requests[0]!.schema as { safeParse: (v: unknown) => { success: boolean } };
     const verdict = { verdict: 'allow', reasoning: 'ok', uncertain: true, check_key: 'focus', difficulty_tier: 'standard' };
@@ -658,7 +668,29 @@ describe('check-enabled adjudication', () => {
   });
   it('propagates mixed batch transport failure without saving', async () => {
     const { evaluateProposals } = await import('./gatekeeper'); state.shouldThrowTransportError = true;
-    await expect(evaluateProposals([{ ...retryArgs(), checks }, { ...retryArgs(), submissionId: 'two' }])).rejects.toThrow('network down');
+    await expect(evaluateProposals([{ ...retryArgs(), checks, diceEnabled: true }, { ...retryArgs(), submissionId: 'two' }])).rejects.toThrow('network down');
     expect(state.rulings).toEqual([]); expect(state.callStructuredCalls).toBe(1);
+  });
+});
+
+describe('dice off adds no check material', () => {
+  const checks = { keys: ['focus'], tiers: ['standard'], guidance: 'Use the catalog.' };
+  it('drops the catalog from prompt parts, identity and the request when diceEnabled is absent or false', async () => {
+    const { gatekeeperPromptParts, buildGatekeeperPrompt } = await import('./gatekeeper');
+    const a = retryArgs();
+    for (const flag of [undefined, false]) {
+      const withChecks = { ...a, checks, ...(flag === undefined ? {} : { diceEnabled: flag }) };
+      expect(gatekeeperPromptParts(withChecks)).toEqual(gatekeeperPromptParts(a));
+      expect(normalizeFences(buildGatekeeperPrompt(withChecks))).toBe(normalizeFences(buildGatekeeperPrompt(a)));
+      expect(gatekeeperPromptParts(withChecks).systemPrompt).not.toContain('When a check is appropriate');
+    }
+    Object.assign(state.verdictToReturn, { uncertain: true, check_key: 'focus', difficulty_tier: 'standard' });
+    const off = await evaluateProposal({ ...a, checks });
+    expect(off.check).toBeNull(); expect(off.checkUnavailable).toBe(false);
+    expect(String(state.requests.at(-1)!.systemPrompt)).not.toContain('When a check is appropriate');
+  });
+  it('still offers checks when diceEnabled is true', async () => {
+    const { gatekeeperPromptParts } = await import('./gatekeeper');
+    expect(gatekeeperPromptParts({ ...retryArgs(), checks, diceEnabled: true }).systemPrompt).toContain('When a check is appropriate');
   });
 });

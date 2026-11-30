@@ -39,7 +39,7 @@ Generated character data SHALL be validated against the pinned universe version'
 - **THEN** it is validated on write by the same entity-schema validator that governs a hand-typed submission, with no relaxation for generated values
 
 ### Requirement: Freeform intent reaches the model
-The character creation surface SHALL provide a freeform notes input, always present and independent of any schema field, for intent the universe's schema cannot express. Notes and the GM's description SHALL be included as input to every generation and regeneration request, fenced as untrusted content. Notes SHALL be stored with the created character.
+The character creation surface SHALL provide freeform notes and description inputs for intent the schema cannot express; when the entity type's field list defines `description` or `notes`, the schema form alone renders and submits that key and the panel shows no second textarea. Notes and the GM's description SHALL be included as input to every generation and regeneration request, fenced as untrusted content. Notes SHALL be stored with the created character.
 
 #### Scenario: Notes steer the typed fields
 - **WHEN** a GM writes freeform notes describing a trait no schema field covers and regenerates
@@ -51,7 +51,7 @@ The character creation surface SHALL provide a freeform notes input, always pres
 
 #### Scenario: Notes persist on the character
 - **WHEN** a character with freeform notes is saved
-- **THEN** the notes are stored in the entity's `data` under a reserved key, alongside any schema-defined fields
+- **THEN** the notes are stored in the entity's `data` under the reserved key, alongside any schema-defined fields, and when the type defines that key as a schema field it is stored once
 
 ### Requirement: Regeneration preserves GM-edited fields
 When a GM edits a generated value by hand and then regenerates, the system SHALL treat that field as pinned: its value is passed into the request as a fixed constraint and returned unchanged. Only fields the GM has not edited SHALL be re-rolled.

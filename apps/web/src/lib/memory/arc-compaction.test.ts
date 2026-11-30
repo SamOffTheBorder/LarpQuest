@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { shouldCompactArc, ARC_COMPACTION_THRESHOLD_CHAPTERS, ARC_SIZE_CHAPTERS } from '@/lib/memory/arc-compaction';
+import {
+  shouldCompactArc,
+  buildArcSummaryText,
+  ARC_SUMMARY_CHAR_BUDGET,
+  ARC_COMPACTION_THRESHOLD_CHAPTERS,
+  ARC_SIZE_CHAPTERS,
+} from '@/lib/memory/arc-compaction';
 import { allowAllBudget } from '@/lib/ai/budget.test-helpers';
 
 /**
@@ -170,5 +176,68 @@ describe('generateArcSummary', () => {
 
     expect(outcome).toEqual({ status: 'failed', error: 'transport failure' });
     expect(state.inserted).toHaveLength(0);
+  });
+});
+
+describe('buildArcSummaryText', () => {
+  const ch = (n: number, summary: string, extra: Record<string, string> = {}) => ({ turnNumber: n, summary, ...extra });
+  const build = (chapters: Parameters<typeof buildArcSummaryText>[0]): string => {
+    const result = buildArcSummaryText(chapters);
+    if (result.status !== 'ok') throw new Error(`expected text, got ${result.reason}`);
+    return result.text;
+  };
+
+  it('orders by turn number and prefixes each chapter', () => {
+    const out = build([ch(2, 'Second.\nChanged: b'), ch(1, 'First.\nInvolved: x\nChanged: a')]);
+    expect(out).toBe('Ch 1: First. Changed: a\nCh 2: Second. Changed: b');
+  });
+
+  it('drops duplicate change clauses, case-insensitively', () => {
+    const out = build([ch(1, 'One.\nChanged: gate open; fire lit'), ch(2, 'Two.\nChanged: Gate open; rain')]);
+    expect(out).toBe('Ch 1: One. Changed: gate open; fire lit\nCh 2: Two. Changed: rain');
+  });
+
+  it('truncates to the budget keeping the latest chapters', () => {
+    const chapters = Array.from({ length: 100 }, (_, i) => ch(i + 1, `Event number ${i + 1} ${'x'.repeat(60)}`));
+    const out = build(chapters);
+    expect(out.length).toBeLessThanOrEqual(ARC_SUMMARY_CHAR_BUDGET);
+    expect(out).toContain('Ch 100:');
+    expect(out).not.toContain('Ch 1:');
+  });
+
+  it('falls back to 300 collapsed characters for an unparseable summary', () => {
+    const out = build([ch(1, `Changed: only\n${'  word  '.repeat(200)}`), ch(2, '   ')]);
+    expect(out.startsWith('Ch 1: ')).toBe(true);
+    expect(out.length).toBe('Ch 1: '.length + 300);
+    expect(out).not.toMatch(/\s{2}/);
+  });
+
+  it('excludes non-live chapters and is deterministic', () => {
+    const input = [
+      ch(1, 'Live.'),
+      ch(2, 'Hidden secret.', { hidden_at: 'x' }),
+      ch(3, 'Archived.', { archived_at: 'x' }),
+      ch(4, 'Rolled back.', { rolled_back_at: 'x' }),
+    ];
+    const out = build(input);
+    expect(out).toBe('Ch 1: Live.');
+    expect(build(input)).toBe(out);
+  });
+
+  it('truncates an over-budget latest entry on a word boundary instead of returning nothing', () => {
+    const out = build([ch(1, 'Small.'), ch(2, `${'word '.repeat(700)}end`)]);
+    expect(out.length).toBeLessThanOrEqual(ARC_SUMMARY_CHAR_BUDGET);
+    expect(out.startsWith('Ch 2: word')).toBe(true);
+    expect(out.endsWith(' [truncated]')).toBe(true);
+    expect(out).not.toMatch(/wor\s*\[truncated\]$/);
+    expect(out).not.toContain('Ch 1:');
+  });
+
+  it('returns an explicit empty result when no chapter is live', () => {
+    expect(buildArcSummaryText([])).toEqual({ status: 'empty', reason: 'no_live_chapters' });
+    expect(
+      buildArcSummaryText([ch(1, 'a', { hidden_at: 'x' }), ch(2, 'b', { rolled_back_at: 'x' })]),
+    ).toEqual({ status: 'empty', reason: 'no_live_chapters' });
+    expect(buildArcSummaryText([ch(1, '   ')])).toEqual({ status: 'empty', reason: 'no_content' });
   });
 });

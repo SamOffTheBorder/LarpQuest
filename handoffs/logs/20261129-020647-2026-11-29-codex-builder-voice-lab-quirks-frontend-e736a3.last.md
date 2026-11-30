@@ -1,0 +1,1 @@
+Partly done: the frontend implementation and scheduler tests are in place, but the standard lint command failed and backend integration remains unverified. Details are in the [done note](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-29-done-voice-lab-quirks-frontend.md). There are no owner questions.

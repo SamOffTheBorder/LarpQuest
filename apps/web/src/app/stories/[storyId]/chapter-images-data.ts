@@ -1,10 +1,13 @@
 import 'server-only';
 
-import { assertMember } from '@/lib/engine/membership';
+import { assertMember, requireRole } from '@/lib/engine/membership';
+import { buildLatestBatches, latestBatchRows, STALE_QUEUED_MS, type VoiceLabChapterImages } from '@/lib/engine/chapter-images-batch';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /** Long enough for a page left open while reading; short enough to bound a leaked URL. */
 const IMAGE_URL_TTL_SECONDS = 3600;
+
+const STALLED_IMAGE_ERROR = 'Image generation stalled. Use Generate images to try again.';
 
 export interface ChapterImageView {
   id: string;
@@ -36,11 +39,15 @@ export function buildChapterImageViews(
   rows: readonly ChapterImageRow[],
   signedUrls: ReadonlyMap<string, string>,
   canSeeErrors: boolean,
+  nowMs: number = Date.now(),
 ): Map<string, ChapterImageView[]> {
   const allowed = new Set(allowedChapterIds);
   const byChapter = new Map<string, ChapterImageRow[]>();
-  for (const row of rows) {
-    if (!allowed.has(row.chapter_id)) continue;
+  for (const raw of rows) {
+    if (!allowed.has(raw.chapter_id)) continue;
+    // A queued row older than the cutoff was abandoned: show it as failed so the retry path appears (the row is not changed here).
+    const stale = raw.status === 'queued' && nowMs - Date.parse(raw.created_at) > STALE_QUEUED_MS;
+    const row = stale ? { ...raw, status: 'failed', error: STALLED_IMAGE_ERROR } : raw;
     byChapter.set(row.chapter_id, [...(byChapter.get(row.chapter_id) ?? []), row]);
   }
 
@@ -60,6 +67,32 @@ export function buildChapterImageViews(
     );
   }
   return views;
+}
+
+/** Owner/GM only (the route checks). Latest batch per chapter for the Voice Lab player, with signed URLs. */
+export async function loadVoiceLabChapterImages(args: { storyId: string; userId: string }): Promise<Record<string, VoiceLabChapterImages>> {
+  await requireRole(args.storyId, args.userId, ['owner', 'gm']);
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from('chapter_images')
+    .select('id, chapter_id, status, storage_path, created_at, prompt')
+    .eq('story_id', args.storyId);
+  if (error !== null) throw new Error(`Failed to read chapter images: ${error.message}`);
+  const chapterIds = [...new Set(data.map((row) => row.chapter_id))];
+  // Sign only the latest batch's finished rows; older batches are never sent to the player.
+  const latest = Object.values(latestBatchRows(chapterIds, data)).flat();
+  const paths = latest.flatMap((row) => (row.status === 'complete' && row.storage_path !== null ? [row.storage_path] : []));
+  const signed = new Map<string, string>();
+  if (paths.length > 0) {
+    const result = await supabase.storage.from('chapter-images').createSignedUrls(paths, IMAGE_URL_TTL_SECONDS);
+    if (result.error === null && result.data !== null) {
+      result.data.forEach((entry, index) => {
+        const path = paths[index];
+        if (path !== undefined && entry.signedUrl) signed.set(path, entry.signedUrl);
+      });
+    }
+  }
+  return buildLatestBatches(chapterIds, data, signed);
 }
 
 /** Whether a chapter's image list starts open: only the newest chapter does. */

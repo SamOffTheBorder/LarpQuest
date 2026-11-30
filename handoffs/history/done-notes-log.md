@@ -490,3 +490,173 @@ Recorded late: these were decided between 12:13 AM and 12:27 AM and are in STATU
 - **Open follow-ups:** H1 and H2 from the bridge's last review (hardening); failed extraction and memory jobs are never retried automatically (older than this change; owner decision 26); per-role choices on the story form are dropped when "More options" closes (older; reported).
 - 2026-11-23 Done note: handoffs/2026-11-23-done-campaign-import-config-2a.md (Builder, partly done; parser limitations and typecheck failure)
 - 2026-11-24 Done note: handoffs/2026-11-24-done-database-privacy-hardening-plan.md (Planner subagent, done; plan, 10 draft migrations and 7 draft tests, validate passes, nothing applied, review pending)
+- 2026-11-25 Done note: handoffs/2026-11-25-done-voice-lab-chapter-images.md (Builder, Voice Lab chapter images + progress bar + full-screen viewer done; typecheck and 2944 tests pass)
+
+## Manager decisions: owner answers on premise follow-ups, HxH universe scope, character library (2026-11-25, 11:34 PM)
+
+Owner told the Manager to settle open questions itself unless the owner is needed. Decisions:
+
+- **F2 (owner approved):** draft slice 8 (`20261124000008_stories_select_and_turn_config.sql`) also revokes member select on `stories.world_ledger`, because `world_ledger.premise` holds GM-private triggers and hook gates. Session-client reads move to service role after the existing membership/GM check; members only ever get `publicPremise(...)`. Nothing applied. Builder handoff `2026-11-25-builder-f2-world-ledger-and-n2.md`.
+- **N2:** the dead `if (submitted === stored) continue;` in `premise-edit.ts` is removed in the same job.
+- **F5 (re-explained to owner; Manager recommendation pending owner):** canon edits keep a before/after record, premise edits do not. Recommend adding one, reusing the `world_advisor_requests` pattern or a premise-edit history row.
+- **N1 (re-explained to owner; Manager recommendation pending owner):** after an edit conflict, Save keeps refusing until reload, but typed text stays on screen. Recommend leaving it as is.
+- **HxH universe (owner: base world only, as it stood before chapter 1):** import with `--exclude` for `00 Start Here`, `01 How We Play`, `02 Session Zero`, root `Vanitas.md` and `Welcome.md`, the five invented places and five invented groups under `03 World/`, `03 World/Canon and invention.md`, `03 World/Canon exceptions.md` and `03 World/Map`. Stray mentions inside kept notes are dropped with a new generic `--exclude-term` option (terms on the command line only, rule 1): Verrow, Karsa, Ashfall, Tolme, Quiet Ledger, Greywater, Lantern Warden, Collectors' Table, Null Choir, Glasshouse, Mortar Set, Open Hymn, Open Door, ash-salamander. The dry run's per-term counts are checked for over-drop (especially "Open Door") before the real run. House rules and Eras stay; the starting point is chosen at story creation. Builder handoff `2026-11-25-builder-universe-exclude-term.md`.
+- **Character schema (owner: default character/NPC fields in every universe, universe-specific fields generated, no chakra outside NarutoLarp):** remove the importer's NarutoLarp schema fallback; universal base fields are defined once in engine code and merged into every character-like entity type; universe fields come from schema derivation (local preset for the HxH run, free). New OpenSpec change `profile-character-library` with three slices: (1) base fields, merge, importer derivation, fallback removal (unblocks HxH); (2) user-owned library table with owner-only RLS and private image bucket; (3) moving characters between library and stories, base fields and images only, snapshot copies. Spec handoff `2026-11-25-builder-profile-character-library-proposal.md`.
+- **Reference images:** the importer gets an `--images <folder>` option with realpath containment, so vault images can stay where they are. Builder handoff `2026-11-25-builder-reference-images-images-folder.md`. `--apply` on the local database waits for the review and an owner OK.
+- **HxH catch-up extraction:** five queued jobs drain on the owner's next local play; the Manager does not trigger it.
+- **Accepted as documented limits:** look-alike letters, 50k-character pathological lines, `display:none` and `footnoteAbove` in the reference-image Secret check; cast descriptions visible to members.
+
+## Manager decisions: review verdicts on `--images` and F2 (2026-11-25, 11:47 PM)
+
+- **Reference images `--images`, Opus review round 1: REQUEST CHANGES** (`2026-11-25-done-reference-images-images-folder-review.md`). Containment holds (case-insensitive compare, a sibling `files2` folder refused, a junction escape refused); behaviour without the flag and the Secret checks are unchanged.
+  - Bug: when two images share a file name, the first match is uploaded, which can be the wrong picture. Root cause: the file index is keyed by bare file name, the first match wins, and no test covered duplicate names.
+  - Test bug: the test at `import-reference-images.test.ts:366` expects "path escapes the folder", but links are never indexed, so the real result is the "not found" skip. It would fail on a machine that allows symlinks. Root cause: the expectation was written from the design rather than probed.
+  - Manager decisions: match the longest whole-segment path suffix, case-insensitive; skip on ambiguity and log the match count, in both modes (with and without `--images`), because a wrong upload is a bug whichever folder is searched; log relative paths for planned and uploaded images; add a junction test; give `--images=x` its own error message. Hard links to outside files stay accepted as a documented limit. Fix handoff `2026-11-25-builder-reference-images-images-folder-fixes.md`.
+- **F2 and N2, Opus review: REQUEST CHANGES** (`2026-11-25-done-f2-world-ledger-and-n2-review.md`). The draft SQL, the spec scenario and N2 are approved as written; text fixes are needed in `tasks.md`, the SQL header, `proposal.md` and `design.md`.
+  - Pre-existing live leak found: any member, players included, could ask the World Advisor a question; the model got the whole `world_ledger`, including GM-private premise triggers and hook gates, and the answer went to the asker. Root cause: `askWorldAdvisor` checked only membership, the panel's ask form rendered for every member, and the advisor context serializes the whole ledger.
+  - Manager decision: option B, asking the advisor is owner and GM only, checked before the story load and any model call. A filtered advisor for players (option A) needs a decision on which ledger keys players may see, and is a possible follow-up if the owner wants it. Fix handoff `2026-11-25-builder-f2-round2-and-advisor-gm-only.md`.
+
+## 2026-11-25: owner answers on F5 and N1 (premise editor follow-ups)
+
+- **F5 approved.** Premise and story-plan edits get a before/after audit record. Design (Manager): new table `premise_edits` storing only the premise subtree (never the whole ledger), select limited to owner/GM via `is_story_role`, no browser writes; one security definer RPC writes `world_ledger.premise` and the history row in one transaction, with the role and `updated_at` checks inside it. Not reusing `world_advisor_requests`, because that table is member-readable and whole-ledger snapshots there would carry the GM-private premise. GM-only history list on the World tab. Restore/undo is a follow-up, not in this job. Migration is applied locally by the Manager only after an Opus APPROVE.
+- **N1 closed, no change** (Manager recommendation, owner agreed). After a conflict, Save keeps refusing and the GM reloads. A deliberate-overwrite option was rejected: it would let a stale form silently undo another GM's or an advisor's edit, and with F5 in place a reload costs little.
+
+## Manager decisions: exclude-term and profile spec reviews (2026-11-26, 12:05 AM)
+
+- **F5 design note:** the table is `story_plan_edits` (target `premise` or `arc_plan`), not `premise_edits` as first written above, because the approved F5 covers story-plan edits too. Two definer RPCs, `apply_premise_edit` and `apply_arc_plan_edit`, each set a single key under a row lock. Bug fixed on the way: `persistArcPlan` wrote the whole `turn_config` back, so a concurrent write to another key (an arc-plan draft, dice settings) could be lost. Root cause: read-modify-write of the whole object with no lock.
+- **`--exclude-term`, Opus review: REQUEST CHANGES** (`2026-11-25-done-universe-exclude-term-review.md`). Terms leak through fenced code, multi-line `%%` comments, setext headings, lazy list lines, lists or tables attached to a matching paragraph, Unicode look-alikes and odd whitespace, and `_` or `%20` inside links. Front matter is re-detected on already-split text. Root cause: line-by-line heuristics instead of Markdown block boundaries, and matching on raw text without normalising it.
+  - The test files held real campaign names, because the Manager's brief offered them as examples. Briefs now require invented names.
+  - Decisions on the owner-decision items:
+    - (11, 14) add `--exclude-term-exact`, which is case-sensitive and does not treat `-` as a separator. Normal terms accept whitespace, `_`, `%20` and `-` between words.
+    - (12) Plurals are passed as extra terms, and the usage text says so.
+    - (13) A matching table header drops the whole table.
+  - Fix handoff `2026-11-26-builder-universe-exclude-term-fixes.md`.
+- **Profile character library spec, Opus review: REQUEST CHANGES** (`2026-11-25-done-profile-character-library-proposal-review.md`).
+  - **F7:** the HxH default universe is imported with the vault universe importer, world notes only, using `--exclude` and `--exclude-term`.
+    - Its schema comes from the curated campaign config through a new generic option, `--schema-from-config <storyforge-import.json>`. That option reads `universe.entitySchema` and the progression settings through `loadCampaignImportConfig`, and validates them against the progression registry.
+    - The configured campaign importer is not used: it imports chapters and characters, and the owner wants the world as it stood before chapter 1.
+    - Model derivation stays for universes that have no curated config.
+    - Base fields are merged write-side in `createUniverse` and `publishUniverseVersion`.
+    - The time point and the open starting point are chosen at story creation.
+  - **F10:** a player who brings in a library character gets it claimed to them when the claim rules allow. When the owner or a GM brings one in, it stays unclaimed.
+  - **OQ1-3:** agreed with the review:
+    - caps of 50 characters, 8 images per character and 5 MB per image;
+    - when a field clashes, the stored field wins and the copy skips it, on save to library as well;
+    - controller-visible fields are skipped.
+- **Owner question:** real campaign names are already in committed public handoffs and evidence. The options are to scrub them, to keep `handoffs/` evidence out of future commits, or to leave them. Nothing is redacted without an answer.
+
+## F2 round 2 approved; F5 build in review (2026-11-26)
+
+- **F2 round 2 and advisor GM-only: Opus APPROVE** (`2026-11-25-done-f2-round2-and-advisor-gm-only-review.md`). Follow-ups are bundled into one Sonnet handoff after the F5 verdict, because both touch the `database-privacy-hardening` docs: citation drift, both F5 RPCs added to the slice 8 inventory, the `story_plan_edits` select policy added to the slice 10 `is_story_role` inventory, and a tighter assertion at `world-advisor-visibility.test.ts:113`.
+  - **Finding 3, Manager decision:** a refused player gets a friendly message. `messageFor` in `world/actions.ts` maps `InsufficientRoleError` to "Only the owner or a GM can ask the World Advisor", and `actions.test.ts:61` throws the real error class instead of a plain `Error`.
+- **F5 build done** (`2026-11-25-done-premise-edit-history.md`). Bug fixed on the way, with its root cause: `persistArcPlan` read the whole `turn_config`, changed `arc_plan` and wrote the whole object back without a lock, so a concurrent write to another key (an arc-plan draft, dice settings) could be lost. `apply_arc_plan_edit` now sets only the `arc_plan` key with `jsonb_set` under `for update`.
+  - `premise-edit.test.ts` is LF. The file is untracked, so its original ending is unknown; accepted, not a finding.
+  - The migration is applied locally only after an Opus APPROVE.
+
+## Reference images --images approved; profile library decisions recorded (2026-11-26)
+
+**--images round 2: APPROVED** (Opus, `handoffs/2026-11-25-done-reference-images-images-folder-round2-review.md`). Manager decisions on the owner-decision findings, under the owner's "settle open questions yourself" instruction:
+- F1 (a path reference whose folder matches nothing falls back to a unique bare name in another folder): option B. Keep the fallback, which the round 1 review recommended and which keeps `Images/mira.png`-style references working; log `<ref> -> <rel> (matched by name)` so the wrong-folder case shows in the dry run before `--apply`.
+- F2 (pre-existing): root cause is `mentionsSecret` running on the raw line while markdown targets are decoded afterwards, so `%73%65%63%72%65%74` passes the line rule. Fix: also run it on the decoded target.
+- F3 edge: escape control characters in logged refs (a decoded `%0A` could split a log line).
+- Builder: `handoffs/2026-11-26-builder-reference-images-followups.md`; Opus review follows.
+
+**Profile character library (task 4.2 record).** Decisions 1-7 as written in `openspec/changes/profile-character-library/proposal.md`, section "Decisions (2026-11-26)":
+1. Schema sources on a real universe import: exactly one of `--schema-from-universe`, `--schema-from-config` (only `config.universe`), `--schema-from-file` (written by `--derive-preview --derive-out`) or `--base-fields-only`. None or two is refused. No NarutoLarp fallback. Base fields merged on write (`createUniverse`, `publishUniverseVersion`) and read (`toUniverseVersion`), idempotent.
+2. Model derivation only under `--derive-preview`; a hosted preset is a paid call needing per-use owner approval; prints keys, labels, types, slug and merge notes only.
+3. `progression_model` refined against the registry; fallback `none`.
+4. Library image `storage_path` starts `<user_id>/<character_id>/`, enforced by RLS `with check` and re-checked by the copy helper.
+5. Player use: claim through the existing path when allowed, else unclaimed with a notice; owner/GM imports unclaimed.
+6. Caps 50 characters / 8 images / 5 MB (png, jpeg, webp); on a key clash the stored field wins and the skip is reported, both directions; controller-visible fields skipped on save.
+7. Default HxH story creation is out of scope (pre-chapter-1 world state; time point and open start chosen at story creation).
+
+Further Manager decisions:
+- **Player self-claim:** keep the unclaimed fallback with a notice, as specified. Today `assignEntity` (`apps/web/src/lib/engine/entity-claims.ts`) is owner/GM only, so a player's copy will usually stay unclaimed. Extending `assignEntity` to player self-claim is a separate possible follow-up and an owner decision if ever wanted; this change invents no claim mechanism.
+- **`notes` key:** must match the `character-generator` change before either ships; this stays a gate in task 1.1. The round 2 reviewer is asked to compare the two.
+- `usage_log` for `--derive-preview` needs no new column: `usage_log.story_id` is nullable and `createUsageRecorder(null, ownerId)` is the precedent.
+
+**Pre-existing gaps (logged, not fixed):**
+- The research publish path accepts an unregistered `progression_model`: `apps/web/src/lib/research/schemas.ts:92-96`, `prompts.ts:139-142`, `universes.ts:303`.
+- Spectators can reach `createEntity`: `apps/web/src/lib/engine/entities.ts:186`; `apps/web/src/app/stories/[storyId]/entities/actions.ts:146` and `:210`.
+- `openspec/specs/entity-claiming` says players can claim, but `assignEntity` is owner/GM only.
+
+Status: spec fixes done (validate passes, CRLF); Opus round 2 re-review queued (`handoffs/2026-11-26-reviewer-profile-character-library-spec-round2.md`).
+
+## F5 premise/story-plan history: review and fix decisions (2026-11-26)
+
+- Opus review `handoffs/2026-11-26-done-premise-edit-history-review.md`: REQUEST CHANGES.
+- F1 root cause: SQL test case 2 passed the same `stale` token after case 1's write; `now()` is fixed for the whole transaction, so the `touch_updated_at` bump left `updated_at` equal to `stale` and the call returned 'applied'. Fix: a token that cannot match (`stale - 1 ms`).
+- F2 root cause: the select policy used `is_story_role`, whose execute grant was already revoked from `authenticated` by `20260820000004:7`, so every session-client read raised 42501 (fails closed; no leak, the app reads with the service role). Decision: switch to `can_read_private_story(story_id)` `for select to authenticated`, as `20261122000002` and `gatekeeper_rulings` do. This also takes the policy out of the privacy-hardening slice 10 `is_story_role` inventory.
+- F3: house grant style (revoke from public, anon, authenticated; grant select to authenticated; all to service_role).
+- F4 decision: catch a failed history read on the World page and show "History unavailable." The migration is applied before the code ships.
+- F7 decision: a premise save with no changed section skips the RPC (no row). Arc-plan no-op over un-normalised data: logged, low.
+- F8: owner-branch test.
+- Follow-ups logged, not fixed: F5 beat writers read the plan without the lock (pre-existing race; possible compare-and-set); F6 twelve whole-`turn_config` writers can write back a stale `arc_plan` (possible "patch one key" helper).
+
+## Reference images follow-ups: cut clarification (2026-11-26)
+
+- The builder first dropped only the encoded reference on a decoded Secret match, which deviated from decision 2 ("exactly as a raw-line match does today"). Root cause: the brief said "drop that reference", which the builder read per reference rather than as the line cut. Clarified: the decoded match moves the cut, using the earlier of the raw and decoded matches. Rebuilt; review queued.
+
+## 2026-11-26 — profile-character-library spec round 2 review: Manager decisions
+
+Review: `handoffs/2026-11-26-done-profile-character-library-spec-round2-review.md` (Opus, REQUEST CHANGES). Owner delegated open questions; these are Manager decisions, carried in `handoffs/2026-11-26-builder-profile-character-library-spec-round3-fixes.md`.
+
+- **E (player claim, option a):** drop the unreachable "Player copy claimed" scenario. The use-library-character action creates the entity, catches only the role refusal `assignEntity` throws (`entity-claims.ts:83`, owner/GM only), keeps the entity and its history row, and returns a "created unclaimed, ask the GM to assign it" notice. Other `assignEntity` errors still fail. `assignEntity` is not altered here; a separate entity-claiming change is a logged follow-up (pre-existing gap: the entity-claiming spec allows player claims, the code does not).
+- **F (reserved keys):** `lib/engine/base-fields.ts` (profile slice task 1.1) owns the `description`/`notes` constants; character-generator 4.1 imports them (creating the file with only the constants if built first). One rule in both changes: a reserved key uses the reserved-key route only when the entity type's field list lacks it; otherwise the schema form alone renders and submits it, with no second textarea in the generate panel. D1 sentence corrected to match "Existing keys reused".
+- **G (slice 1 detail):** `--base-fields-only` = one `character` type (label "Character", `character_like: true`, base fields only), progression `none` + `{}`, resolution `none` + its config. `--derive-preview` = one schema-derivation call, no earlier research stage, no network; DraftInput from `--name`, the scan's post-Secret-cut canon text (≤50,000 chars), optional time-point, `--model-preset`; scoping/entities from the scan structure; progression passed as a "not researched, infer from canon" object, never null (null makes the prompt claim no progression system). Flag rules: preview + any schema source refused; preview without `--dry-run` refused; `--derive-out` without preview refused; preview alone prints structure only. Merge notes computed on the research review page (`section-review.tsx`) with the publish merge function; nothing new stored.
+- **Fix-now A-D, H-J** as listed in the brief: shared loader in `universes.ts` for `turns.ts`/`dice.ts`; `publishSchemaEdit` merges base fields before the RPC; config Zod accepts `character_like`; `--derive-out` key mapping and merged/full-definition content; "no schema-derivation call is made"; remove `prompts.ts:145-148` backstory rule; split "Caps enforced" (50 characters refused; >8 images saved with extras skipped and reported).
+
+## 2026-11-26 — F5 approved, profile round 3 approved, F2 part 1 approved
+- F5 premise-edit history: round 2 APPROVE. Migration applied to the local stack only, checks passed. R1 test gap goes to F2 part 2; R2 is a low owner decision.
+- Profile character library spec round 3: APPROVE (Gemini). Its character-generator cleanup is sent to Gemini; it does not block slice 1.
+- F2 follow-ups part 1: APPROVE (Gemini), no findings.
+- Ref-images round 3 decisions: whole-line lenient percent-decode (up to 3 passes) before any split, then mentionsSecret; "(matched by name)" only for a single-segment match of a multi-segment reference; escapeControl covers C1, U+2028/2029 and bidi controls. Built by Sonnet; review by Gravity.
+
+## 2026-11-26 — exclude-term round 2 review: REQUEST CHANGES; Manager decisions on items 10-12
+- 10: follow CommonMark (no backtick in a backtick fence info string; fence indent 0-3).
+- 11: keep the over-drop on an odd `%%`; privacy comes before completeness.
+- 12: the hyphen family (- U+2010..U+2014) is a separator both ways; map U+0130/U+0131 to i.
+- Fix-now 1-9 go to Sonnet for round 3; Opus reviews.
+
+## 2026-11-26 F2 part 2 / map round 2 / character-generator
+- F2 follow-ups part 2 (Sonnet build, Gemini review): APPROVE. Closed.
+- Map round 2 (Sonnet): eslint-disable directive removed instead of moved (eslint flagged it unused; rule does not fire on \u escapes). Incident: scripted edit emptied untracked overrides.test.ts; rebuilt from earlier read. Root cause: non-atomic scripted write on an untracked file. Opus review asked to check for lost tests.
+- character-generator panel text (Gemini build, Haiku review): REQUEST CHANGES; round 1 left contradictions in spec:42 and tasks 6.1/6.2/6.5 and a missing intent source in 5.2. Root cause: builder bulk-passed grep mentions without reading each. Round 2 dispatched.
+- Reference images round 3 (Sonnet build, Gravity review): APPROVE. Decisions: log-label escapes become \xNN only (named escapes like \r could spell "secret"); lenientDecode cost accepted (5,000 lines in 46 ms).
+- Map round 2 (Sonnet build, Opus review): APPROVE. fit.ts untracked (no git proof of restore); reviewer content check accepted. Closed.
+- character-generator panel text round 2 (Gemini build, Haiku review): APPROVE. Closed.
+
+## 2026-11-26 exclude-term round 3
+Review REQUEST CHANGES (handoffs/2026-11-26-done-universe-exclude-term-round3-review.md). Manager decisions for owner-decision findings: no internal blank-run collapse (strict subsequence); accent-insensitive matching via NFD + strip Mn; U+2212/U+2015 added as separators. Round 4 dispatched.
+
+## 2026-11-26 Slice 1A finding 3 (Manager, delegated)
+When a curated or copied universe schema defines a base key, its label, description and required flag win; base definitions fill only missing keys; type must still match. Reason: derived merge silently dropped authored labels.
+
+## 2026-11-26 Exclude-term round 4 review decisions (Manager, delegated)
+U+2800 braille blank is stripped as a gap. No entity npm package: unknown named entities are tried both removed and as a space in the matching copy only. Reason: privacy first, no new dependency.
+
+## 2026-11-26 Exclude-term filter: round 5 is final (owner)
+Owner: "make it the last round". The round 5 review is final. Remaining edge-case findings are recorded as accepted residual risk, not rebuilt. A leak in ordinary prose, if found, is fixed by the Manager-scoped one-line patch only.
+- 2026-11-26 Profile library slice 2/3 review: decided F1 restrict to owner/GM/claiming player, F2 claim via controlledBy at creation, F7 cap-trigger race accepted for a personal library.
+
+## 2026-11-26 exclude-term filter closed
+Round 5 final review APPROVE (handoffs/2026-11-26-done-universe-exclude-term-round5-review.md). Residual risk accepted: footnote marker between words of a multi-word term, U+20DD between words, contrived shapes. No round 6 (owner ruling).
+
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-backend.md (Builder, partly done)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-frontend.md (Builder, partly done)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-presets.md (Builder, preset extension done; review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes-web.md (Builder, F1/F5 fixes done; review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes-backend.md (Builder, scoped fixes done; independent review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes2-web.md (Builder, R4 web fix complete; independent review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes2-backend.md (Builder, done; independent review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes3-web.md (Builder, scoped fix done; review pending)
+- 2026-11-29 Done note: handoffs/2026-11-29-done-voice-lab-quirks-fixes3-backend.md (Builder, backend fixes complete; independent review pending).
+- 2026-11-29 Done note: handoffs/2026-11-29-done-option-number-replies.md (Builder, done; independent review pending).
+- 2026-11-29 Done note: handoffs/2026-11-29-done-option-number-replies-fixes.md (Builder, fixes done; review pending)
+- 2026-11-30 Done note: handoffs/2026-11-30-done-chapter-image-fixes.md (Builder, done; review pending)
+- 2026-11-30 Done note: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, partly done; tests and attribution follow-up required)
+- 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 2 done; independent review pending)
+- 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 3 partial; one requested pronoun regression remains failing)
+- 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 4 done; independent review pending)
+- 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 5 done; independent rereview pending)
+- 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 6 done; independent rereview pending)

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withBaseFields } from '@/lib/engine/base-fields';
+import type { EntitySchema } from '@/lib/engine/schema';
+
 /**
  * Universe/version persistence against a fake database.
  *
@@ -288,7 +291,8 @@ describe('publishUniverseVersion', () => {
     expect(v2.version).toBe(2);
 
     const stillV1 = await getUniverseVersion(v1.universeId, 1);
-    expect(stillV1.entitySchema).toEqual(POWER_SCHEMA);
+    // Stored schemas read back with the base character fields merged in.
+    expect(stillV1.entitySchema).toEqual(withBaseFields(POWER_SCHEMA, 'stored').schema);
   });
 });
 
@@ -699,5 +703,126 @@ describe('canon compression mode (task 9.6)', () => {
     await setBehaviour(happy);
     await publishUniverseVersion(v1.universeId, OWNER, { ...base, canonBible: publicBible, privateCanonBible: privateBible }, testUsage);
     expect(await calls()).toHaveLength(4);
+  });
+});
+
+describe('base character fields in stored universes (profile-character-library 1.3)', () => {
+  const BASE_KEYS = ['description', 'appearance', 'personality', 'attitudes', 'ambitions', 'backstory', 'notes'];
+  const keysOf = (schema: { entity_types: Record<string, { fields: { key: string }[] }> }, type: string) =>
+    schema.entity_types[type]?.fields.map((field) => field.key) ?? [];
+
+  it('createUniverse sends the merged schema to the database', async () => {
+    const { createUniverse } = await import('@/lib/engine/universes');
+    await createUniverse(OWNER, { name: 'Ashfall', entitySchema: POWER_SCHEMA, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+    const call = state.calls.find((c) => c.name === 'create_universe_with_version');
+    const sent = call?.args.p_entity_schema as { entity_types: Record<string, { fields: { key: string }[] }> };
+    expect(keysOf(sent, 'character')).toEqual(['abilities', ...BASE_KEYS]);
+  });
+
+  it('publishUniverseVersion sends the merged schema to the database', async () => {
+    const { createUniverse, publishUniverseVersion } = await import('@/lib/engine/universes');
+    const v1 = await createUniverse(OWNER, { name: 'Ashfall', entitySchema: POWER_SCHEMA, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+    state.calls = [];
+    await publishUniverseVersion(v1.universeId, OWNER, { name: 'Ashfall', entitySchema: POWER_SCHEMA, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+    const call = state.calls.find((c) => c.name === 'publish_universe_version');
+    const sent = call?.args.p_entity_schema as { entity_types: Record<string, { fields: { key: string }[] }> };
+    expect(keysOf(sent, 'character')).toEqual(['abilities', ...BASE_KEYS]);
+  });
+
+  it('an old stored version without base fields reads back with them (read-time merge)', async () => {
+    state.universes.set('u-old', { id: 'u-old', owner_id: OWNER, name: 'Old', created_at: 'x' });
+    state.versions.set('u-old-v1', {
+      id: 'u-old-v1', universe_id: 'u-old', version: 1, entity_schema: POWER_SCHEMA,
+      progression_model: 'none', progression_config: {}, context_policy: null,
+      canon_bible_summary: null, canon_bible_rules_only: null, validation_rules: [],
+      published_at: '2026-01-01T00:00:00Z',
+    });
+    const { getUniverseVersion } = await import('@/lib/engine/universes');
+    const version = await getUniverseVersion('u-old', 1);
+    expect(keysOf(version.entitySchema, 'character')).toEqual(['abilities', ...BASE_KEYS]);
+  });
+
+  it('loadMergedUniverseVersion merges, returns null for a missing version and wraps read errors', async () => {
+    state.universes.set('u-old', { id: 'u-old', owner_id: OWNER, name: 'Old', created_at: 'x' });
+    state.versions.set('u-old-v1', {
+      id: 'u-old-v1', universe_id: 'u-old', version: 1, entity_schema: POWER_SCHEMA,
+      progression_model: 'none', progression_config: {}, context_policy: null,
+      canon_bible_summary: null, canon_bible_rules_only: null, validation_rules: [],
+      published_at: '2026-01-01T00:00:00Z',
+    });
+    const { loadMergedUniverseVersion, UniverseVersionReadError } = await import('@/lib/engine/universes');
+    const { createServiceRoleClient } = await import('@/lib/supabase/server');
+    const client = createServiceRoleClient();
+    const loaded = await loadMergedUniverseVersion(client, 'u-old', 1);
+    expect(keysOf(loaded!.entitySchema, 'character')).toEqual(['abilities', ...BASE_KEYS]);
+    expect(await loadMergedUniverseVersion(client, 'u-old', 9)).toBeNull();
+
+    const failing = {
+      from: () => {
+        const b: Record<string, unknown> = {};
+        b.select = () => b;
+        b.eq = () => b;
+        b.maybeSingle = async () => ({ data: null, error: { message: 'boom', code: '42P01' } });
+        return b;
+      },
+    } as unknown as ReturnType<typeof createServiceRoleClient>;
+    await expect(loadMergedUniverseVersion(failing, 'u', 1)).rejects.toBeInstanceOf(UniverseVersionReadError);
+    await expect(loadMergedUniverseVersion(failing, 'u', 1)).rejects.toMatchObject({ code: '42P01' });
+  });
+  it('a story pinned to v1 gets v1 merged while v2 exists (task 1.3 old-version test)', async () => {
+    state.universes.set('u-two', { id: 'u-two', owner_id: OWNER, name: 'Two', created_at: 'x' });
+    const row = (version: number, schema: unknown) => ({
+      id: `u-two-v${version}`, universe_id: 'u-two', version, entity_schema: schema,
+      progression_model: 'none', progression_config: {}, context_policy: null,
+      canon_bible_summary: null, canon_bible_rules_only: null, validation_rules: [],
+      published_at: '2026-01-01T00:00:00Z',
+    });
+    const v2Schema = { entity_types: { character: { label: 'Character', fields: [{ key: 'newer', type: 'string' }] } } };
+    // Newer row first: a loader that drops the version filter would return v2 and fail.
+    state.versions.set('u-two-v2', row(2, v2Schema));
+    state.versions.set('u-two-v1', row(1, POWER_SCHEMA));
+    const { loadMergedUniverseVersion } = await import('@/lib/engine/universes');
+    const { createServiceRoleClient } = await import('@/lib/supabase/server');
+    const loaded = await loadMergedUniverseVersion(createServiceRoleClient(), 'u-two', 1);
+    expect(loaded!.version).toBe(1);
+    expect(keysOf(loaded!.entitySchema, 'character')).toEqual(['abilities', ...BASE_KEYS]);
+    expect(keysOf(loaded!.entitySchema, 'character')).not.toContain('newer');
+  });
+
+  describe('a schema that defines a base key keeps its own label and required flag', () => {
+    const CURATED: EntitySchema = {
+      entity_types: {
+        character: {
+          label: 'Character',
+          fields: [
+            { key: 'backstory', label: 'Origin', required: true, type: 'text' },
+            { key: 'notes', label: 'Clashing', type: 'number' },
+          ],
+        },
+      },
+    };
+    type Sent = { entity_types: Record<string, { fields: { key: string; label?: string; description?: string; required?: boolean; type: string }[] }> };
+    const check = (sent: Sent) => {
+      const fields = sent.entity_types.character!.fields;
+      expect(fields.filter((field) => field.key === 'backstory')).toHaveLength(1);
+      expect(fields.find((field) => field.key === 'backstory')).toMatchObject({ label: 'Origin', required: true, type: 'text' });
+      expect(fields.find((field) => field.key === 'notes')).toMatchObject({ type: 'text' });
+      expect(fields.find((field) => field.key === 'notes')?.label).not.toBe('Clashing');
+      expect(fields.find((field) => field.key === 'description')).toBeDefined();
+    };
+
+    it('createUniverse', async () => {
+      const { createUniverse } = await import('@/lib/engine/universes');
+      await createUniverse(OWNER, { name: 'Curated', entitySchema: CURATED, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+      check(state.calls.find((c) => c.name === 'create_universe_with_version')!.args.p_entity_schema as Sent);
+    });
+
+    it('publishUniverseVersion', async () => {
+      const { createUniverse, publishUniverseVersion } = await import('@/lib/engine/universes');
+      const v1 = await createUniverse(OWNER, { name: 'Curated', entitySchema: POWER_SCHEMA, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+      state.calls = [];
+      await publishUniverseVersion(v1.universeId, OWNER, { name: 'Curated', entitySchema: CURATED, progressionModel: 'ability_unlock', progressionConfig: {} }, testUsage);
+      check(state.calls.find((c) => c.name === 'publish_universe_version')!.args.p_entity_schema as Sent);
+    });
   });
 });

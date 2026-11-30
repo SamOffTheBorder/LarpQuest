@@ -1,0 +1,1 @@
+Done: review completed with six fix-now findings. Findings, test results, and limitations are recorded in the [done note](handoffs/2026-11-29-done-voice-lab-quirks-review.md). No owner questions.

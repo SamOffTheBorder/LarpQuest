@@ -18,11 +18,12 @@ describe('buildChapterImageViews', () => {
   });
 
   it('shows queued and failed rows to managers only', () => {
-    const rows = [row({ id: 'q', status: 'queued', storage_path: null }), row({ id: 'f', status: 'failed', storage_path: null, error: 'bridge down', created_at: '2026-01-02T00:00:00Z' })];
-    const member = buildChapterImageViews(['c1'], rows, new Map(), false).get('c1');
-    const gm = buildChapterImageViews(['c1'], rows, new Map(), true).get('c1');
+    const rows = [row({ id: 'q', status: 'queued', storage_path: null, created_at: '2026-01-01T23:59:00Z' }), row({ id: 'f', status: 'failed', storage_path: null, error: 'bridge down', created_at: '2026-01-02T00:00:00Z' })];
+    const now = Date.parse('2026-01-02T00:05:00Z');
+    const member = buildChapterImageViews(['c1'], rows, new Map(), false, now).get('c1');
+    const gm = buildChapterImageViews(['c1'], rows, new Map(), true, now).get('c1');
     expect(member ?? []).toEqual([]);
-    expect(JSON.stringify([...buildChapterImageViews(['c1'], rows, new Map(), false)])).not.toContain('bridge down');
+    expect(JSON.stringify([...buildChapterImageViews(['c1'], rows, new Map(), false, now)])).not.toContain('bridge down');
     expect(gm?.map((v) => v.status)).toEqual(['queued', 'failed']);
     expect(gm?.[1]?.error).toBe('bridge down');
   });
@@ -36,6 +37,21 @@ describe('buildChapterImageViews', () => {
   it('hides a failed attempt once a later one succeeded, without dropping rows otherwise', () => {
     const views = buildChapterImageViews(['c1'], [row({ id: 'old', status: 'failed', storage_path: null }), row({ id: 'new', created_at: '2026-02-01T00:00:00Z' })], new Map([['p/1.png', 'u']]), true);
     expect(views.get('c1')?.map((v) => v.id)).toEqual(['new']);
+  });
+});
+
+describe('stale queued rows', () => {
+  const now = Date.parse('2026-01-01T01:00:00Z');
+  it('shows a queued row older than 15 minutes as failed and retryable for managers', () => {
+    const rows = [row({ id: 'q', status: 'queued', storage_path: null, created_at: '2026-01-01T00:00:00Z' })];
+    const gm = buildChapterImageViews(['c1'], rows, new Map(), true, now).get('c1');
+    expect(gm?.[0]?.status).toBe('failed');
+    expect(gm?.[0]?.error).toMatch(/try again/i);
+    expect(buildChapterImageViews(['c1'], rows, new Map(), false, now).get('c1')).toEqual([]);
+  });
+  it('keeps a fresh queued row queued', () => {
+    const rows = [row({ id: 'q', status: 'queued', storage_path: null, created_at: '2026-01-01T00:55:00Z' })];
+    expect(buildChapterImageViews(['c1'], rows, new Map(), true, now).get('c1')?.[0]?.status).toBe('queued');
   });
 });
 

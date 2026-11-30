@@ -71,3 +71,25 @@ describe('publishSchemaEdit dice settings', () => {
     expect(state.calls[0]!.args).toMatchObject({ p_resolution_model: 'none', p_resolution_config: {} });
   });
 });
+
+describe('publishSchemaEdit base fields (profile-character-library 1.7)', () => {
+  const BASE = ['description', 'appearance', 'personality', 'attitudes', 'ambitions', 'backstory', 'notes'];
+  const keysOf = (args: Record<string, unknown>, type: string) =>
+    (args.p_entity_schema as { entity_types: Record<string, { fields: { key: string }[] }> }).entity_types[type]?.fields.map((f) => f.key);
+
+  it('stores base fields on a legacy character type after an unrelated edit', async () => {
+    state.previous = previous('none', {});
+    await publishSchemaEdit('u1', 'owner', 1, [{ op: 'add_field', entityType: 'character', field: { key: 'rank', type: 'string', label: 'Rank' } }]);
+    expect(keysOf(state.calls[0]!.args, 'character')).toEqual(['rank', ...BASE]);
+  });
+
+  it('stores base fields on a type newly flagged character_like in the same edit', async () => {
+    state.previous = {
+      ...previous('none', {}),
+      entitySchema: { entity_types: { character: { label: 'Character', fields: [] }, hero: { label: 'Hero', fields: [] } } },
+    };
+    await publishSchemaEdit('u1', 'owner', 1, [{ op: 'set_character_like', entityType: 'hero', value: true }]);
+    expect(keysOf(state.calls[0]!.args, 'hero')).toEqual(BASE);
+    expect(keysOf(state.calls[0]!.args, 'character')).toEqual(BASE);
+  });
+});

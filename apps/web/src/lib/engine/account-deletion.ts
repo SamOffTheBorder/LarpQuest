@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { removeLibraryFolder } from '@/lib/profile/characters';
 import { soleOwnedStoryIds } from '@/lib/engine/sole-ownership';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
@@ -101,6 +102,18 @@ export async function deleteAccount(userId: string): Promise<void> {
   }
 
   const supabase = createServiceRoleClient();
+
+  // Storage objects are not removed by the row cascade, so the user's whole
+  // profile-character-images folder goes first. If this fails the account is
+  // left intact and the deletion can be retried.
+  try {
+    await removeLibraryFolder(supabase, userId);
+  } catch (cause) {
+    throw new Error(
+      `Failed to remove profile character images: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+
   const { error } = await supabase.auth.admin.deleteUser(userId);
 
   if (error !== null) {

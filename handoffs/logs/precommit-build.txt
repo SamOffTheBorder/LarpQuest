@@ -1,0 +1,89 @@
+
+> web@0.1.0 build
+> next build
+
+▲ Next.js 16.4.6 (Turbopack)
+- Environments: .env.local
+[@sentry/nextjs] ACTION REQUIRED: To instrument navigations, the Sentry SDK requires you to export an `onRouterTransitionStart` hook from your `instrumentation-client.(js|ts)` file. You can do so by adding `export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;` to the file.
+✓ Running next.config.ts took 1733ms
+- Experiments (use with caution):
+  · clientTraceMetadata
+  · serverActions
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.8s
+  Running next.config.js provided runAfterProductionCompile ...
+✓ Completed runAfterProductionCompile in 657ms
+  Running TypeScript ...
+  Finished TypeScript in 7.5s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/27) ...
+  Generating static pages using 15 workers (6/27) 
+  Generating static pages using 15 workers (13/27) 
+  Generating static pages using 15 workers (20/27) 
+✓ Generating static pages using 15 workers (27/27) in 400ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /acceptable-use
+├ ƒ /api/creator/overlay/[token]
+├ ƒ /api/creator/polls/[pollId]
+├ ƒ /api/creator/polls/[pollId]/vote
+├ ƒ /api/inngest
+├ ƒ /api/stories/[storyId]/chapter-search
+├ ƒ /api/stories/[storyId]/entities/[entityId]/sheet-export
+├ ƒ /api/stories/[storyId]/voice-lab/cast-voices
+├ ƒ /api/stories/[storyId]/voice-lab/chapter-images
+├ ƒ /api/stories/[storyId]/voice-lab/snapshot
+├ ƒ /api/worker/deadlines
+├ ƒ /api/worker/extract
+├ ƒ /api/worker/memory
+├ ƒ /auth/callback
+├ ƒ /invite/[token]
+├ ƒ /overlay/[token]
+├ ƒ /privacy
+├ ƒ /settings/account
+├ ƒ /settings/account/export
+├ ƒ /settings/appearance
+├ ƒ /settings/characters
+├ ƒ /settings/creator
+├ ƒ /settings/openrouter
+├ ƒ /settings/spending
+├ ƒ /settings/usage
+├ ƒ /share/[token]
+├ ƒ /sign-in
+├ ƒ /sign-in/link-expired
+├ ƒ /stories
+├ ƒ /stories/[storyId]
+├ ƒ /stories/[storyId]/archive
+├ ƒ /stories/[storyId]/baseline/[turnNumber]
+├ ƒ /stories/[storyId]/chapters
+├ ƒ /stories/[storyId]/chapters/new
+├ ƒ /stories/[storyId]/consistency
+├ ƒ /stories/[storyId]/entities
+├ ƒ /stories/[storyId]/entities/[entityId]
+├ ƒ /stories/[storyId]/export
+├ ƒ /stories/[storyId]/members
+├ ƒ /stories/[storyId]/rules
+├ ƒ /stories/[storyId]/search
+├ ƒ /stories/[storyId]/settings
+├ ƒ /stories/[storyId]/turns/[turnId]/generate
+├ ƒ /stories/[storyId]/voice-lab
+├ ƒ /stories/[storyId]/world
+├ ƒ /stories/new
+├ ƒ /stories/new/[draftId]
+├ ƒ /terms
+├ ƒ /universes/[draftId]/review
+├ ƒ /universes/marketplace
+├ ƒ /universes/new
+├ ƒ /viewers
+└ ƒ /viewers/[token]
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
+build exit 0

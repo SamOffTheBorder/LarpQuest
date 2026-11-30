@@ -155,7 +155,10 @@ const WORLD_ADVISOR_SYSTEM_PROMPT = withUntrustedPreamble(
 );
 
 export async function askWorldAdvisor(storyId: string, userId: string, question: string): Promise<WorldAdvisorRequest> {
-  await assertMember(storyId, userId);
+  // Owner and GM only: the context below includes the whole world ledger
+  // (GM-private premise triggers and hook gates). Checked before any read or
+  // model call so a refused caller costs no tokens.
+  await requireRole(storyId, userId, ['owner', 'gm']);
   const trimmedQuestion = question.trim();
   if (trimmedQuestion.length === 0 || trimmedQuestion.length > 2_000) {
     throw new Error('Ask a question between 1 and 2,000 characters.');

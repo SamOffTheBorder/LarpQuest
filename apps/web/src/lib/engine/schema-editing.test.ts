@@ -172,3 +172,97 @@ describe('schemaEditWarnings', () => {
     ).toEqual([]);
   });
 });
+
+describe('base character fields in the schema editor (profile-character-library 1.7)', () => {
+  const withBase: EntitySchema = {
+    entity_types: {
+      character: {
+        label: 'Character',
+        fields: [
+          { key: 'rank', type: 'string', label: 'Rank' },
+          { key: 'backstory', type: 'text', label: 'Backstory' },
+        ],
+      },
+      location: { label: 'Location', fields: [{ key: 'backstory', type: 'text' }] },
+    },
+  };
+
+  it('rejects removing a base key on a character-like type', () => {
+    expect(() =>
+      applySchemaEdits(withBase, [{ op: 'remove_field', entityType: 'character', key: 'backstory' }]),
+    ).toThrow(SchemaEditError);
+  });
+
+  it('rejects renaming a base key on a character-like type', () => {
+    expect(() =>
+      applySchemaEdits(withBase, [
+        { op: 'update_field', entityType: 'character', key: 'backstory', field: { key: 'history', type: 'text' } },
+      ]),
+    ).toThrow(/renamed/);
+  });
+
+  it('rejects retyping a base key on a character-like type', () => {
+    expect(() =>
+      applySchemaEdits(withBase, [
+        { op: 'update_field', entityType: 'character', key: 'backstory', field: { key: 'backstory', type: 'number' } },
+      ]),
+    ).toThrow(/change type/);
+  });
+
+  it('allows a label edit on a base key', () => {
+    const result = applySchemaEdits(withBase, [
+      { op: 'update_field', entityType: 'character', key: 'backstory', field: { key: 'backstory', type: 'text', label: 'Origins' } },
+    ]);
+    expect(result.entity_types.character?.fields.find((f) => f.key === 'backstory')?.label).toBe('Origins');
+  });
+
+  it('allows a label-only edit on a stored base field whose type clashes, but still blocks a type change', () => {
+    const clashing: EntitySchema = {
+      entity_types: { character: { label: 'Character', fields: [{ key: 'notes', type: 'number', label: 'Notes' }] } },
+    };
+    const relabelled = applySchemaEdits(clashing, [
+      { op: 'update_field', entityType: 'character', key: 'notes', field: { key: 'notes', type: 'number', label: 'Tally' } },
+    ]);
+    expect(relabelled.entity_types.character?.fields[0]).toMatchObject({ type: 'number', label: 'Tally' });
+    expect(() =>
+      applySchemaEdits(clashing, [
+        { op: 'update_field', entityType: 'character', key: 'notes', field: { key: 'notes', type: 'string' } },
+      ]),
+    ).toThrow(/change type/);
+  });
+
+  it('does not protect base keys on a type that is not character-like', () => {
+    const result = applySchemaEdits(withBase, [{ op: 'remove_field', entityType: 'location', key: 'backstory' }]);
+    expect(result.entity_types.location?.fields).toEqual([]);
+  });
+
+  it('warns about adding a base key with a different type only when the schema is given', () => {
+    const op: SchemaEditOperation = { op: 'add_field', entityType: 'character', field: { key: 'notes', type: 'number' } };
+    expect(schemaEditWarnings([op])).toEqual([]);
+    expect(schemaEditWarnings([op], withBase)).toHaveLength(1);
+  });
+
+  it('warns when character_like is turned off', () => {
+    const warnings = schemaEditWarnings([{ op: 'set_character_like', entityType: 'character', value: false }]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('stop receiving');
+  });
+
+  it('set_character_like pins legacy matches on the first flag', () => {
+    const result = applySchemaEdits(withBase, [{ op: 'set_character_like', entityType: 'location', value: true }]);
+    expect(result.entity_types.location?.character_like).toBe(true);
+    expect(result.entity_types.character?.character_like).toBe(true);
+  });
+
+  it('set_character_like can turn a pinned legacy type off without affecting others', () => {
+    const result = applySchemaEdits(withBase, [{ op: 'set_character_like', entityType: 'character', value: false }]);
+    expect(result.entity_types.character?.character_like).toBe(false);
+    expect(result.entity_types.location?.character_like).toBeUndefined();
+  });
+
+  it('set_character_like rejects an unknown type', () => {
+    expect(() =>
+      applySchemaEdits(withBase, [{ op: 'set_character_like', entityType: 'ghost', value: true }]),
+    ).toThrow(SchemaEditError);
+  });
+});

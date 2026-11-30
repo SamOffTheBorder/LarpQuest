@@ -1,3 +1,25 @@
+-- DEFERRED 2026-11-24. DO NOT APPLY. Slice 4 is not ready (design D5).
+-- Known defects in this draft that a revision must fix first:
+--  (a) The output column story_id shadows the queue tables' story_id inside
+--      plpgsql (ambiguous reference / wrong value). Rename the output to
+--      out_story_id or qualify every column reference.
+--  (b) One claim increments attempt_count on both queues together, so a
+--      memory-side failure burns the extraction attempt budget and the
+--      reverse. Each section needs its own attempt budget.
+--  (c) Lock order: this function locks extraction then memory; the legacy
+--      claim_extraction_job / claim_memory_job (which stay unchanged) lock one
+--      row each. The revision must document why no deadlock or double claim
+--      can occur, with a concurrency test.
+--  (d) Release is described as two client-side updates. It must be one
+--      atomic release_bookkeeper_job(p_extraction_job_id, p_memory_job_id,
+--      p_extraction_outcome, p_memory_outcome) function.
+--  (e) Re-entry after a partial failure (one section applied, the other
+--      failed) is undefined: it must not re-apply the applied section, and
+--      entity_history must stay one row per applied diff.
+-- Timestamp, when revived: placeholder 2026112400XXXX above 20261124000005
+-- (the "after 20261123000031" line below is stale). Must also be made
+-- idempotent (create or replace, revoke/grant to service_role re-asserted).
+--
 -- DRAFT ONLY (model-call-reduction, Slice 4). Not a migration.
 -- Implementer: copy into supabase/migrations/<timestamp>_claim_bookkeeper_job.sql
 -- with a timestamp after 20261123000031 (and after the Slice 2 migration if

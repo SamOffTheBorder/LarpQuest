@@ -84,6 +84,9 @@ vi.mock('@/lib/supabase/server', () => {
         filters[column] = value;
         return builder;
       },
+      not() {
+        return { then(resolve: (v: { data: unknown[]; error: null }) => void) { resolve({ data: [], error: null }); } };
+      },
       update(values: Record<string, unknown>) {
         if (table === 'chapters') {
           return {

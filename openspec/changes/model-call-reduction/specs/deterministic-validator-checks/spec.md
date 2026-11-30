@@ -35,12 +35,45 @@ Terminal and destroyed entity status terms SHALL come from a rule-pack data tabl
 
 ### Requirement: Code findings are advisory
 
-Under `passes.validator_rules = 'code_assist'`, code findings SHALL be given to the narrator as a "must not narrate" list of at most 8 lines, and to the existing `validator` call as advisory context. A code finding alone MUST NOT block a chapter. Validator output MUST still pass through `evaluateRules`, so canon-exception suppression and reserved-rule handling are unchanged. When the key is absent or `model`, no code check runs.
+Under `passes.validator_rules = 'code_assist'`, code findings SHALL be given to the narrator as a "must not narrate" list and to the validator call that owns the finding's rule as advisory context. A code finding alone MUST NOT block a chapter. Validator output MUST still pass through `evaluateRules`, so canon-exception suppression and reserved-rule handling are unchanged. When the key is absent or `model`, no code check runs. A capability status that the progression model does not declare in its own `statuses` SHALL produce no finding, so unknown data cannot create a finding.
 
 #### Scenario: Finding steers the narrator
 
-- **WHEN** code_assist is on and a dead-entity finding exists
-- **THEN** the narrator prompt contains a must-not line for that entity, and the validator receives the finding as context
+- **WHEN** code_assist is on and a dead-entity finding exists for a member-visible rule
+- **THEN** the narrator prompt contains a must-not line for that entity, and the member validator call receives the finding as context
+
+#### Scenario: Undeclared status ignored
+
+- **WHEN** a capability's status is a value the progression model does not list in its `statuses`
+- **THEN** the capability checker produces no finding for it
+
+### Requirement: Findings go only to the validator call that owns the rule
+
+Each code finding SHALL be routed by the visibility of the rule that produced it, using the same split as `runValidation` in `apps/web/src/lib/engine/validator.ts`. A finding for a member-visible rule (visibility not `gm`) MUST go only to the member validator call. A finding for a private rule (visibility `gm`) MUST go only to the private validator call, and MUST NOT appear in the member call's input, in any explanation stored under a public rule, or in the narrator's must-not list. The narrator's must-not list SHALL be built from member-visible findings only.
+
+#### Scenario: Private rule finding stays private
+
+- **WHEN** a code checker produces a finding for a rule with visibility `gm`
+- **THEN** the finding appears in the private validator call's input only, and neither the member call input nor the narrator prompt contains it
+
+#### Scenario: Member finding not duplicated into the private call
+
+- **WHEN** a code checker produces a finding for a member-visible rule and a private batch also runs
+- **THEN** the finding appears in the member call's input and not in the private call's input
+
+### Requirement: The must-not list has a fixed size and overflow rule
+
+Findings SHALL be ordered deterministically: by the order of their rules in the `applicableRules` result, then by entity id ascending. When there are 8 or fewer findings for a validator call or for the narrator list, all SHALL be rendered one per line. When there are more than 8, the narrator list MUST render the first 7 findings followed by one line `and N more`, where N is the number not rendered. The owning validator call MUST still receive every finding, not only the rendered lines.
+
+#### Scenario: Eleven findings
+
+- **WHEN** code_assist produces 11 member-visible findings
+- **THEN** the narrator list has 8 lines, the first 7 findings in order and then `and 4 more`, and the member validator call receives all 11 findings
+
+#### Scenario: Exactly eight findings
+
+- **WHEN** code_assist produces 8 member-visible findings
+- **THEN** the narrator list has 8 finding lines and no overflow line
 
 #### Scenario: Suppressed by a canon exception
 

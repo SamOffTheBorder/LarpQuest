@@ -16,26 +16,26 @@ export interface BuildImagePromptArgs {
   entities: readonly ImagePromptEntityContext[];
 }
 
-/**
- * Sole projection for image text and render inputs. Entity pages expose name
- * and type to members. Field schemas currently have no visibility annotation:
- * even schema-declared data is unknown, so NONE of it crosses this boundary.
- * Do not infer public visibility from a field name, label or primitive type.
- */
+/** Entity pages show appearance to members; other data has no approved visibility. */
 export function projectImageContext(args: BuildImagePromptArgs) {
   const touched = new Set(args.touchedEntityIds);
   return {
     chapterProse: stripGmNotes(args.chapterProse),
     entities: args.entities
       .filter((entity) => entity.story_id === args.storyId && touched.has(entity.id))
-      .map((entity) => ({ id: entity.id, name: stripGmNotes(entity.name), type: stripGmNotes(entity.type) })),
+      .map((entity) => {
+        const data = entity.data;
+        const raw = data !== null && typeof data === 'object' && 'appearance' in data ? data.appearance : undefined;
+        const appearance = typeof raw === 'string' ? stripGmNotes(raw).slice(0, 400).trim() : '';
+        return { id: entity.id, name: stripGmNotes(entity.name), type: stripGmNotes(entity.type), ...(appearance ? { appearance } : {}) };
+      }),
   };
 }
 
 export function buildImagePromptUserPrompt(args: BuildImagePromptArgs): string {
   const context = projectImageContext(args);
   const entitySection = context.entities.length > 0
-    ? context.entities.map((entity) => `- ${entity.name} (${entity.type})`).join('\n')
+    ? context.entities.map((entity) => `- ${entity.name} (${entity.type})${entity.appearance ? `: ${entity.appearance}` : ''}`).join('\n')
     : '(no touched entities)';
   return [
     untrustedSections([

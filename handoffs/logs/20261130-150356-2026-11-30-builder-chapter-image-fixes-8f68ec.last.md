@@ -1,0 +1,1 @@
+Done; the full test suite and typecheck passed. The [done note](</C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-30-done-chapter-image-fixes.md>) records the changes and checks. Independent review and the Manager’s combined build remain pending; no paid render was attempted. No owner questions.
