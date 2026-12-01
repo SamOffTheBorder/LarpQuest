@@ -1,0 +1,209 @@
+{
+ "title": "Hunter x Hunter known world",
+ "note": "Generated approximation. Not canon terrain. Pin positions are placeholders from relative descriptions.",
+ "seed": "hxh-49",
+ "params": {
+  "widthKm": 10000,
+  "settlementCount": 0,
+  "landPermille": 650
+ },
+ "score": 813,
+ "breakdown": {
+  "landOk": 20,
+  "landTotal": 23,
+  "islandOk": 0,
+  "islandTotal": 3,
+  "nearOk": 10,
+  "nearTotal": 11
+ },
+ "candidates": 255,
+ "placed": [
+  {
+   "id": "dolle-harbor",
+   "name": "Dolle Harbor",
+   "kind": "harbor",
+   "x": 5600,
+   "y": 3900,
+   "component": 2
+  },
+  {
+   "id": "east-gorteau",
+   "name": "East Gorteau",
+   "kind": "region",
+   "x": 1900,
+   "y": 4350,
+   "component": 3
+  },
+  {
+   "id": "heavens-arena",
+   "name": "Heavens Arena",
+   "kind": "city",
+   "x": 4350,
+   "y": 2700,
+   "component": 2
+  },
+  {
+   "id": "jappon",
+   "name": "Jappon",
+   "kind": "region",
+   "x": 8700,
+   "y": 3000,
+   "component": 2
+  },
+  {
+   "id": "kakin-empire",
+   "name": "Kakin Empire",
+   "kind": "region",
+   "x": 7800,
+   "y": 2200,
+   "component": 2
+  },
+  {
+   "id": "kukuroo-mountain",
+   "name": "Kukuroo Mountain",
+   "kind": "mountain",
+   "x": 3250,
+   "y": 2950,
+   "component": 2
+  },
+  {
+   "id": "milsy-wetlands",
+   "name": "Milsy Wetlands",
+   "kind": "wetland",
+   "x": 5200,
+   "y": 3400,
+   "component": 2
+  },
+  {
+   "id": "mitene-union",
+   "name": "Mitene Union",
+   "kind": "region",
+   "x": 1800,
+   "y": 4300,
+   "component": 3
+  },
+  {
+   "id": "padokea",
+   "name": "Republic of Padokea",
+   "kind": "region",
+   "x": 3300,
+   "y": 3000,
+   "component": 2
+  },
+  {
+   "id": "peijin",
+   "name": "Peijin",
+   "kind": "city",
+   "x": 1950,
+   "y": 4400,
+   "component": 3
+  },
+  {
+   "id": "port-verrow",
+   "name": "Port Verrow",
+   "kind": "harbor",
+   "x": 5750,
+   "y": 4000,
+   "component": 2
+  },
+  {
+   "id": "tolme-monastery",
+   "name": "Tolme Monastery",
+   "kind": "landmark",
+   "x": 6200,
+   "y": 4350,
+   "component": 2
+  },
+  {
+   "id": "trick-tower",
+   "name": "Trick Tower",
+   "kind": "landmark",
+   "x": 4700,
+   "y": 3900,
+   "component": 2
+  },
+  {
+   "id": "verrow-reach",
+   "name": "Verrow Reach",
+   "kind": "region",
+   "x": 5900,
+   "y": 4150,
+   "component": 2
+  },
+  {
+   "id": "visca-forest-preserve",
+   "name": "Visca Forest Preserve",
+   "kind": "forest",
+   "x": 5000,
+   "y": 3650,
+   "component": 2
+  },
+  {
+   "id": "west-gorteau",
+   "name": "West Gorteau",
+   "kind": "region",
+   "x": 1600,
+   "y": 4300,
+   "component": 3
+  },
+  {
+   "id": "world-tree",
+   "name": "World Tree",
+   "kind": "landmark",
+   "x": 8000,
+   "y": 2050,
+   "component": 2
+  },
+  {
+   "id": "yorknew-city",
+   "name": "Yorknew City",
+   "kind": "city",
+   "x": 4200,
+   "y": 2600,
+   "component": 2
+  },
+  {
+   "id": "zaban-city",
+   "name": "Zaban City",
+   "kind": "city",
+   "x": 5900,
+   "y": 3800,
+   "component": 2
+  },
+  {
+   "id": "zevil-island",
+   "name": "Zevil Island",
+   "kind": "island",
+   "x": 5100,
+   "y": 4500,
+   "component": 2
+  }
+ ],
+ "rejected": [
+  {
+   "id": "greed-island",
+   "name": "Greed Island",
+   "kind": "island",
+   "x": 3500,
+   "y": 5200,
+   "reason": "water"
+  },
+  {
+   "id": "karsa-deep",
+   "name": "Karsa Deep",
+   "kind": "landmark",
+   "x": 6350,
+   "y": 4450,
+   "reason": "water"
+  },
+  {
+   "id": "whale-island",
+   "name": "Whale Island",
+   "kind": "island",
+   "x": 7000,
+   "y": 5200,
+   "reason": "water"
+  }
+ ],
+ "svgSha256": "2da09b3477e28410a11e253750ea4a36156564a17c918dc06754e29cba8be445"
+}

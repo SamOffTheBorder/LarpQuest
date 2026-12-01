@@ -1,0 +1,235 @@
+{
+ "format": "world-pins-v1",
+ "title": "Hunter x Hunter known world",
+ "widthKm": 10000,
+ "pins": [
+  {
+   "id": "yorknew-city",
+   "name": "Yorknew City",
+   "x": 4200,
+   "y": 2600,
+   "kind": "city",
+   "near": [],
+   "source": "Yorknew City: Yorbian side"
+  },
+  {
+   "id": "heavens-arena",
+   "name": "Heavens Arena",
+   "x": 4350,
+   "y": 2700,
+   "kind": "city",
+   "near": [
+    "yorknew-city"
+   ],
+   "source": "Heavens Arena: short flight from Yorknew City"
+  },
+  {
+   "id": "padokea",
+   "name": "Republic of Padokea",
+   "x": 3300,
+   "y": 3000,
+   "kind": "region",
+   "near": [],
+   "source": "Padokea region"
+  },
+  {
+   "id": "kukuroo-mountain",
+   "name": "Kukuroo Mountain",
+   "x": 3250,
+   "y": 2950,
+   "kind": "mountain",
+   "near": [
+    "padokea"
+   ],
+   "source": "Kukuroo Mountain: in Padokea, Dentora region"
+  },
+  {
+   "id": "dolle-harbor",
+   "name": "Dolle Harbor",
+   "x": 5600,
+   "y": 3900,
+   "kind": "harbor",
+   "near": [],
+   "source": "Dolle Harbor: seas of the Exam"
+  },
+  {
+   "id": "zaban-city",
+   "name": "Zaban City",
+   "x": 5900,
+   "y": 3800,
+   "kind": "city",
+   "near": [],
+   "source": "Zaban City: seas of the Exam"
+  },
+  {
+   "id": "whale-island",
+   "name": "Whale Island",
+   "x": 7000,
+   "y": 5200,
+   "kind": "island",
+   "near": [],
+   "source": "Whale Island: remote, seas of the Exam"
+  },
+  {
+   "id": "zevil-island",
+   "name": "Zevil Island",
+   "x": 5100,
+   "y": 4500,
+   "kind": "island",
+   "near": [],
+   "source": "Zevil Island: seas of the Exam"
+  },
+  {
+   "id": "milsy-wetlands",
+   "name": "Milsy Wetlands",
+   "x": 5200,
+   "y": 3400,
+   "kind": "wetland",
+   "near": [],
+   "source": "Milsy Wetlands: seas of the Exam"
+  },
+  {
+   "id": "visca-forest-preserve",
+   "name": "Visca Forest Preserve",
+   "x": 5000,
+   "y": 3650,
+   "kind": "forest",
+   "near": [],
+   "source": "Visca Forest Preserve: seas of the Exam"
+  },
+  {
+   "id": "trick-tower",
+   "name": "Trick Tower",
+   "x": 4700,
+   "y": 3900,
+   "kind": "landmark",
+   "near": [],
+   "source": "Trick Tower: seas of the Exam"
+  },
+  {
+   "id": "port-verrow",
+   "name": "Port Verrow",
+   "x": 5750,
+   "y": 4000,
+   "kind": "harbor",
+   "near": [
+    "dolle-harbor",
+    "zaban-city"
+   ],
+   "source": "Port Verrow: same seas as Dolle Harbor and Zaban City"
+  },
+  {
+   "id": "verrow-reach",
+   "name": "Verrow Reach",
+   "x": 5900,
+   "y": 4150,
+   "kind": "region",
+   "near": [
+    "port-verrow"
+   ],
+   "source": "Verrow Reach: Port Verrow its hub"
+  },
+  {
+   "id": "tolme-monastery",
+   "name": "Tolme Monastery",
+   "x": 6200,
+   "y": 4350,
+   "kind": "landmark",
+   "near": [],
+   "source": "Tolme Monastery: inland, mountains"
+  },
+  {
+   "id": "karsa-deep",
+   "name": "Karsa Deep",
+   "x": 6350,
+   "y": 4450,
+   "kind": "landmark",
+   "near": [
+    "tolme-monastery"
+   ],
+   "source": "Karsa Deep: further up-country"
+  },
+  {
+   "id": "kakin-empire",
+   "name": "Kakin Empire",
+   "x": 7800,
+   "y": 2200,
+   "kind": "region",
+   "near": [],
+   "source": "Kakin Empire: Azian continent"
+  },
+  {
+   "id": "world-tree",
+   "name": "World Tree",
+   "x": 8000,
+   "y": 2050,
+   "kind": "landmark",
+   "near": [
+    "kakin-empire"
+   ],
+   "source": "World Tree: Azian continent"
+  },
+  {
+   "id": "jappon",
+   "name": "Jappon",
+   "x": 8700,
+   "y": 3000,
+   "kind": "region",
+   "near": [
+    "kakin-empire"
+   ],
+   "source": "Jappon: nearby, probably, Azian continent"
+  },
+  {
+   "id": "mitene-union",
+   "name": "Mitene Union",
+   "x": 1800,
+   "y": 4300,
+   "kind": "region",
+   "near": [],
+   "source": "Mitene Union: regional bloc"
+  },
+  {
+   "id": "east-gorteau",
+   "name": "East Gorteau",
+   "x": 1900,
+   "y": 4350,
+   "kind": "region",
+   "near": [
+    "mitene-union"
+   ],
+   "source": "East Gorteau: Mitene Union"
+  },
+  {
+   "id": "west-gorteau",
+   "name": "West Gorteau",
+   "x": 1600,
+   "y": 4300,
+   "kind": "region",
+   "near": [
+    "mitene-union"
+   ],
+   "source": "West Gorteau: Mitene Union"
+  },
+  {
+   "id": "peijin",
+   "name": "Peijin",
+   "x": 1950,
+   "y": 4400,
+   "kind": "city",
+   "near": [
+    "east-gorteau"
+   ],
+   "source": "Peijin: East Gorteau capital"
+  },
+  {
+   "id": "greed-island",
+   "name": "Greed Island",
+   "x": 3500,
+   "y": 5200,
+   "kind": "island",
+   "near": [],
+   "source": "Greed Island: somewhere at sea"
+  }
+ ]
+}

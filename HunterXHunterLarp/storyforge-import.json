@@ -1,0 +1,433 @@
+{
+  "version": 1,
+  "universe": {
+    "name": "Hunter x Hunter LARP",
+    "entitySchema": {
+      "entity_types": {
+        "character": {
+          "label": "Character",
+          "fields": [
+            {
+              "key": "description",
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "key": "hunter_standing",
+              "label": "Hunter Standing",
+              "type": "text"
+            },
+            {
+              "key": "nen_profile",
+              "label": "Nen Profile",
+              "type": "text"
+            },
+            {
+              "key": "relationship_notes",
+              "label": "Relationship Notes",
+              "type": "text"
+            },
+            {
+              "key": "table_secret",
+              "label": "Secret the table knows",
+              "type": "text"
+            },
+            {
+              "key": "quick_reference",
+              "label": "Quick Reference",
+              "type": "text"
+            },
+            {
+              "key": "identity",
+              "label": "Identity",
+              "type": "text"
+            },
+            {
+              "key": "ties",
+              "label": "Ties",
+              "type": "text"
+            },
+            {
+              "key": "money_debts",
+              "label": "Money Debts",
+              "type": "text"
+            },
+            {
+              "key": "contacts",
+              "label": "Contacts",
+              "type": "text"
+            },
+            {
+              "key": "category_discovery",
+              "label": "Category Discovery",
+              "type": "text"
+            },
+            {
+              "key": "aura_appearance",
+              "label": "Aura Appearance",
+              "type": "text"
+            },
+            {
+              "key": "capacity_notes",
+              "label": "Capacity Notes",
+              "type": "text"
+            },
+            {
+              "key": "hatsu_worksheets",
+              "label": "Hatsu Worksheets",
+              "type": "text"
+            },
+            {
+              "key": "skills_without_nen",
+              "label": "Skills Without Nen",
+              "type": "text"
+            },
+            {
+              "key": "gear",
+              "label": "Gear",
+              "type": "text"
+            },
+            {
+              "key": "goals_next_steps",
+              "label": "Goals Next Steps",
+              "type": "text"
+            },
+            {
+              "key": "sheet_history",
+              "label": "Sheet History",
+              "type": "text"
+            },
+            {
+              "key": "recovery_notes",
+              "label": "Recovery Notes",
+              "type": "text"
+            },
+            {
+              "key": "hunts",
+              "label": "Hunts",
+              "type": "string"
+            },
+            {
+              "key": "reputation",
+              "label": "Reputation",
+              "type": "string"
+            },
+            {
+              "key": "origin",
+              "label": "Origin",
+              "type": "string"
+            },
+            {
+              "key": "licence",
+              "label": "Licence",
+              "type": "string"
+            },
+            {
+              "key": "speciality",
+              "label": "Speciality",
+              "type": "string"
+            },
+            {
+              "key": "current_state_location",
+              "label": "Current State Location",
+              "type": "string"
+            },
+            {
+              "key": "current_state_condition",
+              "label": "Current State Condition",
+              "type": "string"
+            },
+            {
+              "key": "provenance",
+              "label": "Provenance",
+              "type": "string"
+            },
+            {
+              "key": "number",
+              "label": "Number",
+              "type": "string"
+            },
+            {
+              "key": "group_heading",
+              "label": "Group Heading",
+              "type": "string"
+            },
+            {
+              "key": "source_path",
+              "label": "Source Path",
+              "type": "string"
+            },
+            {
+              "key": "age",
+              "label": "Age",
+              "type": "number"
+            },
+            {
+              "key": "capacity_used",
+              "label": "Capacity Used",
+              "type": "number",
+              "min": 0
+            },
+            {
+              "key": "capacity_available",
+              "label": "Capacity Available",
+              "type": "number",
+              "min": 0
+            },
+            {
+              "key": "techniques",
+              "label": "Techniques",
+              "type": "capability_list"
+            },
+            {
+              "key": "hatsu",
+              "label": "Hatsu",
+              "type": "capability_list"
+            },
+            {
+              "key": "relationships",
+              "label": "Relationships",
+              "type": "relationship_map"
+            },
+            {
+              "key": "stars",
+              "label": "Stars",
+              "type": "number",
+              "min": 0,
+              "max": 3
+            },
+            {
+              "key": "nen_status",
+              "label": "Nen Status",
+              "type": "enum",
+              "values": [
+                "ordinary",
+                "nodes_opened",
+                "principles_learned",
+                "hatsu"
+              ]
+            },
+            {
+              "key": "nen_category",
+              "label": "Nen Category",
+              "type": "enum",
+              "values": [
+                "unknown",
+                "enhancement",
+                "emission",
+                "manipulation",
+                "transmutation",
+                "conjuration",
+                "specialization"
+              ]
+            },
+            {
+              "key": "aura_band",
+              "label": "Aura Band",
+              "type": "enum",
+              "values": [
+                "Fresh",
+                "Working",
+                "Strained",
+                "Spent"
+              ]
+            }
+          ]
+        },
+        "faction": {
+          "label": "Faction",
+          "fields": [
+            {
+              "key": "description",
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "key": "provenance",
+              "label": "Provenance",
+              "type": "string"
+            },
+            {
+              "key": "number",
+              "label": "Number",
+              "type": "string"
+            },
+            {
+              "key": "group_heading",
+              "label": "Group Heading",
+              "type": "string"
+            },
+            {
+              "key": "source_path",
+              "label": "Source Path",
+              "type": "string"
+            }
+          ]
+        },
+        "location": {
+          "label": "Location",
+          "fields": [
+            {
+              "key": "description",
+              "label": "Description",
+              "type": "text"
+            },
+            {
+              "key": "provenance",
+              "label": "Provenance",
+              "type": "string"
+            },
+            {
+              "key": "number",
+              "label": "Number",
+              "type": "string"
+            },
+            {
+              "key": "group_heading",
+              "label": "Group Heading",
+              "type": "string"
+            },
+            {
+              "key": "source_path",
+              "label": "Source Path",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "progressionModel": "gated_capability_ladder",
+    "progressionConfig": {
+      "causeTags": [
+        "training",
+        "real-use",
+        "discovery",
+        "vow",
+        "breakthrough"
+      ]
+    },
+    "resolutionModel": "none",
+    "resolutionConfig": {}
+  },
+  "allowEmptyTranscript": true,
+  "sources": {
+    "exclude": [
+      "obsidian/**",
+      "tools/**",
+      "visuals/_smoke-test/**"
+    ],
+    "private": [
+      "GM.md",
+      "threads/**",
+      "entities/npcs/original.md"
+    ],
+    "publicArchive": [
+      "canon-exceptions.md",
+      "STATE.md",
+      "rules/universe.md",
+      "rules/house-rules.md"
+    ],
+    "privateLabels": [
+      "Next, if nobody interferes"
+    ],
+    "extraPublicRules": [
+      {
+        "path": "../gm-rules/UNIVERSAL_GM_RULES_v2.md",
+        "id": "universal-gm-rules-v2"
+      }
+    ],
+    "entitySources": [
+      {
+        "path": "entities/locations.md",
+        "type": "location",
+        "collectiveHeadings": []
+      },
+      {
+        "path": "entities/factions.md",
+        "type": "faction",
+        "collectiveHeadings": []
+      },
+      {
+        "path": "entities/npcs/canon.md",
+        "type": "character",
+        "collectiveHeadings": [
+          "The Spiders (rank and file)",
+          "The Ten Dons and the Shadow Beasts",
+          "The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others",
+          "The Zodiacs as a body",
+          "The Kakin princes"
+        ]
+      }
+    ],
+    "characterSheets": {
+      "directory": "entities/characters",
+      "exclude": [
+        "_TEMPLATE.md"
+      ],
+      "type": "character",
+      "preambleField": "description",
+      "sections": [
+        {
+          "heading": "Quick Reference",
+          "field": "quick_reference"
+        },
+        {
+          "heading": "Identity",
+          "field": "identity"
+        },
+        {
+          "heading": "Ties",
+          "field": "ties"
+        },
+        {
+          "heading": "Hunter Standing",
+          "field": "hunter_standing"
+        },
+        {
+          "heading": "Nen Profile",
+          "field": "nen_profile"
+        },
+        {
+          "heading": "Hatsu",
+          "field": "hatsu_worksheets"
+        },
+        {
+          "heading": "Skills Without Nen",
+          "field": "skills_without_nen"
+        },
+        {
+          "heading": "Gear",
+          "field": "gear"
+        },
+        {
+          "heading": "Goals and Next Steps",
+          "field": "goals_next_steps"
+        },
+        {
+          "heading": "Relationships",
+          "field": "relationship_notes"
+        },
+        {
+          "heading": "Secret",
+          "field": "table_secret"
+        },
+        {
+          "heading": "Sheet History",
+          "field": "sheet_history"
+        }
+      ]
+    }
+  },
+  "ruleSeverity": {
+    "campaign-source-rules-house-rules-md-tags-used-in-every-world-file": "log",
+    "campaign-source-rules-house-rules-md-images": "log",
+    "campaign-source-rules-house-rules-md-check-in": "log",
+    "campaign-source-rules-universe-md-confidence-report": "log"
+  },
+  "storyDefaults": {
+    "title": "Hunter x Hunter LARP",
+    "chapterFormat": "campaign",
+    "combatPause": "before_first_blow",
+    "resourceRegen": "none"
+  }
+}

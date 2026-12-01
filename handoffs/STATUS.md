@@ -1200,3 +1200,11 @@ The owner is moving to a new chat. What a new Manager needs:
   - **Commit.** Committed and pushed to `work/storyforge-2026-11-23` together with `8c216bc`. `HunterXHunterLarp/`, `GenImages/Photos/` and transcripts are excluded.
   - **Open for the owner.** Real names in older tracked files and in pushed history.
   - No timers pending.
+
+- 2026-12-01: HxH campaign folder committed; names question settled.
+  - **Owner decision.** Real player names are allowed in the public repo. Real photos stay local and are never committed.
+  - **Committed.** `HunterXHunterLarp/`, 234 files: campaign text, entities, chapters, the Obsidian vault copy, and the AI or drawn character refs (Gino's ref is the owner's drawn turnaround sheet).
+  - **Checked before committing.** No secrets, `.env`, transcripts, `__pycache__` or `_smoke-test`, and nothing staged outside the folder.
+  - **Kept local, untracked.** `GenImages/Photos/` (David, Noah, Sammy real photos).
+  - The earlier "real names open for the owner" item is closed.
+  - No timers pending.
