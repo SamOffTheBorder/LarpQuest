@@ -108,3 +108,65 @@ Builder: Codex Terra on account B (`handoffs/2026-11-30-done-fight-chapter-struc
 - **Follow-up, pre-existing and outside this change:** the content rating, conflict policy and pacing lookups still use plain bracket access.
 
 The engine work is closed. Item 4 and the owner decisions listed above stay open.
+
+## 2026-11-30: owner decisions settled
+
+The owner answered the open decisions with "go with whatever is recommended from 1-7" and told the Manager to fix the dispatch script itself. The Manager's recommendations were applied as follows (design "Owner decisions taken"):
+1. **Reality Check wording:** D12. Each answer explains itself through the world's rules or a precedent the story has already shown, names the catch in one line, and never says whether the move succeeds or how the action ends.
+2. **HxH story switches to `opening_call`:** a one-off local data edit, recorded below. No code default changes.
+3. **Regen for stories with no tracked resource:** D11. Band-only stories move one tiredness band toward fresh after every third (`slow`), second (`standard`) or each (`fast`) turn with no fighting. Tracked stories keep the percentage text byte for byte.
+4. **Yield, flee or surrender exception:** confirmed.
+5. **`turning_point`:** keeps the 5-stop cap and no floor.
+6. **`opening_call`:** 1 to 5 stops; no first-chapter minimum line (D2, D3).
+7. **Named-opponent tie-break:** confirmed.
+8. **Options:** the per-option risk clause is dropped and "No risk labels" is added, matching GM rules v2 (D8).
+
+Spec, design, both delta specs and tasks section 8 updated; `npx openspec validate fight-chapter-structure` passes. Builder job for tasks 8.1-8.6: `handoffs/2026-11-30-builder-fight-chapter-owner-decisions.md` (Codex Terra, account A). GM rules v2 and README amended for 8.7.
+
+### Housekeeping done with these decisions
+- **`codex-dispatch.ps1` crash (account A).** Every account-A dispatch failed at line 209. Root cause: the slot-liveness check called `$p.StartTime.ToUniversalTime()` on a process found by a reused PID; that PID belonged to a protected system process whose `StartTime` is null, so the call threw before the slot could be judged stale. Fix: read `StartTime` inside a `try`, treat a null or unreadable start time as not alive. Backup of the old script kept in the Manager's scratchpad.
+- **Real names in `gm-rules/`.** The repo is public. Player names in `gm-rules/` were replaced with made-up names (Rook, Ben, Korr, Dell). Names remain in older tracked files and in pushed history; that is a separate owner decision, and history is not rewritten.
+- **`.gitignore`:** `handoffs/logs/*.jsonl` added so new Codex transcripts are not committed. Already-tracked transcripts stay tracked until the owner decides.
+
+### HxH story switched to `opening_call` (decision 2)
+Local Supabase only, 2026-11-30. `stories` had 6 rows before and 6 after. `update stories set turn_config = jsonb_set(turn_config,'{combat_pause}','"opening_call"') where id = 'ce8d85ba-…'` returned UPDATE 1. `combat_pause` went from `turning_point` to `opening_call`; every other `turn_config` key was unchanged. No history row was written, because `setCombatPause` does not write one either (it only merges `turn_config`).
+
+### Task 8.7 review (GM rules v2 and README)
+Reviewer: a Haiku subagent; the author was Opus. Verdict: CHANGES NEEDED, with four fix-now items. All four are applied:
+1. "What is lost stays lost" and "Costs stick" contradicted the new recovery sentence. Both now defer to the recovery rule.
+2. The README row title said "minimum two stops". It now reads "Serious fights: 2 to 5 stops (1 to 5 on an opening call)".
+3. The README decision paragraph stated the 2-stop floor with no exception. The exception is now inline.
+4. The recovery rule did not say who sets the share or the chapter count. It now says the story's house rules set both.
+
+Optional finding 6 was also taken: "opening call" now names the StoryForge `opening_call` setting.
+
+Optional finding 5 was not taken. It suggested dropping "risk" from "differ in approach, target or risk". "No risk labels" bans labels, not variety, and the engine keeps the same line.
+
+Optional finding 7 needed no change. The name grep of `gm-rules/` came back clean, and "John Tayo" and "Sally" are campaign NPCs in a dropped-threads list.
+
+Task 8.7 is done.
+
+### Review of tasks 8.1-8.6 and the `play-rules.tsx` help text
+Reviewer: Codex Sol. The authors were Codex Terra (engine, tests, docs) and Opus (help text). Done note: `handoffs/2026-11-30-done-review-fight-chapter-owner-decisions.md`.
+
+Verdict: CHANGES NEEDED, with one P3 docs finding and no runtime defect. Sol confirmed these points:
+- The tracked regen text is byte-identical to `8c216bc`.
+- Both regen levels use `ownTableValue`.
+- The tracked/untracked choice uses the same `resourceLabel?.trim()` test as the exertion line.
+- The registry is unchanged and the validators behave as before.
+- `opening_call` has no first-chapter minimum, and `before_first_blow` is unchanged.
+
+**The finding: the docs Options bullet still said "risk-bearing choices".** Root cause: the Builder updated the pacing, regen and Reality Check text on the docs page but missed the Options bullet. The Manager rewrote the bullet.
+
+A Haiku check of the rewrite (FAIL) found that the new bullet also banned "a per-option cost clause", which the prompt does not say. Root cause: the Manager paraphrased the old prompt's rule instead of copying the new one. That phrase was dropped, and the bullet now matches the prompt's Options lines: 2–4 concrete actions, grounded in state and open threads, differing in approach, target or risk, and no risk labels.
+
+### Task 8.8 final checks (Manager)
+| Check | Result |
+|---|---|
+| `npm test` | 262 files; 3625 passed, 3 skipped |
+| `npm run typecheck` | exit 0 |
+| `npm run build` (web) | exit 0 |
+| docs `npm run build` | exit 0, rerun after the final docs edit |
+| `npx openspec validate fight-chapter-structure` | valid |
+
+The web checks ran on the final engine code. Only the docs page changed after them. Task 8.8 is done.

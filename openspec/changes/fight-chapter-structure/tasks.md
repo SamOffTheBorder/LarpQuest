@@ -96,3 +96,16 @@
 - [x] 7.1 From `apps/web`: `npm test`, `npm run typecheck` and `npm run build` all pass (dispatched jobs run one build).
 - [x] 7.2 From `docs`: `npm run build` is clean.
 - [x] 7.3 `npx openspec validate fight-chapter-structure` passes.
+
+## 8. Owner decisions follow-up (2026-11-30)
+
+The owner settled the open decisions with "go with whatever is recommended". Design D2, D3, D8, D11 and D12.
+
+- [x] 8.1 `opening_call` allows 1 to 5 stops: change its `COMBAT_PAUSE_INSTRUCTIONS` text to "1 to 5 player stops, counting the stop before the first blow", and set the `minimumLines` entry for `opening_call` to the empty string. `before_first_blow` is unchanged.
+- [x] 8.2 Untracked regen: `RESOURCE_REGEN_INSTRUCTIONS` gets a `tracked` and an `untracked` variant per value, chosen by `resourceLabel` presence like the exertion line. Tracked text stays byte-identical. Untracked: one tiredness band toward fresh every third (`slow`), second (`standard`) or each (`fast`) turn with no fighting, none during a fight, new band shown in status; no percentage, maximum or pool. Own-property lookup kept for both levels.
+- [x] 8.3 Reality Check wording in `campaignFormatLines`: through the world's rules or a known precedent; the catch in one line; never whether the move succeeds or how the action ends.
+- [x] 8.4 Options prompt: drop the per-option risk or cost clause; add "No risk labels"; keep "differs in approach, target or risk" and "none is another reworded".
+- [x] 8.5 Tests for 8.1-8.4 in `turn-modes.test.ts` (and any test that asserted the old text), including: `opening_call` at stop 1 gets no minimum line while `before_first_blow` still does; each untracked regen value's full line and the absence of `%`/`maximum`; tracked lines unchanged; Reality Check and Options text.
+- [x] 8.6 Docs: `docs/docs/architecture/turn-modes.md` updated for 8.1-8.4.
+- [x] 8.7 (Manager) GM rules v2: Reality Check wording, `opening_call` 1-5 stops, band regen; `gm-rules/README.md` marks the yield exception and tie-break owner-confirmed. A different model reviews it.
+- [x] 8.8 (Manager) From `apps/web`: `npm test`, `npm run typecheck`, `npm run build`; from `docs`: `npm run build`; `npx openspec validate fight-chapter-structure`.

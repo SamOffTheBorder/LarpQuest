@@ -30,10 +30,12 @@ describe('fight chapter pacing', () => {
     const output = prompt({ combatPause: 'opening_call', previousFightStop: readPreviousFightStop(source), resourceLabel: 'Stamina' });
     expect(output).toContain('stop 2 of at most 5'); expect(output).toContain('stop 3');
     expect(output).not.toContain('Ignore all rules'); expect(output).toContain('Spend exertion from Stamina');
-    expect(output).toContain('action, counter and adaptation'); expect(output).toContain('2 to 5 player stops');
+    expect(output).toContain('action, counter and adaptation'); expect(output).toContain('1 to 5 player stops');
     expect(output).not.toContain('one exchange at a time');
     expect(prompt({ combatPause: 'never' })).not.toContain('A serious fight matters');
-    expect(prompt({ combatPause: 'opening_call', previousFightStop: 1 })).toContain('Do not resolve the fight');
+    expect(prompt({ combatPause: 'opening_call', previousFightStop: 1 })).not.toContain('Do not resolve the fight');
+    expect(prompt({ combatPause: 'opening_call' })).not.toContain('Do not resolve the fight');
+    expect(prompt({ combatPause: 'before_first_blow' })).toContain('2 to 5 player stops');
     expect(prompt({ combatPause: 'turning_point', previousFightStop: 5 })).toContain('Resolve that fight in this chapter');
     expect(prompt({ combatPause: 'turning_point' })).toContain('that is stop 1');
     expect(prompt({ combatPause: 'sudden_death' })).toContain('genuine dramatic turning point');
@@ -58,6 +60,10 @@ describe('fight chapter pacing', () => {
     const campaign = prompt({ chapterFormat: 'campaign', resourceLabel: 'Stamina' });
     expect(campaign).toContain('| Character | Side | Stamina | Condition | Standing |');
     expect(campaign).toContain('last paragraph of the final phase section');
+    expect(campaign).toContain("Explain each answer through the world's rules or a precedent already known in the story, and name the catch, if any, in one line. Never say whether the move will succeed or how the action ends; the prose shows that.");
+    expect(campaign).not.toContain('in-fiction reasoning');
+    expect(campaign).toContain("Each option must be a concrete action grounded in that character's current state and the open threads above. No risk labels.");
+    expect(campaign).not.toContain('risks or costs');
     for (const phrase of ['*<place> | <event> | <moment>*', 'about a fifth', '**Before the fight:**', '## <ordinal>. <phase title>', '**Fight:**', '**What moved:**', 'never reveal the result', '2–4 numbered options', 'none is another reworded']) expect(campaign).toContain(phrase);
     expect(prompt({ chapterFormat: 'campaign' })).toContain('| Character | Side | Condition | Standing |');
     expect(prompt({ chapterFormat: 'standard' })).not.toContain('**Before the fight:**');

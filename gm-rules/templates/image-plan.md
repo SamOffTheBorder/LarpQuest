@@ -6,7 +6,7 @@
 
 At most one slot per player, plus `extra-1` and `extra-2`. A corrected version of a slot is not another image.
 
-Slots with no strong moment are left out. Say which, in one line, so nobody wonders: <for example "No image for Noah this chapter: his scenes were conversation in the dark.">
+Slots with no strong moment are left out. Say which, in one line, so nobody wonders: <for example "No image for Korr this chapter: his scenes were conversation in the dark.">
 
 ## Images
 

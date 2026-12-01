@@ -204,7 +204,7 @@ export const COMBAT_PAUSE_INSTRUCTIONS: Record<string, string> = {
   before_first_blow:
     'Treat a fight as something the players steer. Write the approach and positioning, then STOP BEFORE THE FIRST BLOW LANDS. Once underway, resolve it one exchange at a time, stopping again whenever the situation meaningfully changes. A serious fight takes 2 to 5 player stops, counting the stop before the first blow.',
   opening_call:
-    'Stop before the first blow lands, then resolve the fight in phases. Stop again only at a real turning point where the next player choice changes the result: a reversal, a new threat, or a choice between costs. A serious fight takes 2 to 5 player stops, counting the stop before the first blow.',
+    'Stop before the first blow lands, then resolve the fight in phases. Stop again only at a real turning point where the next player choice changes the result: a reversal, a new threat, or a choice between costs. A serious fight takes 1 to 5 player stops, counting the stop before the first blow.',
 };
 
 const SERIOUS_FIGHT_BUDGET = 'A serious fight matters to the plot, a participating player character’s own story, or the GM’s story direction. Any other fight, such as a random street encounter or an inconsequential spar, resolves in this chapter without a stop. When unsure, a named established character with history is serious; an unnamed one is trivial. A player’s submitted choice to yield, flee or surrender may end a fight before the minimum; never end a serious fight early on your own initiative. A turning-point marker split is not a player stop.';
@@ -234,22 +234,26 @@ export function readPreviousFightStop(prose: string | null): number | null {
 
 const DEFAULT_COMBAT_PAUSE_INSTRUCTION: string = COMBAT_PAUSE_INSTRUCTIONS.turning_point ?? '';
 
-/** Fixed lookup, keyed by `turn_config.resource_regen` value. Whether tracked
- * pools recover on their own between fights, and how fast. The narrator is
- * told to reflect the recovery in the status block it already writes; the
- * engine does not tick pools itself, because a pool's name, maximum, and very
- * existence come from the universe's schema rather than from engine code. */
-const RESOURCE_REGEN_INSTRUCTIONS: Record<string, string> = {
-  none: '',
-  slow:
-    'Tracked pools recover slowly on their own. On a turn with no fighting, restore roughly 5% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
-  standard:
-    'Tracked pools recover on their own between fights. On a turn with no fighting, restore roughly 10% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
-  fast:
-    'Tracked pools recover quickly on their own. On a turn with no fighting, restore roughly 25% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+/** Fixed lookup for tracked pools or untracked tiredness bands, keyed by
+ * `turn_config.resource_regen`. Recovery is narrated in the status block;
+ * the engine does not tick resources or conditions itself. */
+const RESOURCE_REGEN_INSTRUCTIONS: Record<string, Record<string, string>> = {
+  tracked: {
+    none: '',
+    slow:
+      'Tracked pools recover slowly on their own. On a turn with no fighting, restore roughly 5% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+    standard:
+      'Tracked pools recover on their own between fights. On a turn with no fighting, restore roughly 10% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+    fast:
+      'Tracked pools recover quickly on their own. On a turn with no fighting, restore roughly 25% of each character\'s maximum, and none at all during a fight. Show the new value in the status block.',
+  },
+  untracked: {
+    none: '',
+    slow: 'Characters recover on their own between fights. After every third turn with no fighting, move each character one tiredness band toward fresh, and none at all during a fight. Show the new band in the status block.',
+    standard: 'Characters recover on their own between fights. After every second turn with no fighting, move each character one tiredness band toward fresh, and none at all during a fight. Show the new band in the status block.',
+    fast: 'Characters recover on their own between fights. After each turn with no fighting, move each character one tiredness band toward fresh, and none at all during a fight. Show the new band in the status block.',
+  },
 };
-
-const DEFAULT_RESOURCE_REGEN_INSTRUCTION: string = RESOURCE_REGEN_INSTRUCTIONS.none ?? '';
 
 export const DEFAULT_COMBAT_PAUSE = 'turning_point';
 export const DEFAULT_RESOURCE_REGEN = 'none';
@@ -259,7 +263,7 @@ export function registeredCombatPauseValues(): readonly string[] {
 }
 
 export function registeredResourceRegenValues(): readonly string[] {
-  return Object.keys(RESOURCE_REGEN_INSTRUCTIONS);
+  return Object.keys(RESOURCE_REGEN_INSTRUCTIONS.tracked ?? {});
 }
 
 /** A story's combat-pause preference, per `turn_config.combat_pause`. Same
@@ -314,7 +318,7 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     '',
     'Then write a Reality Check. For every participating character action,',
     'answer **Can they do this?** as **Yes**, **Yes, with limits**,',
-    '**Partially**, or **No**, followed by in-fiction reasoning. When a',
+    '**Partially**, or **No**. Explain each answer through the world\'s rules or a precedent already known in the story, and name the catch, if any, in one line. Never say whether the move will succeed or how the action ends; the prose shows that. When a',
     'Gatekeeper ruling for that action appears above, that ruling is the',
     'Reality Check answer; render it in this shape and preserve every limit.',
     '',
@@ -359,9 +363,8 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     'For each participating character, give 2–4 numbered options for what',
     'they could do next, starting each character block with a heading line',
     '### <character name> followed by the numbered list.',
-    'Each option must be a concrete action plus one clause',
-    'stating what it risks or costs, grounded in that character\'s current',
-    'state and the open threads above. Each option differs in approach, target or risk; none is another reworded.',
+    'Each option must be a concrete action grounded in that character\'s current state and the open threads above. No risk labels.',
+    'Each option differs in approach, target or risk; none is another reworded.',
     'Never end with an open-ended "what do you do?" prompt.',
     '',
     'Write a full chapter of roughly 1500–3000 words. Do not stop short,',
@@ -392,10 +395,8 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
     story.combatPause !== undefined
       ? ownTableValue(COMBAT_PAUSE_INSTRUCTIONS, story.combatPause, DEFAULT_COMBAT_PAUSE_INSTRUCTION)
       : DEFAULT_COMBAT_PAUSE_INSTRUCTION;
-  const resourceRegenInstruction =
-    story.resourceRegen !== undefined
-      ? ownTableValue(RESOURCE_REGEN_INSTRUCTIONS, story.resourceRegen, DEFAULT_RESOURCE_REGEN_INSTRUCTION)
-      : DEFAULT_RESOURCE_REGEN_INSTRUCTION;
+  const resourceRegenTable = ownTableValue(RESOURCE_REGEN_INSTRUCTIONS, story.resourceLabel?.trim() ? 'tracked' : 'untracked', {});
+  const resourceRegenInstruction = ownTableValue(resourceRegenTable, story.resourceRegen ?? DEFAULT_RESOURCE_REGEN, '');
   const pause = story.combatPause ?? DEFAULT_COMBAT_PAUSE;
   const budget = ownTableValue(COMBAT_PAUSE_BUDGET_LINES, pause, COMBAT_PAUSE_BUDGET_LINES.turning_point ?? '');
   const stop = typeof story.previousFightStop === 'number' && Number.isFinite(story.previousFightStop)
@@ -406,7 +407,7 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
       ? 'The previous chapter ended mid-fight at stop 5 of at most 5. Resolve that fight in this chapter.'
       : `The previous chapter ended mid-fight at stop ${stop} of at most 5. If this chapter continues that fight and stops again, that is stop ${stop + 1}.`;
   const minimumLines: Record<string, string> = {
-    never: '', turning_point: '', before_first_blow: 'Do not resolve the fight in this chapter except by a player’s own choice.', opening_call: 'Do not resolve the fight in this chapter except by a player’s own choice.',
+    never: '', turning_point: '', before_first_blow: 'Do not resolve the fight in this chapter except by a player’s own choice.', opening_call: '',
   };
   const minimumLine = ownTableValue(minimumLines, pause, minimumLines.turning_point ?? '');
   const exertion: Record<string, string> = {

@@ -12,7 +12,8 @@ A review of an older campaign's chapters (played outside StoryForge) found its f
 
 - **A fourth combat pause value, `opening_call`.** The narrator stops before the first blow, then resolves the fight in phases, stopping only at real turning points. It is a dispatch-table entry beside `never`, `turning_point` and `before_first_blow`. The play-rules control offers it.
 - **A stop budget.**
-  - Under `before_first_blow` and `opening_call`, a serious fight takes 2 to 5 player stops, counting the stop before the first blow.
+  - Under `before_first_blow`, a serious fight takes 2 to 5 player stops, counting the stop before the first blow.
+  - Under `opening_call`, a serious fight takes 1 to 5 player stops: the opening call, plus a stop at each real turning point (owner decision 2026-11-30). A duel can be the opening call and a decisive finish.
   - Under `turning_point`, a fight stops at most 5 times, with no minimum.
   - A fight that does not matter to the plot, to a participating player character's own story or to the story direction resolves inside one chapter with no stop, under every value. Examples: a random NPC on the street, an idle spar.
   - The stop number from the previous chapter's fight line is passed to the narrator so it can keep count. Only the number reaches the system prompt, never the line's text.
@@ -28,6 +29,9 @@ A review of an older campaign's chapters (played outside StoryForge) found its f
   - General fight craft: action, counter and adaptation; tells that get read and used; fights decided by a choice or a decisive act; onlookers who never make the winning move; a short coda. Costs and use limits appear only where the story's sheet or the story itself defines them.
 - **A scaffolding budget for the `campaign` format.** The choice echo, Reality Check, STATUS and Options together stay at about a fifth of the chapter. Options stay at 2 to 4 per character, and no two may be the same action reworded.
 - **The turning-point split is gated on the pause value.** The marker is offered only when the story's combat pause allows an automatic continuation (`never`, `turning_point`). It is never offered under `before_first_blow` or `opening_call`.
+- **Reality Check wording (owner decision 2026-11-30).** Each answer explains itself through the world's rules or a known precedent, names the catch in one line, and never says whether the move will succeed or how the action ends.
+- **Regen for stories with no tracked resource (owner decision 2026-11-30).** When the sheet declares no resource field, `slow`, `standard` and `fast` regen move a character one tiredness band toward fresh after three, two or one turns with no fighting, instead of restoring a percentage of a maximum the story does not have. The tracked-resource wording is unchanged.
+- **Options carry no risk clause (owner decision 2026-11-30).** The `campaign` Options prompt no longer asks for a clause stating what each option risks or costs, and asks for no risk labels, matching GM rules v2. Options still differ in approach, target or risk.
 - **Voice Lab hide-ahead covers everything ahead.** With hide-ahead on, headings and every upcoming line are fogged in the list view and in all three cinematic views (focus, teleprompter, reader).
 
 ## Capabilities
@@ -63,10 +67,9 @@ A review of an older campaign's chapters (played outside StoryForge) found its f
 
 ## Non-goals
 
-- **No change to existing stories' `turn_config` data.** A story keeps its current pause value until its owner or GM changes it.
+- **No change to existing stories' `turn_config` data by the code.** A story keeps its current pause value until its owner or GM changes it. Separately, the owner approved switching the local HxH campaign to `opening_call` (2026-11-30); that is a one-off data edit recorded in the review log, not part of the build.
 - **No engine-side stop counter or fight state.** The count is carried in the visible fight line and read back from the previous chapter. A persisted fight record would belong to a later state-model change.
 - **No change to extraction.** The fight standings table gives the extractor more to read, but extraction targets and the pipeline are unchanged.
 - **No retroactive reformat** of published chapters.
-- **No rewording of the Reality Check answers.** The owner left this open.
 - **No dice or resolution-model work.** That is the `dice-roll-system` change. This change touches a different fight-chapter-split requirement, and the overlap in `turns.ts` is covered in design D10.
 - Phase: **Phase 8 (Polish).** This refines Phase 7 turn-mode prompts. It adds no new phase mechanics and no work from a later phase.

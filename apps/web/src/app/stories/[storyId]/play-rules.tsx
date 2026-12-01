@@ -37,7 +37,7 @@ const combatPauseChoices: { value: string; label: string; help: string }[] = [
     label: 'Stop before the first blow, then trade blow by blow',
     help: 'Serious fights take 2 to 5 player stops, starting before the first blow. Trivial fights finish in one chapter.',
   },
-  { value: 'opening_call', label: 'Stop at the opening and major turning points', help: 'Serious fights take 2 to 5 player stops, starting before the first blow. Trivial fights finish in one chapter.' },
+  { value: 'opening_call', label: 'Stop at the opening and major turning points', help: 'Serious fights take 1 to 5 player stops, starting before the first blow, so a duel can end after the opening. Trivial fights finish in one chapter.' },
 ];
 const COMBAT_PAUSE_CHOICES = registeredCombatPauseValues().map(value => {
   const choice = combatPauseChoices.find(item => item.value === value);

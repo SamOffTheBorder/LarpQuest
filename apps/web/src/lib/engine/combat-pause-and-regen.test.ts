@@ -88,23 +88,31 @@ describe('passive resource regeneration setting', () => {
     expect(prompt).not.toContain('- \n');
   });
 
-  it('describes the rate, and no-regen-during-fights, when on', () => {
-    const prompt = actionPrompt({ resourceRegen: 'standard' });
-
-    expect(prompt).toContain('roughly 10%');
-    expect(prompt).toContain('none at all during a fight');
-    expect(prompt).toContain('status block');
+  it.each([
+    ['slow', "Tracked pools recover slowly on their own. On a turn with no fighting, restore roughly 5% of each character's maximum, and none at all during a fight. Show the new value in the status block.", 'every third'],
+    ['standard', "Tracked pools recover on their own between fights. On a turn with no fighting, restore roughly 10% of each character's maximum, and none at all during a fight. Show the new value in the status block.", 'every second'],
+    ['fast', "Tracked pools recover quickly on their own. On a turn with no fighting, restore roughly 25% of each character's maximum, and none at all during a fight. Show the new value in the status block.", 'each'],
+  ])('uses the correct tracked and untracked %s instructions', (rate, tracked, cadence) => {
+    expect(actionPrompt({ resourceRegen: rate, resourceLabel: 'Stamina' })).toContain(`- ${tracked}`);
+    const untracked = `Characters recover on their own between fights. After ${cadence} turn with no fighting, move each character one tiredness band toward fresh, and none at all during a fight. Show the new band in the status block.`;
+    for (const label of [{ resourceLabel: null }, {}]) {
+      const line = actionPrompt({ resourceRegen: rate, ...label }).split('\n').find((item) => item.includes('Characters recover on their own'));
+      expect(line).toBe(`- ${untracked}`);
+      expect(line).not.toMatch(/%|maximum|pool/);
+    }
   });
 
-  it('distinguishes the three rates', () => {
-    expect(actionPrompt({ resourceRegen: 'slow' })).toContain('roughly 5%');
-    expect(actionPrompt({ resourceRegen: 'standard' })).toContain('roughly 10%');
-    expect(actionPrompt({ resourceRegen: 'fast' })).toContain('roughly 25%');
+  it.each([{ resourceLabel: 'Stamina' }, { resourceLabel: null }, {}])('omits regen for none and unknown keys: %o', (label) => {
+    const expected = actionPrompt({ ...label, resourceRegen: 'none' });
+    for (const rate of ['unknown', 'constructor']) expect(actionPrompt({ ...label, resourceRegen: rate })).toBe(expected);
+    expect(expected).not.toContain('Tracked pools recover');
+    expect(expected).not.toContain('Characters recover on their own');
   });
 
   it('registers exactly the four documented values', () => {
-    expect([...registeredResourceRegenValues()].sort()).toEqual(['fast', 'none', 'slow', 'standard']);
+    expect(registeredResourceRegenValues()).toEqual(['none', 'slow', 'standard', 'fast']);
   });
+
 });
 
 describe('prompt stability', () => {

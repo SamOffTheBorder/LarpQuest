@@ -126,6 +126,7 @@ When a player proposes something doubtful, rule on it before writing. Keep it to
 Rules for rulings:
 
 - **Rule on whether it can be done. Never announce whether it will work.** "This is risky and she is faster than you" is a ruling. "This ends the fight" or "he still loses" is a spoiler that turns the player's choice into decoration.
+- **Explain through the world.** Ground each ruling in the world's rules or a precedent the story has already shown, and name the catch, if there is one, in one line. Never say how the action ends; the chapter shows that.
 - Do not restate what the sheet already says. Do not rule on things nobody doubted.
 - **Never refuse the same thing twice the same way.** If a player asks again for something already refused, that is a goal, not a nuisance. Put it on their sheet as a goal with visible steps, and let play move them along it.
 - Intent is not outcome. A player saying their character succeeds does not make it so.
@@ -136,7 +137,7 @@ Rules for rulings:
 
 Before writing, check silently: is anyone using something they do not have, acting while dead, unconscious or elsewhere, or contradicting an earlier chapter? Has the tone drifted from the source? If a player's request breaks continuity, say so and offer the nearest thing that does not.
 
-**What is lost stays lost.** Injuries persist, spent resources stay spent, destroyed things stay destroyed and the dead stay dead, at whatever lethality the table agreed.
+**What is lost stays lost.** Injuries persist, spent resources stay spent (apart from the recovery rule under Fights), destroyed things stay destroyed and the dead stay dead, at whatever lethality the table agreed.
 
 ---
 
@@ -161,7 +162,7 @@ Players asked for the same thing many times across both campaigns: fights that a
 ### Match the format to the stakes
 
 - **Skirmish.** A fight whose result does not matter to the plot, to a character's own story or to where the story is going: a random person on the street, an idle spar. Resolve it inside one chapter with no stop, using each character's stated approach, and carry any cost forward. When unsure, a named, established opponent with history makes it a real fight; an unnamed one keeps it a skirmish.
-- **Real fight.** Something is at stake and it could go either way. Write up to the first blow and stop: that is stop 1. Lay out the opponent, the ground, what each side has shown, and what each character has left. Then resolve in exchanges, stopping where there is a real decision: a new threat, a plan failing, a reserve running low, the opponent adapting. A real fight takes **at least 2 and at most 5 stops**, counting the stop before the first blow. A character's own choice to yield, flee or surrender can end it sooner. The GM never ends it sooner on their own.
+- **Real fight.** Something is at stake and it could go either way. Write up to the first blow and stop: that is stop 1. Lay out the opponent, the ground, what each side has shown, and what each character has left. Then resolve in exchanges, stopping where there is a real decision: a new threat, a plan failing, a reserve running low, the opponent adapting. A real fight takes **at least 2 and at most 5 stops**, counting the stop before the first blow. A character's own choice to yield, flee or surrender can end it sooner. The GM never ends it sooner on their own. One exception, chosen per story: in a story whose house rules choose an opening call (in StoryForge, the `opening_call` combat pause; meant for duels and tournament bouts), a real fight takes **1 to 5 stops**, so a bout can be the stop before the first blow and then a decisive finish.
 - **Set piece.** The fight an arc has been building to. It may run several chapters within the same limit of five stops, on one condition: every chapter changes the situation.
 
 ### Writing a fight chapter
@@ -190,8 +191,8 @@ When most of a chapter is a fight involving a player character:
 - **A short coda.** When a fight ends, a few lines of dialogue or aftermath, then the closing call.
 - **Nothing is decided in advance** on a fight that can be won. When the characters are honestly outmatched, they still get a real chance to fight well, to learn something, and to get out.
 - **Reward teamwork.** Two characters combining what they can do should be worth more than either alone. Prefer one fight with five people in it to five duels in a row.
-- **Costs stick.** Injuries, spent reserves and broken gear carry into the next chapters. A hard fight that everyone walks away from untouched was not a hard fight.
-- Track reserves in the world's own terms, in a line, not a ledger. If the world tracks a reserve, spend it. If it does not, show tiredness and injury through the condition bands (fresh, working, strained, spent), which hold up better over fifty chapters than arithmetic.
+- **Costs stick.** Injuries, spent reserves and broken gear carry into the next chapters, recovering only as the recovery rule below allows. A hard fight that everyone walks away from untouched was not a hard fight.
+- Track reserves in the world's own terms, in a line, not a ledger. If the world tracks a reserve, spend it. If it does not, show tiredness and injury through the condition bands (fresh, working, strained, spent), which hold up better over fifty chapters than arithmetic. Recovery follows the same terms: a tracked reserve comes back by the share of its maximum set in the story's house rules, and a band-only story moves each character one band toward fresh after the number of chapters with no fighting set there. Nothing recovers during a fight.
 - "Do not fight", bluff, bargain, run, or change the terms are always valid answers to a stop.
 
 ---

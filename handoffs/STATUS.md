@@ -1181,3 +1181,22 @@ The owner is moving to a new chat. What a new Manager needs:
 - 2026-11-30 19:30 CST: fight-chapter-structure engine job CORRECTION 2. The Codex B Builder stopped without editing code and asked for a safe work location. Root cause: the Manager's handoff left out the "Work in" line that today's earlier handoffs carried, and the "LIVE" wording in this file led the Builder to treat the checkout as a live target. Fix: added a "Work in" section to `2026-11-30-builder-fight-chapter-structure.md` (this dev branch, Manager commits, revert path `git checkout -- apps/web docs`). The Builder ticked task 7.3 (openspec valid). At 19:07 the resumed engine job and the Sol Voice Lab review were both killed when the previous Manager session ended (no code edits; Sol had finished its checks but not written the note). Restarted at 19:30 on Codex B: engine resume (session 01a22f21-ca66-7a83-a961-73fcdfbbea55) and Sol review resume (session 01a22f22-8962-7311-ab8d-5a98fc83f3ea); full Voice Lab pytest re-running. Codex A stays blocked by the `codex-dispatch.ps1:209` null-StartTime bug until the owner approves the script fix. Backup check: on completion notifications.
 
 - 2026-11-30 19:58 CST: fight-chapter-structure BUILT and REVIEWED. Voice Lab fog: Sol APPROVE, plus a Manager browser check that PASSED (headless Chrome over DevTools, because the extension was not connected). Fog is right before, during and after playback in list, focus, teleprompter and reader views, and nothing is fogged with "hide ahead" off. Engine: Builder resumed for its done note. Sol found two P2 issues: inherited object keys bypassed the unknown-value fallback, and an untracked-exertion test checked only a substring. Terra fixed both and the Manager reviewed the fixes: APPROVE. Root causes are in the change's `review-log.md`. Manager checks: npm test 262 files / 3621 passed / 3 skipped; typecheck 0; build 0. Voice Lab pytest: 288 passed, plus 2 known `test_chapter_detect` failures. Voice Lab servers are stopped. All tasks are ticked. Still open for the owner: item 4 Reality Check wording; whether HxH moves to `opening_call`; decisions 3-8 in the review log; real names in `gm-rules/` and the git history; the `codex-dispatch.ps1:209` fix. Commit to follow (excluding `HunterXHunterLarp/` and `GenImages/Photos/`); no push without owner approval. No timers pending.
+
+- 2026-11-30 20:25 CST: owner decisions for fight-chapter-structure SETTLED. The owner's words were "go with whatever is recommended from 1-7", with the dispatch fix assigned to the Manager.
+  - **Dispatch fix.** `~/.agents/bin/codex-dispatch.ps1:209` now guards a null StartTime. A reused PID that belongs to a protected process counts as not alive. Root cause: see the 19:05 entry. Account A works again; the owner-decisions Builder ran on it.
+  - **HxH story.** Switched to `opening_call` in the local DB only. Stories: 6 rows before, 6 after; UPDATE 1.
+  - **GM rules v2 and README.** Amended (task 8.7) and reviewed by Haiku. All four fix-now items were applied.
+  - **Engine tasks 8.1-8.6.** Built by Codex Terra. The Manager fixed the `opening_call` help text in `play-rules.tsx`.
+  - **Checks (Manager).** npm test: 262 files, 3625 passed, 3 skipped. Typecheck 0. Web build 0. Docs build 0. openspec valid.
+  - **Review.** Sol review dispatched (`2026-11-30-reviewer-fight-chapter-owner-decisions.md`). Commit and push to `work/storyforge-2026-11-23` follow if it approves.
+  - **`.gitignore`.** Now covers `handoffs/logs/*.jsonl`.
+  - Real names in older tracked files and in pushed history stay open for the owner.
+  - Backup check: on the completion notification.
+
+- 2026-11-30 20:50 CST: fight-chapter-structure CLOSED.
+  - **Sol review.** CHANGES NEEDED, with one P3: the docs Options bullet still said "risk-bearing choices". The Manager fixed it. A Haiku check then caught one extra phrase the prompt does not have, so that was dropped too. The docs page now matches the prompt.
+  - **Task 8.8 checks.** Test, typecheck, web build, docs build and openspec validate all pass.
+  - **Tasks.** All of section 8 is ticked.
+  - **Commit.** Committed and pushed to `work/storyforge-2026-11-23` together with `8c216bc`. `HunterXHunterLarp/`, `GenImages/Photos/` and transcripts are excluded.
+  - **Open for the owner.** Real names in older tracked files and in pushed history.
+  - No timers pending.

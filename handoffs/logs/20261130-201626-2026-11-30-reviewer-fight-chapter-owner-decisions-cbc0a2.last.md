@@ -1,0 +1,1 @@
+Done: review verdict **CHANGES NEEDED** for one Options documentation omission; tests and typecheck pass. Findings and evidence are in the [done note](handoffs/2026-11-30-done-review-fight-chapter-owner-decisions.md). No owner questions.

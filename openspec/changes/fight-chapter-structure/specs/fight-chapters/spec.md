@@ -21,17 +21,22 @@ The story settings control and every validator that accepts a combat pause value
 
 ### Requirement: Stop budget for serious fights
 The narrator prompt SHALL state a stop budget for every combat pause value except `never`, where a stop is a chapter that ends mid-fight and hands the fight back to the players:
-- under `before_first_blow` and `opening_call`, a serious fight takes at least 2 and at most 5 stops, counting the stop before the first blow;
+- under `before_first_blow`, a serious fight takes at least 2 and at most 5 stops, counting the stop before the first blow;
+- under `opening_call`, a serious fight takes at least 1 and at most 5 stops, counting the stop before the first blow, so the opening call may be followed by a decisive finish in the next chapter;
 - under `turning_point`, a fight takes at most 5 stops, with no minimum;
 - under `never`, the instruction is unchanged and no budget line is added.
 
-The prompt MUST define a serious fight as one whose result matters to the plot, to a participating player character's own story, or to the GM's story direction, and MUST instruct that any other fight resolves within the chapter with no stop, under every value. When the narrator is unsure, a fight against a named, established character with history counts as serious, and a fight against an unnamed one counts as trivial. The budget line MUST come from a table keyed by the combat pause value.
+The prompt MUST define a serious fight as one whose result matters to the plot, to a participating player character's own story, or to the GM's story direction, and MUST instruct that any other fight resolves within the chapter with no stop, under every value. When the narrator is unsure, a fight against a named, established character with history counts as serious, and a fight against an unnamed one counts as trivial (owner-confirmed 2026-11-30). The budget line MUST come from a table keyed by the combat pause value.
 
-The minimum MUST give way to player choice: a player character's own submitted action may end a serious fight before the minimum (yielding, fleeing or surrendering). The narrator MUST NOT end a serious fight before the minimum on its own initiative. A chapter that ends with the turning-point marker MUST NOT count as a stop.
+The minimum MUST give way to player choice: a player character's own submitted action may end a serious fight before the minimum (yielding, fleeing or surrendering; owner-confirmed 2026-11-30). The narrator MUST NOT end a serious fight before the minimum on its own initiative. A chapter that ends with the turning-point marker MUST NOT count as a stop.
 
-#### Scenario: Player-steered values state the 2–5 budget
-- **WHEN** a turn is generated on a story whose combat pause value is `opening_call`, and separately `before_first_blow`
-- **THEN** each prompt states that a serious fight takes 2 to 5 stops counting the stop before the first blow, defines a serious fight, and says any other fight resolves within the chapter
+#### Scenario: before_first_blow states the 2–5 budget
+- **WHEN** a turn is generated on a story whose combat pause value is `before_first_blow`
+- **THEN** the prompt states that a serious fight takes 2 to 5 stops counting the stop before the first blow, defines a serious fight, and says any other fight resolves within the chapter
+
+#### Scenario: opening_call states the 1–5 budget
+- **WHEN** a turn is generated on a story whose combat pause value is `opening_call`
+- **THEN** the prompt states that a serious fight takes 1 to 5 stops counting the stop before the first blow, defines a serious fight, and says any other fight resolves within the chapter
 
 #### Scenario: turning_point states a cap without a minimum
 - **WHEN** a turn is generated on a story whose combat pause value is `turning_point`
@@ -46,7 +51,7 @@ The minimum MUST give way to player choice: a player character's own submitted a
 - **THEN** the prompt's instructions direct the narrator to resolve that fight within the chapter with no stop
 
 #### Scenario: A player's own choice ends a fight early
-- **WHEN** Ben's submitted action at stop 1 of a serious fight is to surrender to Korr
+- **WHEN** Ben's submitted action at stop 1 of a serious fight on a `before_first_blow` story is to surrender to Korr
 - **THEN** the prompt's instructions allow the narrator to end the fight in that chapter even though the minimum of 2 stops was not reached
 
 ### Requirement: Stop count carried from the previous chapter
@@ -59,7 +64,7 @@ A null count means the next serious fight's first stop is stop 1, so a missing o
 The helper MUST NOT throw on any input. The prompt MUST render the count without copying any text from the fight line:
 - when the count is N below 5, that the previous chapter ended mid-fight at stop N of at most 5, and that stopping again in the same fight makes stop N+1;
 - when the count is 5, that the fight must resolve in this chapter;
-- when the count is 1 and the combat pause value is `before_first_blow` or `opening_call`, that the fight must not resolve in this chapter except as a player's own choice allows;
+- when the count is 1 and the combat pause value is `before_first_blow`, that the fight must not resolve in this chapter except as a player's own choice allows; under `opening_call` no such line is added, because one stop meets its minimum;
 - when the count is null, that a serious fight which starts and stops in this chapter is at stop 1.
 
 The count lines MUST come with the stop budget, so a story whose combat pause value is `never` receives none.
@@ -67,6 +72,10 @@ The count lines MUST come with the stop budget, so a story whose combat pause va
 #### Scenario: A mid-fight chapter is continued
 - **WHEN** the previous chapter's last fight line is `**Fight:** Rooftop duel — stop 2 of at most 5`
 - **THEN** the helper returns 2, and the prompt says the previous chapter ended at stop 2 and that stopping again makes stop 3
+
+#### Scenario: opening_call may finish after the opening call
+- **WHEN** the previous chapter's last fight line reports stop 1 on an `opening_call` story
+- **THEN** the prompt says the previous chapter ended at stop 1 and contains no instruction forbidding the fight from resolving in this chapter
 
 #### Scenario: The fifth stop forces resolution
 - **WHEN** the previous chapter's last fight line reports stop 5
@@ -162,3 +171,24 @@ The exertion line MUST be chosen from a table keyed by whether the story declare
 #### Scenario: General fight craft applies in every format
 - **WHEN** a turn is generated on a `standard`-format story
 - **THEN** the prompt instructs action, counter and adaptation in each exchange; tells that can be spotted and used; a fight decided by a choice or a decisive act; onlookers who never make the winning move; a short coda when a fight ends; and a use limit mentioned only when the sheet or story already tracks one
+
+### Requirement: Resource regen follows the story's own system
+The narrator prompt SHALL take its regen instruction from a table keyed by the story's `turn_config.resource_regen` value (`none`, `slow`, `standard`, `fast`), with the variant chosen by whether the story's character schema declares a resource field, the same key that selects the exertion line. With a resource field, `slow`, `standard` and `fast` restore roughly 5%, 10% and 25% of each character's maximum on a turn with no fighting, as before. Without one, they move each character one tiredness band toward fresh after every third, every second, or every turn with no fighting, respectively. Under both variants there is no recovery during a fight, the new value or band is shown in the status block, and `none` adds no line. An absent or unregistered value MUST add no line. The untracked variant MUST NOT mention a percentage, a maximum or a pool.
+
+#### Scenario: Tracked story keeps the percentage wording
+- **WHEN** a turn is generated on a story whose character schema declares a resource field and whose `resource_regen` is `standard`
+- **THEN** the prompt instructs restoring roughly 10% of each character's maximum on a turn with no fighting, and none during a fight
+
+#### Scenario: Untracked story recovers by bands
+- **WHEN** a turn is generated on a story whose character schema declares no resource field and whose `resource_regen` is `standard`
+- **THEN** the prompt instructs moving each character one tiredness band toward fresh after every second turn with no fighting, none during a fight, and does not mention a percentage, a maximum or a pool
+
+### Requirement: Reality Check answers explain without spoiling
+When a story's chapter format is `campaign`, the Reality Check instruction SHALL keep the four answers (**Yes**, **Yes, with limits**, **Partially**, **No**) and MUST instruct that each answer:
+- explains itself through the world's rules or a precedent already known in the story;
+- names the catch, if any, in one line;
+- never says whether the move will succeed or how the action ends.
+
+#### Scenario: Reality Check wording in the campaign prompt
+- **WHEN** a turn is generated on a `campaign`-format story
+- **THEN** the narrator prompt's Reality Check instruction asks for reasoning through the world's rules or a known precedent, the catch in one line, and no statement of whether the move succeeds or how it ends

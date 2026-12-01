@@ -2,6 +2,8 @@
 
 Written 2026-11-21. This is the evidence behind `UNIVERSAL_GM_RULES_v2.md`.
 
+**Names.** Player names are replaced with stand-ins (Rook, Ben, Korr, Dell) because this repository is public. Line citations still point at the original files.
+
 **How to read the citations.** `N 3096` means line 3096 of `NarutoLarp/OGFile.md`. `BC 2714` means `BlackCloverLarp/OGFile.md`. `BC2 2629` means `BlackCloverLarp/OGFile-2.md`, where line numbers are approximate. **(seen)** marks something on the page. **(inferred)** marks a conclusion drawn from what is on the page.
 
 ## What was read, and what was not
@@ -11,10 +13,10 @@ Written 2026-11-21. This is the evidence behind `UNIVERSAL_GM_RULES_v2.md`.
 | `NarutoLarp/OGFile.md`, 10,448 lines, chapters 1 to 46 | Read in full, in four slices |
 | `BlackCloverLarp/OGFile.md`, 9,244 lines, chapters 1 to 62 | Read in full, in three slices |
 | `BlackCloverLarp/OGFile-2.md`, 2,880 lines, chapters 63 to 80 | Read in full. It holds the GM's paraphrase of player input, not the raw messages, so player effort in this range is inferred |
-| NarutoLarp GM notes and rules | `GM.md`, `GMTestingOGFile.md`, `house-rules.md`, `progression.md`, `chakra-tracking.md` and `_TEMPLATE.md` read. `canon-exceptions.md`, `factions.md`, `cells.md` and several sheets read in part. `universe.md`, `allies.md`, `locations.md`, `state-at-0.md` and Sammy's sheet not opened |
+| NarutoLarp GM notes and rules | `GM.md`, `GMTestingOGFile.md`, `house-rules.md`, `progression.md`, `chakra-tracking.md` and `_TEMPLATE.md` read. `canon-exceptions.md`, `factions.md`, `cells.md` and several sheets read in part. `universe.md`, `allies.md`, `locations.md`, `state-at-0.md` and one player's sheet not opened |
 | BlackCloverLarp GM notes and rules | `GM.md`, rules, audit files, entity files and state files read. `entity-history.md` (66 KB) sized only |
 | Images | All 19 files in `GenImages/Renders` viewed. Five of ten `ImagesSent` files viewed. The 14 real-life photos in `GenImages/Photos` were not opened |
-| `experiments/Naruto Larp Sammy X Marii` (40 KB) | Found. Only the opening was read: it is a prose piece about Sammy and Tamarii after Hoshiko's death. Not analysed |
+| A personal side story in `experiments/` (40 KB) | Found. Only the opening was read: it is a prose piece about two characters after Hoshiko's death. Not analysed |
 | Stories held only in the StoryForge database | Not checked. Nothing in this review comes from the app's database |
 
 The reading was done by eight parallel readers, each with one slice. No single reader saw a whole campaign, so trends across slices are assembled from their reports.
@@ -24,29 +26,29 @@ The reading was done by eight parallel readers, each with one slice. No single r
 ## What made the stories work
 
 **1. Scenes where all five act together, each doing something different.** These are the rarest scenes and the best ones.
-- BC ch. 18, the reunion fight (BC 2714-2760): all five contribute, and Sammy stops the mage's escape because he remembered how it worked ("NOT THIS TIME"). (seen)
+- BC ch. 18, the reunion fight (BC 2714-2760): all five contribute, and Rook stops the mage's escape because he remembered how it worked ("NOT THIS TIME"). (seen)
 - BC ch. 27 guardian fight; BC ch. 38; BC ch. 76 ("Your Wall. My Crush. Together.", BC2 2232). (seen)
 - Naruto ch. 12, the deal scene (N 3096-3122): driven by the players, with the best dialogue in the first twelve chapters. (seen)
 
 **2. A setup that is planted, tested, then paid.**
-- David's water-only rule: set up in ch. 4 to 7, held under pressure in ch. 9 (N 2716), and paid off in ch. 26 when he chooses to lose rather than reveal his ice (N 5437-5455; Neji: "You'd rather lose than show it... That's a strange way to fight."). (seen)
-- David's unsent letter: planted BC ch. 16 (BC 2453), answered ch. 21 (BC 3128-3146). (seen)
+- Ben's water-only rule: set up in ch. 4 to 7, held under pressure in ch. 9 (N 2716), and paid off in ch. 26 when he chooses to lose rather than reveal his ice (N 5437-5455; Neji: "You'd rather lose than show it... That's a strange way to fight."). (seen)
+- Ben's unsent letter: planted BC ch. 16 (BC 2453), answered ch. 21 (BC 3128-3146). (seen)
 - Chiyo's ritual pays off at her death (N 8587-8599). (seen)
 
 **3. Consequences traced to a specific choice.**
-- Naruto ch. 40 ties the ambush to Sammy withholding a lead in ch. 37 (N 8859). The reader of that range called it the one clean choice-to-consequence link in eleven chapters. (seen)
-- Costs that carry forward: Noah's impairment over three chapters; Sammy's chakra falling from 31 to 9 and deciding the gully fight; Gino a "passenger" after his clone (N 2818). (seen)
+- Naruto ch. 40 ties the ambush to Rook withholding a lead in ch. 37 (N 8859). The reader of that range called it the one clean choice-to-consequence link in eleven chapters. (seen)
+- Costs that carry forward: Korr's impairment over three chapters; Rook's chakra falling from 31 to 9 and deciding the gully fight; Dell a "passenger" after his clone (N 2818). (seen)
 
 **4. Refusals that give a reason and a way forward.**
-- Mei: "The answer is no. The answer is not never." (N 7132-7188). It shaped David's next move. (seen)
+- Mei: "The answer is no. The answer is not never." (N 7132-7188). It shaped Ben's next move. (seen)
 - BC ch. 26 and 41 to 44: requests are checked honestly and replaced with something in the same spirit (armour-seam roots, bark armour). (seen)
 - BC ch. 54: "because you'd actually earned the understanding instead of demanding the power". (seen)
 
-**5. Honest losses.** Sammy loses to Neji (N 5137). Noah's awakening does not win his match (N 5501). Noah's loss in BC ch. 61 (BC 9134: "You did not win this fight... That is not consolation. That is fact"). Mixed results in the BC tournament, with rewards for how one fought. (seen)
+**5. Honest losses.** Rook loses to Neji (N 5137). Korr's awakening does not win his match (N 5501). Korr's loss in BC ch. 61 (BC 9134: "You did not win this fight... That is not consolation. That is fact"). Mixed results in the BC tournament, with rewards for how one fought. (seen)
 
 **6. Secondary characters with a voice and their own reasons.** Chiyo's "Clean. Boring. Perfect." (N 4001, 4880, 5407); Jūzō's "I vouched for you. That's not the same word as sponsored" (N 9484); Rin; Patolli as a calm antagonist (BC2 2530-2536); Elyandir, built up in small steps (BC2 1867-1871, 2137). (seen)
 
-**7. A player praised a fight outright.** "Gino's chapter was a great example of how fighting should be explained/detailed. It should be action packed and not rushed even if it needs to be longer" (BC 3076). "Sammy's fight was perfect. It doesn't matter if they are long responses." (BC 3685). (seen)
+**7. A player praised a fight outright.** "Dell's chapter was a great example of how fighting should be explained/detailed. It should be action packed and not rushed even if it needs to be longer" (BC 3076). "Rook's fight was perfect. It doesn't matter if they are long responses." (BC 3685). (seen)
 
 ---
 
@@ -80,20 +82,20 @@ The reading was done by eight parallel readers, each with one slice. No single r
 
 ### 5. The same refusal, over and over, to the same player
 
-- Gino was refused the same kind of request about five times in Black Clover (BC 1453-1458 and others) and again in Naruto (N 1578, 2540, 2642, 2954-2958, 8310, 8507, 9553). (seen)
+- Dell was refused the same kind of request about five times in Black Clover (BC 1453-1458 and others) and again in Naruto (N 1578, 2540, 2642, 2954-2958, 8310, 8507, 9553). (seen)
 - His player said what he wanted, plainly: "I want to be dangerous not calm and patient" (BC 1882); "I want to be more than a dog" (BC 2403). (seen)
 - BC ch. 74 to 76 say "no new ability, per progression.md" five or more times. (seen)
 - Players kept asking for power because nothing else in the game paid out growth. (inferred)
 
 ### 6. Outcomes decided before the players chose
 
-- Rulings that announce the result: "Ends it" (N 3911-3915); "most likely to be a loss" (N 5087); "The chapter lets it work" (N 5108); "Noah still loses to Gaara" (N 5368). (seen)
+- Rulings that announce the result: "Ends it" (N 3911-3915); "most likely to be a loss" (N 5087); "The chapter lets it work" (N 5108); "Korr still loses to Gaara" (N 5368). (seen)
 - An arc scripted 18 to 25 chapters ahead in `NarutoLarp/GM.md`, with named deaths ("Timing is exact and mandatory"; "Ganta dies in this same engagement", N 8895). The plan was rewritten at ch. 26, 31, 32, 36, 38 and 39 anyway. (seen)
 - The script was requested by the owner, who is also a player, and the notes carry good guardrails ("If at any point either player wants out, the arc stops"). The problem is the method, not the intent. (inferred)
 
 ### 7. Rewrites in place broke continuity
 
-- Naruto ch. 43 was rewritten in place. Afterwards the Sword Trials are both happening and "years out" (N 9799 against ch. 43), and Gino's first victim is narrated twice (N 9801). (seen)
+- Naruto ch. 43 was rewritten in place. Afterwards the Sword Trials are both happening and "years out" (N 9799 against ch. 43), and Dell's first victim is narrated twice (N 9801). (seen)
 - BC ch. 80 was patched by override with the original text left standing (BC2 2830). Later chapters cited voided text (BC 6240, 6528, 7325). (seen)
 - Black Clover's own audit found 29 inconsistencies after the fact: a bracket missing three winners, a character's fate dropped for 1,900 lines, the party's age going 15, 16, 15, metres becoming feet. (seen)
 
@@ -107,13 +109,13 @@ The reading was done by eight parallel readers, each with one slice. No single r
 
 ### 9. The source's own characters took the decisive moments
 
-- Shikamaru and Ino do the deciding work in the gully (N 3098-3122). Rin acts while Sammy is blind and passive (N 9386-9452). (seen)
+- Shikamaru and Ino do the deciding work in the gully (N 3098-3122). Rin acts while Rook is blind and passive (N 9386-9452). (seen)
 - "The biggest thing they'd ever touched was now mostly out of their hands" (BC 4678). An enemy "cannot be felled" because canon says so (BC2 2238). (seen)
 - A mentor delivers a wise saying most chapters in Black Clover. (seen)
 
 ### 10. Threads opened faster than they closed
 
-- Dropped in Black Clover: Sammy's pub risk, John Tayo until ch. 23, Noah's treasure items, Sally, the metal fragment, the prisoner. (seen)
+- Dropped in Black Clover: Rook's pub risk, John Tayo until ch. 23, Korr's treasure items, Sally, the metal fragment, the prisoner. (seen)
 - Deferred twice in a row in Naruto ("did not happen this month", N 4241, 4350). (seen)
 
 ### 11. Images were occasional and drifted

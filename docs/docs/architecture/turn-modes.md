@@ -48,10 +48,10 @@ Every mode's prompt shares one tail: content-rating and conflict-policy instruct
 For `campaign`, the shared prompt tail requires the same structure for all six modes:
 
 - the submitted player choices at the top;
-- a Reality Check for each action, using any Gatekeeper verdict as the answer;
+- a Reality Check for each action, using any Gatekeeper verdict as the answer, explaining it through the world's rules or a known precedent and naming any catch in one line without revealing the outcome;
 - one titled section per participating PC;
 - a `## STATUS` table whose resource column comes from the first `resource` field on the universe's `character` schema, followed by **What moved** and **Open threads**;
-- a `## Options` block with 2–4 grounded, risk-bearing choices per participating PC; and
+- a `## Options` block with 2–4 concrete actions per participating PC, each grounded in that character's current state and the open threads, differing in approach, target or risk, and carrying no risk labels; and
 - a complete 1,500–3,000-word chapter.
 
 This is one config-gated tail appended by `policyAndRulingLines`; it is not a seventh mode and contains no branch on genre, universe, or media type. An absent or malformed value reads as `standard`, whose system prompt remains unchanged.
@@ -111,9 +111,11 @@ Turns 1–2 stay `scene` forever; turns 3–4 stay `investigation` forever. The 
 The extraction worker (`extraction-worker.ts`) reads a chapter's own stored `turn_mode` and resolves its `extractionTargets` the same way the turn loop resolves a mode's system prompt — this was already true before Phase 7, since `TurnMode.extractionTargets` existed from Phase 1 as "opaque strings the engine passes through and never interprets." What Phase 7 added is the first test proving it: two chapters in different modes produce extractor prompts carrying different target lists, something Phases 1–6 had no way to exercise with only one mode registered.
 # Fight pacing and chapter structure
 
-Combat pause values are `never`, `turning_point`, `before_first_blow`, and `opening_call`. Serious fights take at most five player stops; the latter two target two to five, including the opening stop, while a player's own choice can end a fight early. Trivial fights resolve in one chapter. `never` resolves fights without player stops.
+Combat pause values are `never`, `turning_point`, `before_first_blow`, and `opening_call`. Serious fights take at most five player stops; `before_first_blow` targets two to five and `opening_call` one to five, including the opening stop, while a player's own choice can end a fight early. `opening_call` has no first-chapter minimum line; `before_first_blow` retains it after the first stop. Trivial fights resolve in one chapter. `never` resolves fights without player stops.
 
 The previous campaign chapter carries its stop count in the STATUS fight line. Only the parsed integer is passed to the system prompt. Automatic turning-point continuation is allowed for `never` and `turning_point`, including unknown values which fall back to `turning_point`; it is disabled for `before_first_blow` and `opening_call`.
 
 All formats receive fight craft instructions based on established capabilities and the story's own resource or condition bands. Campaign fight chapters add a pre-fight block, ordered phases, fight standings and a fight line. Their closing call follows any coda in the final phase. Campaign chapters also start with a scene line and keep scaffolding to about a fifth of the chapter.
 
+
+Resource regeneration follows the story's system. With a tracked resource label, slow, standard and fast restore roughly 5%, 10% and 25% of the maximum per non-fighting turn. Without one, they move each character one tiredness band toward fresh after every third, every second or each non-fighting turn, respectively. No recovery occurs during a fight, and the status block shows the result. `none` adds no recovery instruction.

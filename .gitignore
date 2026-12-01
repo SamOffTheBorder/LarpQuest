@@ -35,6 +35,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 *.log
+# raw agent transcripts: they can hold real player names, and the repo is public.
+# Rule added 2026-11-30; transcripts committed before then are still tracked.
+handoffs/logs/*.jsonl
 
 # os
 .DS_Store

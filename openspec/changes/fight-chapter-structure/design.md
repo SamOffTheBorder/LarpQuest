@@ -50,8 +50,7 @@
 
 **Non-Goals:**
 - A persisted fight record or an engine-side stop counter.
-- Changing any story's `turn_config`.
-- Rewording the Reality Check answers. The owner left this open.
+- Changing any story's `turn_config` in code. (The owner separately approved a one-off local switch of the HxH campaign to `opening_call`; see the review log.)
 - A dice or resolution model, which belongs to the `dice-roll-system` change.
 - Reformatting published chapters.
 
@@ -68,18 +67,19 @@ The new entry: stop before the first blow, then resolve the fight in phases, and
 ### D2. Stop budget: entry wording plus one shared budget line
 
 Each entry's text states its own budget.
-- **`before_first_blow` and `opening_call`:** a serious fight takes 2–5 player stops in total, counting the stop before the first blow.
-- **`turning_point`:** at most 5 stops, no minimum.
+- **`before_first_blow`:** a serious fight takes 2–5 player stops in total, counting the stop before the first blow.
+- **`opening_call`:** a serious fight takes 1–5 player stops, counting the stop before the first blow (owner decision 2026-11-30). The opening call is the one guaranteed stop; each further stop is a real turning point. This keeps the one-stop duel the value was invented for: the players commit before the first blow, and the next chapter may run the fight to its end.
+- **`turning_point`:** at most 5 stops, no minimum (owner decision 2026-11-30). It is the auto-split default and its stops are the narrator's call; a story that wants a guaranteed floor chooses `before_first_blow`.
 - **`never`:** unchanged.
 
 One shared line follows the selected entry for every value except `never`. It reads like this:
 - A fight is **serious** when its result matters to the plot, to a participating player character's own story, or to the GM's story direction.
 - Any other fight resolves within the chapter, with no stop. Examples: a random NPC on the street, a spar between player characters that changes nothing.
-- When the narrator is unsure, a fight against a named, established character with history counts as serious; a fight against an unnamed one counts as trivial.
+- When the narrator is unsure, a fight against a named, established character with history counts as serious; a fight against an unnamed one counts as trivial. The owner confirmed this tie-break on 2026-11-30.
 
 The shared line rides beside the table instead of inside each entry, so the definition of serious cannot drift between entries. Which line is appended is chosen by a second small table, `COMBAT_PAUSE_BUDGET_LINES`, keyed by the same values; for `never` it is the empty string. There is no branch.
 
-**The minimum gives way to player choice.** A player character's own submitted action can end a fight early: they yield, flee or surrender. The minimum exists to give players a say, so it never overrides a choice they made. The narrator never ends a serious fight early on its own initiative.
+**The minimum gives way to player choice.** A player character's own submitted action can end a fight early: they yield, flee or surrender. The minimum exists to give players a say, so it never overrides a choice they made. The narrator never ends a serious fight early on its own initiative. The owner confirmed this exception on 2026-11-30.
 
 **A marker split is not a player stop.** A chapter that ends with `[TURNING_POINT]` is followed straight away by a continuation that resolves the fight. Under D4 the marker is only offered for `never` and `turning_point`. For `turning_point`, the budget counts only chapters that hand the fight back to the players.
 
@@ -95,7 +95,7 @@ Recent chapters can be trimmed for budget, so a stop count that depended on the 
 - The value goes to the mode prompt as `TurnModeStoryContext.previousFightStop`. `combatPauseLines` then renders one of two lines:
   - `previousFightStop` = N: "The previous chapter ended mid-fight at stop N of at most 5. If this chapter continues that fight and stops again, that is stop N+1."
     - At N = 5, the line instead says to resolve the fight in this chapter.
-    - At N = 1, under `before_first_blow` or `opening_call`, it says not to resolve the fight in this chapter, except as D2 allows.
+    - At N = 1, under `before_first_blow` only, it says not to resolve the fight in this chapter, except as D2 allows. Under `opening_call` the minimum is 1, so no such line is added (the `minimumLines` entry for `opening_call` is empty).
   - null: "If a serious fight starts and stops in this chapter, that is stop 1."
 - The count lines come with the D2 budget line, so a `never` story gets neither.
 
@@ -197,7 +197,7 @@ The `prompt-safety` capability requires an explicit test for any change to promp
 - **Scene line.** The first prose line of every campaign chapter is `*<place> | <event> | <moment>*`, written above **Player choices, this round:**. It names where and when the chapter starts, never how it ends.
   - Voice Lab `chapter_parse.py` reads an italic single line as narration. Task 5.3 marks the scene line as a non-spoken meta segment: it is a location card, the parser already has a meta kind for STATUS and the Reality Check, and dropping it from the read loses nothing a listener needs. Reading it aloud with the pipe characters is not acceptable.
 - **Scaffolding budget.** The choice echo, Reality Check, pre-fight block, STATUS and Options together stay at about a fifth of the chapter. This is prompt text only; nothing measures it.
-- **Options wording** gets sharper. Each option differs from the others in approach, target or risk. No option is another option reworded. 2–4 per character stays.
+- **Options wording** gets sharper. Each option differs from the others in approach, target or risk. No option is another option reworded. 2–4 per character stays. The earlier clause asking each option to state what it risks or costs is dropped, and the prompt asks for no risk labels (owner decision 2026-11-30). GM rules v2 already banned risk labels: a labelled risk tells the player the outcome odds before they choose, and it padded the scaffolding the D8 budget is meant to cap.
 
 ### D9. Voice Lab hide-ahead fog covers headings and every upcoming segment
 
@@ -210,6 +210,24 @@ In `ChapterPlayer.tsx`, with hide-ahead on, a segment ahead of the active one is
 - **The meta skip is unchanged.** Meta segments still render nothing in cinematic views.
 
 This is a gitignored experiment, so it is a separate Builder handoff with its own checks. The web app has no component test runner, so the fog decision moves into a small pure helper tested with `node --test`, plus a manual check recorded in the done note.
+
+### D11. Regen follows the story's own system
+
+`RESOURCE_REGEN_INSTRUCTIONS` becomes two variants per value, chosen by the same `resourceLabel` presence test as the D6 exertion line (`tracked` / `untracked`):
+- **tracked:** unchanged, byte for byte: roughly 5%, 10% or 25% of each character's maximum per turn with no fighting, none during a fight, new value shown in status.
+- **untracked:** `slow` moves each character one tiredness band toward fresh after every third turn with no fighting, `standard` after every second such turn, `fast` after each such turn. None during a fight; the new band is shown in status. No percentage, maximum or pool is named.
+- `none` stays empty in both variants; an unknown value adds no line.
+
+The owner chose this on 2026-11-30. A story that tracks tiredness only as bands had been told to restore a percentage of a maximum it does not have, which invites the narrator to invent a pool. Keying on `resourceLabel` keeps it a table lookup with no genre words.
+
+### D12. Reality Check wording
+
+The four answers stay. The Reality Check instruction adds three requirements for each answer (owner decision 2026-11-30):
+- explain it through the world's rules or a precedent already known in the story;
+- name the catch, if any, in one line;
+- never say whether the move will succeed or how the action ends.
+
+The old campaign review found Reality Checks that read like spoilers ("Yes, and it works"). The third rule keeps the check about whether the action is possible, and leaves the outcome to the prose.
 
 ### D10. Overlap with `dice-roll-system` task 4.8
 
@@ -234,8 +252,14 @@ There is no new model call, so there is no new timeout, invalid-output case or r
 - **Standard format has no carried count** (D3). Accepted. Campaign is the format the fight structure targets.
 - **More prompt text** costs tokens on every turn. The new lines total roughly 40 short lines, and only campaign stories carry the D5 block.
 
-## Open owner decisions (not implemented here)
+## Owner decisions taken (2026-11-30)
 
-1. **Reality Check answer wording** (item 4 of the owner's list): left undecided.
-2. **Regen wording for stories with no tracked resource.** The `RESOURCE_REGEN_INSTRUCTIONS` text says "% of each character's maximum", which does not fit a story that tracks tiredness only as bands. The question is whether the regen setting should say "move one band toward Fresh" for such stories.
-3. **Whether the HxH story switches from `turning_point` to `opening_call`.** This change does not touch any story's `turn_config`.
+The open decisions from the first draft were settled by the owner on 2026-11-30, with "go with whatever is recommended":
+1. **Reality Check wording:** D12.
+2. **Regen wording for stories with no tracked resource:** D11.
+3. **The HxH story switches to `opening_call`:** a one-off local data edit, recorded in the review log; no code change.
+4. **The yield, flee or surrender exception:** confirmed (D2).
+5. **`turning_point` keeps a 5-stop cap and no floor:** confirmed (D2).
+6. **`opening_call` allows 1–5 stops:** D2 and D3.
+7. **The named-opponent tie-break:** confirmed (D2).
+8. **Options carry no risk clause and no risk labels:** D8.
