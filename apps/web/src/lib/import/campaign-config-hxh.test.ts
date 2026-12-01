@@ -17,6 +17,10 @@ const loaded = loadCampaignImportConfig(folder)!;
 const config = loaded.config;
 const collectives = ['The Spiders (rank and file)', 'The Ten Dons and the Shadow Beasts', 'The surviving Ants: Meleoron, Ikalgo, Colt, Welfin and others', 'The Zodiacs as a body', 'The Kakin princes'];
 
+it('accepts opening_call in an import config', () => {
+  expect(campaignImportConfigSchema.safeParse({ ...config, storyDefaults: { ...config.storyDefaults, combatPause: 'opening_call' } }).success).toBe(true);
+});
+
 it('discovers and validates the settings and registered options', () => {
   expect(loaded.path).toBe(resolve(folder, 'storyforge-import.json'));
   expect(campaignImportConfigSchema.parse(JSON.parse(read('storyforge-import.json')))).toEqual(config);

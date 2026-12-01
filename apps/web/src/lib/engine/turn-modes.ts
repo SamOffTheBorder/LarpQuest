@@ -86,13 +86,14 @@ export function extractTurningPoint(prose: string, eligible: boolean): { prose: 
 export function isTurningPointEligible(
   submissionEntityIds: readonly (string | null)[],
   continuesChapterId: string | null,
+  combatPause: string,
 ): boolean {
   if (continuesChapterId !== null) {
     return false;
   }
 
   const distinctEntityIds = new Set(submissionEntityIds.filter((id): id is string => id !== null));
-  return distinctEntityIds.size <= 1;
+  return distinctEntityIds.size <= 1 && combatPauseAllowsAutoSplit(combatPause);
 }
 
 /** Story-level policy inputs a turn mode's prompt may fold in. Multiplayer,
@@ -112,6 +113,7 @@ export interface TurnModeStoryContext {
    * player input instead of resolved end-to-end. Fixed lookup keyed by
    * value, same as pacing. */
   combatPause?: string;
+  previousFightStop?: number | null;
   /** Story-level passive resource regeneration. Fixed lookup keyed by
    * value; the pools themselves are defined by the universe schema, never
    * by engine code. */
@@ -194,14 +196,41 @@ const DEFAULT_PACING_INSTRUCTION = PACING_INSTRUCTIONS.normal;
  * genre, universe, or media type. `[TURNING_POINT]` remains the mechanism
  * that actually splits the chapter (see `extractTurningPoint`); these
  * instructions decide how eagerly the narrator reaches for it. */
-const COMBAT_PAUSE_INSTRUCTIONS: Record<string, string> = {
+export const COMBAT_PAUSE_INSTRUCTIONS: Record<string, string> = {
   never:
     'Resolve fights to their conclusion within this chapter. Do not stop partway to ask for further input.',
   turning_point:
-    'When a fight reaches a genuine dramatic turning point rather than its resolution, you may stop there and leave the outcome open for the next chapter.',
+    'When a fight reaches a genuine dramatic turning point rather than its resolution, you may stop there and leave the outcome open for the next chapter. A fight takes at most 5 player stops.',
   before_first_blow:
-    'Treat a fight as something the players steer, not something you resolve for them. Write the approach, the positioning, and the moment of commitment, then STOP BEFORE THE FIRST BLOW LANDS and leave the exchange unresolved for the players to answer. Once a fight is underway, resolve it one exchange at a time, stopping again whenever the situation meaningfully changes, rather than narrating through to a winner. A fight should take at least two stops before it resolves.',
+    'Treat a fight as something the players steer. Write the approach and positioning, then STOP BEFORE THE FIRST BLOW LANDS. Once underway, resolve it one exchange at a time, stopping again whenever the situation meaningfully changes. A serious fight takes 2 to 5 player stops, counting the stop before the first blow.',
+  opening_call:
+    'Stop before the first blow lands, then resolve the fight in phases. Stop again only at a real turning point where the next player choice changes the result: a reversal, a new threat, or a choice between costs. A serious fight takes 2 to 5 player stops, counting the stop before the first blow.',
 };
+
+const SERIOUS_FIGHT_BUDGET = 'A serious fight matters to the plot, a participating player character’s own story, or the GM’s story direction. Any other fight, such as a random street encounter or an inconsequential spar, resolves in this chapter without a stop. When unsure, a named established character with history is serious; an unnamed one is trivial. A player’s submitted choice to yield, flee or surrender may end a fight before the minimum; never end a serious fight early on your own initiative. A turning-point marker split is not a player stop.';
+export const COMBAT_PAUSE_BUDGET_LINES: Record<string, string> = {
+  never: '', turning_point: SERIOUS_FIGHT_BUDGET, before_first_blow: SERIOUS_FIGHT_BUDGET, opening_call: SERIOUS_FIGHT_BUDGET,
+};
+export const COMBAT_PAUSE_ALLOWS_AUTO_SPLIT: Record<string, boolean> = {
+  never: true, turning_point: true, before_first_blow: false, opening_call: false,
+};
+function ownTableValue<T>(table: Record<string, T>, key: string, fallback: T): T {
+  return Object.hasOwn(table, key) ? table[key]! : fallback;
+}
+export function combatPauseAllowsAutoSplit(value: string): boolean {
+  return ownTableValue(COMBAT_PAUSE_ALLOWS_AUTO_SPLIT, value, COMBAT_PAUSE_ALLOWS_AUTO_SPLIT.turning_point ?? true);
+}
+
+export function readPreviousFightStop(prose: string | null): number | null {
+  if (typeof prose !== 'string') return null;
+  const lines = prose.split(/\r?\n/);
+  const status = lines.lastIndexOf('## STATUS');
+  if (status < 0) return null;
+  const fight = lines.slice(status + 1).filter(line => line.startsWith('**Fight:**')).at(-1);
+  if (!fight || /\bover\s*:/i.test(fight)) return null;
+  const match = /\bstop\s+(\d+)\b/i.exec(fight);
+  return match ? Math.max(1, Math.min(5, Number(match[1]))) : null;
+}
 
 const DEFAULT_COMBAT_PAUSE_INSTRUCTION: string = COMBAT_PAUSE_INSTRUCTIONS.turning_point ?? '';
 
@@ -262,6 +291,9 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
   const statusDivider = resourceLabel
     ? '|---|---|---|---|---|'
     : '|---|---|---|---|';
+  const fightHeader = resourceLabel
+    ? `| Character | Side | ${resourceLabel} | Condition | Standing |`
+    : '| Character | Side | Condition | Standing |';
 
   return [
     '',
@@ -271,6 +303,8 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     '',
     'Open the chapter with:',
     '',
+    '*<place> | <event> | <moment>*',
+    'This scene line names the start, never the ending.',
     '**Player choices, this round:**',
     '- **<character name>:** "<their submitted action>"',
     '(one line per participating character, copied from Player Choices This Turn)',
@@ -283,6 +317,18 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     '**Partially**, or **No**, followed by in-fiction reasoning. When a',
     'Gatekeeper ruling for that action appears above, that ruling is the',
     'Reality Check answer; render it in this shape and preserve every limit.',
+    '',
+    'A chapter mainly about a fight involving a participating player character is a fight chapter. For a fight chapter, the following instructions take precedence over the per-character sections and PC STATUS table below:',
+    'Immediately after the Reality Check write **Before the fight:** in 3 to 6 lines: terrain, injuries and tiredness each side brings, what each side knows, and shared history.',
+    'Replace per-character sections with numbered ## <ordinal>. <phase title> sections following the whole exchange in order. A participating character outside the fight keeps a ## <ordinal>. <short scene title> — <character name> section after the phases.',
+    `Start ## STATUS with fight standings: ${fightHeader}`,
+    'Include one row per combatant, including opponents. Use the established Condition bands; Standing is Fighting, Down, Out, Fled, Yielded, Won or Lost.',
+    'Below the standings write **Fight:** <short fight name> — stop <N> of at most 5 while continuing, or **Fight:** <short fight name> — over: <winner> won when it ends.',
+    'Include the PC STATUS table only for participating characters outside the fight, below the fight table. What moved, Open threads and Options follow; Options remains last.',
+    'In any other campaign chapter ending mid-fight or ending a fight, also write the appropriate fight line directly above **What moved:**.',
+    'When a fight ends, end its prose with a paragraph stating who won and lost, fled or yielded, matching the fight line. In a fight chapter this closing call is the last paragraph of the final phase section, after any coda; in another chapter it ends the fight. Do not write a closing call while the fight continues.',
+    'Headings, phase titles, the scene line and pre-fight block describe the moment and never reveal the result: for example The Rooftop Opening, not Ben Falls.',
+    'The choice echo, Reality Check, pre-fight block, STATUS and Options together take about a fifth of the chapter.',
     '',
     'Then write one section per participating character, headed exactly like:',
     '## <ordinal>. <a short scene title> — <character name>',
@@ -315,7 +361,7 @@ function campaignFormatLines(story: TurnModeStoryContext): string[] {
     '### <character name> followed by the numbered list.',
     'Each option must be a concrete action plus one clause',
     'stating what it risks or costs, grounded in that character\'s current',
-    'state and the open threads above. Keep the options meaningfully distinct.',
+    'state and the open threads above. Each option differs in approach, target or risk; none is another reworded.',
     'Never end with an open-ended "what do you do?" prompt.',
     '',
     'Write a full chapter of roughly 1500–3000 words. Do not stop short,',
@@ -344,12 +390,29 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
         : 'Balance narration with direct character dialogue. Let characters speak for themselves during important interactions instead of summarizing every exchange.';
   const combatPauseInstruction =
     story.combatPause !== undefined
-      ? (COMBAT_PAUSE_INSTRUCTIONS[story.combatPause] ?? DEFAULT_COMBAT_PAUSE_INSTRUCTION)
+      ? ownTableValue(COMBAT_PAUSE_INSTRUCTIONS, story.combatPause, DEFAULT_COMBAT_PAUSE_INSTRUCTION)
       : DEFAULT_COMBAT_PAUSE_INSTRUCTION;
   const resourceRegenInstruction =
     story.resourceRegen !== undefined
-      ? (RESOURCE_REGEN_INSTRUCTIONS[story.resourceRegen] ?? DEFAULT_RESOURCE_REGEN_INSTRUCTION)
+      ? ownTableValue(RESOURCE_REGEN_INSTRUCTIONS, story.resourceRegen, DEFAULT_RESOURCE_REGEN_INSTRUCTION)
       : DEFAULT_RESOURCE_REGEN_INSTRUCTION;
+  const pause = story.combatPause ?? DEFAULT_COMBAT_PAUSE;
+  const budget = ownTableValue(COMBAT_PAUSE_BUDGET_LINES, pause, COMBAT_PAUSE_BUDGET_LINES.turning_point ?? '');
+  const stop = typeof story.previousFightStop === 'number' && Number.isFinite(story.previousFightStop)
+    ? Math.max(1, Math.min(5, Math.trunc(story.previousFightStop))) : null;
+  const stopLine = stop === null
+    ? 'If a serious fight starts and stops in this chapter, that is stop 1.'
+    : stop === 5
+      ? 'The previous chapter ended mid-fight at stop 5 of at most 5. Resolve that fight in this chapter.'
+      : `The previous chapter ended mid-fight at stop ${stop} of at most 5. If this chapter continues that fight and stops again, that is stop ${stop + 1}.`;
+  const minimumLines: Record<string, string> = {
+    never: '', turning_point: '', before_first_blow: 'Do not resolve the fight in this chapter except by a player’s own choice.', opening_call: 'Do not resolve the fight in this chapter except by a player’s own choice.',
+  };
+  const minimumLine = ownTableValue(minimumLines, pause, minimumLines.turning_point ?? '');
+  const exertion: Record<string, string> = {
+    tracked: `Spend exertion from ${story.resourceLabel?.trim()}, and only for actions that cost it in this story.`,
+    untracked: 'Show exertion through the tiredness and injury bands the story already uses.',
+  };
 
   const lines = [
     `- ${contentInstruction}`,
@@ -357,6 +420,12 @@ function policyAndRulingLines(story: TurnModeStoryContext): string[] {
     `- ${pacingInstruction}`,
     `- ${talkInstruction}`,
     `- ${combatPauseInstruction}`,
+    ...(budget ? [`- ${budget}`, `- ${stopLine}`, ...(stop === 1 && minimumLine ? [`- ${minimumLine}`] : [])] : []),
+    '- In a fight, use only capabilities on the sheet or already shown in the story. Never invent a named ability, technique, item, power-up or cost. If no capability is listed, use physical skill, gear and surroundings.',
+    `- ${exertion[story.resourceLabel?.trim() ? 'tracked' : 'untracked']}`,
+    '- Every exchange has action, counter and adaptation; each side reads the other and changes approach. A previously shown tell or habit can be spotted and used.',
+    '- Show a capability’s cost when used if this story defines one, and carry it forward. Mention a use limit in one short line only if the sheet or story already tracks it.',
+    '- Decide a fight by a choice or decisive act, never only by a number running out. Onlookers react and may stop a fight gone too far, but never make the winning move. A fight that ends has a short coda of dialogue or aftermath.',
     // `none` yields an empty string, which is filtered out below rather than
     // emitting a bare bullet.
     ...(resourceRegenInstruction.length > 0 ? [`- ${resourceRegenInstruction}`] : []),
@@ -445,7 +514,7 @@ function actionSystemPrompt(story: TurnModeStoryContext): string {
     '  capabilities, gear, and the world ledger make physically plausible;',
     '  intensity comes from the writing, not from exceeding what a character',
     '  could actually do.',
-    ...(story.turningPointEligible === true
+    ...(story.turningPointEligible === true && combatPauseAllowsAutoSplit(story.combatPause ?? DEFAULT_COMBAT_PAUSE)
       ? [
           '- If this submission resolves into a one-on-one fight against any',
           '  single other established character — another player character,',

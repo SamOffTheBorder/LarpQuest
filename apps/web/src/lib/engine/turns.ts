@@ -26,6 +26,7 @@ import {
   readActiveMode,
   readCombatPause,
   readPacing,
+  readPreviousFightStop,
   readResourceRegen,
   readTalkativeness,
   resolveTurnMode,
@@ -788,7 +789,7 @@ export async function generateTurn(
     // fight-chapter-split: computed once, from submission structure alone —
     // never re-evaluated per retry attempt, and enforced again below
     // regardless of what the model actually emits.
-    const turningPointEligible = isTurningPointEligible(context.submissionEntityIds, turn.continuesChapterId);
+    const turningPointEligible = isTurningPointEligible(context.submissionEntityIds, turn.continuesChapterId, context.combatPause);
 
     let turningPoint = false;
 
@@ -811,6 +812,7 @@ export async function generateTurn(
             pacing: context.pacing,
             talkativeness: context.talkativeness,
             combatPause: context.combatPause,
+            previousFightStop: readPreviousFightStop(context.previousChapterProse),
             resourceRegen: context.resourceRegen,
             chapterFormat: context.chapterFormat,
             participants: context.participants,

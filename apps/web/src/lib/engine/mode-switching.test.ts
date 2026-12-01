@@ -93,7 +93,7 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServiceRoleClient: () => ({ from }) };
 });
 
-const { switchTurnMode, listModeChanges, setPacing, setChapterFormat } = await import('@/lib/engine/mode-switching');
+const { switchTurnMode, listModeChanges, setPacing, setChapterFormat, setCombatPause } = await import('@/lib/engine/mode-switching');
 
 const STORY = 'story-1';
 const OWNER = 'owner-1';
@@ -162,6 +162,10 @@ describe('switchTurnMode', () => {
 });
 
 describe('setPacing', () => {
+  it('accepts opening_call', async () => {
+    await setCombatPause(STORY, OWNER, 'opening_call');
+    expect(state.stories.get(STORY)?.turn_config).toMatchObject({ combat_pause: 'opening_call' });
+  });
   it('owner can set pacing and turn_config.pacing is updated', async () => {
     await setPacing(STORY, OWNER, 'expansive');
 

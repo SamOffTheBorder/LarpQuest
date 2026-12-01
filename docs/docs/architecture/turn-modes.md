@@ -109,3 +109,11 @@ Turns 1–2 stay `scene` forever; turns 3–4 stay `investigation` forever. The 
 ## Extraction already varied by mode — this phase proved it
 
 The extraction worker (`extraction-worker.ts`) reads a chapter's own stored `turn_mode` and resolves its `extractionTargets` the same way the turn loop resolves a mode's system prompt — this was already true before Phase 7, since `TurnMode.extractionTargets` existed from Phase 1 as "opaque strings the engine passes through and never interprets." What Phase 7 added is the first test proving it: two chapters in different modes produce extractor prompts carrying different target lists, something Phases 1–6 had no way to exercise with only one mode registered.
+# Fight pacing and chapter structure
+
+Combat pause values are `never`, `turning_point`, `before_first_blow`, and `opening_call`. Serious fights take at most five player stops; the latter two target two to five, including the opening stop, while a player's own choice can end a fight early. Trivial fights resolve in one chapter. `never` resolves fights without player stops.
+
+The previous campaign chapter carries its stop count in the STATUS fight line. Only the parsed integer is passed to the system prompt. Automatic turning-point continuation is allowed for `never` and `turning_point`, including unknown values which fall back to `turning_point`; it is disabled for `before_first_blow` and `opening_call`.
+
+All formats receive fight craft instructions based on established capabilities and the story's own resource or condition bands. Campaign fight chapters add a pre-fight block, ordered phases, fight standings and a fight line. Their closing call follows any coda in the final phase. Campaign chapters also start with a scene line and keep scaffolding to about a fifth of the chapter.
+

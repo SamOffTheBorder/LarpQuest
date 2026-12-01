@@ -132,3 +132,7 @@ Usage records capture reported costs and tokens where available; missing provide
 Rollback is one of five post-publication controls (hide, rollback, archive, in-place edit, purge). They share the same diff-reversal logic but differ in what they touch and what can be undone — see [Chapter Lifecycle After Publication](/architecture/chapter-lifecycle).
 
 **GM notes** (`**GM note …:**` paragraphs in a chapter's prose) are stripped from every recent chapter before it enters the Narrator's context, and shown to owner/GM only as collapsible asides in the reader — never to players, never in an export, never to a model. See [Context Assembly](/architecture/context-assembly#gm-notes-are-not-story-and-never-enter-context).
+# Fight stop count and automatic continuation
+
+`readPreviousFightStop` reads the last fight line after the last exact `## STATUS` line of the previous chapter, clamps its stop number to one through five, and returns null for a finished or malformed fight. The prompt receives only this number. Turning-point eligibility also checks the combat-pause lookup, so player-steered pause settings cannot trigger an automatic continuation.
+

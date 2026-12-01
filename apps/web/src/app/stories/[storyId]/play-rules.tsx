@@ -8,6 +8,7 @@ import {
 } from '@/app/stories/[storyId]/settings-actions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { registeredCombatPauseValues } from '@/lib/engine/turn-modes';
 
 /**
  * How this story handles fights and resource recovery.
@@ -20,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const initialState: SettingsActionState = { status: 'idle' };
 
-const COMBAT_PAUSE_CHOICES: { value: string; label: string; help: string }[] = [
+const combatPauseChoices: { value: string; label: string; help: string }[] = [
   {
     value: 'never',
     label: 'Play the whole fight out',
@@ -29,14 +30,20 @@ const COMBAT_PAUSE_CHOICES: { value: string; label: string; help: string }[] = [
   {
     value: 'turning_point',
     label: 'Stop at the big moment',
-    help: 'A one-on-one fight can break off at a dramatic turning point and continue next chapter.',
+    help: 'A fight can stop at a dramatic turning point, up to five player stops. Trivial fights finish in one chapter.',
   },
   {
     value: 'before_first_blow',
     label: 'Stop before the first blow, then trade blow by blow',
-    help: 'The build-up is narrated, then it stops and waits for you. Each exchange after that is its own beat, with at least two stops before anything is settled.',
+    help: 'Serious fights take 2 to 5 player stops, starting before the first blow. Trivial fights finish in one chapter.',
   },
+  { value: 'opening_call', label: 'Stop at the opening and major turning points', help: 'Serious fights take 2 to 5 player stops, starting before the first blow. Trivial fights finish in one chapter.' },
 ];
+const COMBAT_PAUSE_CHOICES = registeredCombatPauseValues().map(value => {
+  const choice = combatPauseChoices.find(item => item.value === value);
+  if (!choice) throw new Error(`Missing combat pause choice: ${value}`);
+  return choice;
+});
 
 const RESOURCE_REGEN_CHOICES: { value: string; label: string; help: string }[] = [
   {

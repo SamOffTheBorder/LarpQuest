@@ -1,0 +1,1 @@
+Done: both scoped fixes are implemented, and the requested tests and typecheck passed. The build was skipped as instructed and independent review remains pending. The done note is at [2026-11-30-done-fight-chapter-structure-fixes.md](C:/Users/blaze/OneDrive/Desktop/Projects/LarpQuest/handoffs/2026-11-30-done-fight-chapter-structure-fixes.md). No owner questions.

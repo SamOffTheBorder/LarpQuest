@@ -37,7 +37,7 @@ describe('combat pause setting', () => {
 
     expect(prompt).toContain('STOP BEFORE THE FIRST BLOW LANDS');
     expect(prompt).toContain('one exchange at a time');
-    expect(prompt).toContain('at least two stops');
+    expect(prompt).toContain('2 to 5 player stops');
   });
 
   it('tells the narrator to resolve fights outright when set to never', () => {
@@ -59,10 +59,11 @@ describe('combat pause setting', () => {
     expect(actionPrompt({ combatPause: 'nonsense' })).toContain('genuine dramatic turning point');
   });
 
-  it('registers exactly the three documented values', () => {
+  it('registers exactly the four documented values', () => {
     expect([...registeredCombatPauseValues()].sort()).toEqual([
       'before_first_blow',
       'never',
+      'opening_call',
       'turning_point',
     ]);
   });

@@ -8,6 +8,10 @@ const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 const OGFILE_PATH = join(REPO_ROOT, 'NarutoLarp', 'OGFile.md');
 
 describe('parseChapterTranscript — synthetic fixtures', () => {
+  it('reads combatant names from fight standings', () => {
+    const prose = '# Chapter 1 — Duel\n*Harbor | Duel | Dawn*\n**Before the fight:** Terrain\n## 1. Opening\nBlows.\n## STATUS\n| Character | Side | Condition | Standing |\n|---|---|---|---|\n| Ada | A | Fresh | Fighting |\n| Korr | B | Hurt | Fighting |\n**Fight:** Duel — stop 1 of at most 5\n**What moved:** None\n**Open threads:** Duel\n## Options\n### Ada\n1. Advance';
+    expect(parseChapterTranscript(prose).chapters[0]?.statusRows.map(row => row.character)).toEqual(['Ada', 'Korr']);
+  });
   it('splits multiple chapters on the header pattern', () => {
     const transcript = [
       '# Chapter 1 — First',

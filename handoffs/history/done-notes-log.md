@@ -660,3 +660,5 @@ Round 5 final review APPROVE (handoffs/2026-11-26-done-universe-exclude-term-rou
 - 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 4 done; independent review pending)
 - 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 5 done; independent rereview pending)
 - 2026-11-30 Done note update: handoffs/2026-11-30-done-voice-speaker-fixes.md (Builder, Round 6 done; independent rereview pending)
+- 2026-11-30 Done note: handoffs/2026-11-30-done-voice-lab-fog.md (Builder, partly done; Vite build blocked by spawn EPERM)
+- 2026-11-30 Done note: handoffs/2026-11-30-done-fight-chapter-structure.md (Builder, blocked: isolated work location not specified)

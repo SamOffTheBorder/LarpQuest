@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { extractOptionsForCharacter, parseOptionPick, resolveOptionPicks } from './option-picks';
 
 describe('option picks', () => {
+  it('reads choices after fight standings', () => {
+    const chapter = '*Harbor | Duel | Dawn*\n**Before the fight:**\nTerrain.\n## 1. Opening\nThey trade blows.\n## STATUS\n| Character | Side | Condition | Standing |\n|---|---|---|---|\n| Ada | A | Fresh | Fighting |\n**Fight:** Duel — stop 1 of at most 5\n**What moved:** None\n**Open threads:** Duel\n## Options\n### Ada\n1. Advance\n2. Retreat';
+    expect([...extractOptionsForCharacter(chapter, 'Ada')!]).toEqual([[1, 'Advance'], [2, 'Retreat']]);
+  });
   it.each(['3', '3.', '#3', 'option 3', 'opt 3', 'number 3', ' OPTION 3! '])('parses %s', (text) => {
     expect(parseOptionPick(text)).toEqual([3]);
   });
